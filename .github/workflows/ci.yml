@@ -41,6 +41,10 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
+              - 'clients/**'
+              - 'tools/scripts/gen*.mjs'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
             rust:
               - 'services/agent-control/**'
               - 'services/chain-indexer/**'
@@ -55,6 +59,7 @@ jobs:
               - 'apps/**'
               - 'sdks/ts/**'
               - 'clients/**'
+              - 'tools/scripts/**'
               - 'package.json'
               - 'pnpm-workspace.yaml'
               - 'pnpm-lock.yaml'
@@ -92,6 +97,14 @@ jobs:
         run: anchor build --ignore-keys --tools-version "$PLATFORM_TOOLS" --arch "$SBPF_ARCH"
       - name: Test program
         run: cargo test -p tsix_agent_payments
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generated clients match the IDL
+        run: node tools/scripts/gen-check.mjs
 
   rust:
     needs: changes
@@ -132,8 +145,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "./clients/*/js" build
       - run: pnpm -r --if-present lint
       - run: pnpm -r --if-present test
+      - run: node --test "tools/scripts/test/*.test.mjs"
 
   python:
     needs: changes
@@ -157,7 +172,6 @@ jobs:
         with:
           node-version: 22
       - run: npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml
-      - run: node tools/scripts/gen-check.mjs
 
   agents-check:
     runs-on: ubuntu-latest
