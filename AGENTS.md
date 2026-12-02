@@ -47,6 +47,7 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 | `mise run test` | All tests |
 | `mise run build:program` / `mise run test:program` | Anchor build / LiteSVM tests |
 | `mise run fuzz` | REQ-18 fuzz invariant |
+| `mise run e2e:localnet` / `mise run demo` | Program plus CLI end to end on a throwaway validator (no wallet; on Windows run inside WSL) / same, recording `docs/capstone/demo-localnet.md` |
 | `mise run gen` / `mise run gen:check` | Regenerate clients from contracts and IDLs / fail on drift |
 | `mise run build:clients` | Compile the generated TS clients that apps import |
 | `mise run deploy:devnet` / `deploy:localnet` | Human only: provision, build, deploy and record the capstone program |

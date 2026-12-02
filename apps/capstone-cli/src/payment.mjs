@@ -14,8 +14,10 @@ import {
   setTransactionMessageLifetimeUsingBlockhash,
   verifySignature,
 } from "@solana/kit";
+import * as client from "@tsix/agent-payments-client";
 import {
   TSIX_AGENT_PAYMENTS_PROGRAM_ADDRESS,
+  getTsixAgentPaymentsErrorMessage,
   findRegistrationPda,
   getExecutePaymentInstructionAsync,
   getRegisterAgentInstructionAsync,
@@ -186,4 +188,29 @@ export function verifyPaymentOutcome(preview, receipt, before, after) {
   return problems;
 }
 
-export const signatureOf = (signed, address) => getBase58Decoder().decode(signed.signatures[address]);
+const ERROR_PREFIX = "TSIX_AGENT_PAYMENTS_ERROR__";
+const ERROR_NAMES = new Map(
+  Object.entries(client)
+    .filter(([key]) => key.startsWith(ERROR_PREFIX))
+    .map(([key, code]) => [code, key.slice(ERROR_PREFIX.length).toLowerCase().replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase())]),
+);
+
+/**
+ * Finds a program error in a failed send. A program error from preflight
+ * simulation means the transaction did not land, so it is a definite refusal.
+ * Returns null when the outcome is unknown; callers must not call that a failure.
+ */
+export function programRefusal(error) {
+  let code = null;
+  for (let e = error, depth = 0; e && depth < 12 && code === null; e = e.cause, depth++) {
+    if (typeof e.context?.code === "number" && "index" in e.context) code = e.context.code;
+  }
+  if (code === null) {
+    const m = /custom program error: (0x[0-9a-f]+|\d+)/i.exec(String(error?.message ?? error));
+    if (m) code = Number(m[1]);
+  }
+  if (code === null || !ERROR_NAMES.has(code)) return null;
+  return { code, name: ERROR_NAMES.get(code), message: getTsixAgentPaymentsErrorMessage(code) };
+}
+
+export const signatureOf =(signed, address) => getBase58Decoder().decode(signed.signatures[address]);

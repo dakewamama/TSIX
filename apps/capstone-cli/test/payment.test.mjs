@@ -8,6 +8,7 @@ import {
   parseAmount,
   parsePaymentId,
   previewTransaction,
+  programRefusal,
   signWith,
   toHex,
   verifyPaymentOutcome,
@@ -108,6 +109,14 @@ test("outcome verification requires a matching receipt and exact balance deltas"
     "receipt amount is 24, expected 25",
   ]);
   assert.equal(verifyPaymentOutcome(preview, receipt, before, { source: 76n, destination: 24n }).length, 2);
+});
+
+test("program refusals are named; unknown outcomes are not", () => {
+  const nested = new Error("simulation failed", { cause: Object.assign(new Error("ix"), { context: { code: 6003, index: 0 } }) });
+  assert.equal(programRefusal(nested).name, "ZeroAmount");
+  assert.equal(programRefusal(new Error("custom program error: 0x1775")).name, "PaymentAlreadyCompleted");
+  assert.equal(programRefusal(new Error("block height exceeded")), null);
+  assert.equal(programRefusal(new Error("custom program error: 0x1")), null);
 });
 
 test("input parsing rejects malformed IDs and amounts", () => {

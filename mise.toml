@@ -65,6 +65,16 @@ run = "node tools/scripts/devnet.mjs --url devnet"
 description = "Human only: same as deploy:devnet against a running solana-test-validator"
 run = "node tools/scripts/devnet.mjs --url localnet"
 
+[tasks."e2e:localnet"]
+description = "Capstone end to end on a throwaway local validator (Linux, macOS or WSL)"
+depends = ["build:clients"]
+run = "node tools/scripts/e2e-localnet.mjs"
+
+[tasks.demo]
+description = "CP-11 demo: one successful and every CLI-reachable refused payment on a local validator; records docs/capstone/demo-localnet.md"
+depends = ["build:program", "build:clients"]
+run = "node tools/scripts/e2e-localnet.mjs --record docs/capstone/demo-localnet.md"
+
 [tasks."test:scripts"]
 description = "Unit tests for tools/scripts helpers"
 run = "node --test \"tools/scripts/test/*.test.mjs\""
