@@ -1,5 +1,4 @@
 # Ownership follows docs/architecture/system-design.md section 0.2.
-# TODO: replace @dakewamama on Jeremy's paths with Jeremy's GitHub handle once known.
 
 *                               @dakewamama @alexcsl
 
@@ -15,9 +14,9 @@
 /contracts/openapi/agent-control.v1.yaml @alexcsl
 
 # On-chain (Jeremy)
-/programs/                      @dakewamama @alexcsl
-/crates/                        @dakewamama @alexcsl
-/Anchor.toml                    @dakewamama @alexcsl
+/programs/                      @rehna-jp @alexcsl
+/crates/                        @rehna-jp @alexcsl
+/Anchor.toml                    @rehna-jp @alexcsl
 
 # Guardrails and shared contracts need two reviewers' attention
 /AGENTS.md                      @dakewamama @alexcsl
