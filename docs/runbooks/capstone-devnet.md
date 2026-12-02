@@ -6,7 +6,7 @@ Owner: whoever holds the deploy wallet. Agents must not run this; `.claude/setti
 
 `mise run deploy:devnet` (`tools/scripts/devnet.mjs`) runs these steps. Each one checks chain state first, so a rerun only does what is missing.
 
-1. Refuses any cluster that is not devnet or localhost.
+1. Refuses any cluster that is not devnet or localhost, and refuses to run without an interactive terminal. You type the cluster name to confirm; there is no flag to skip this.
 2. Checks the wallet has about 3 SOL for the program deploy.
 3. Creates the test mint, agent and merchant keypairs in `.keys/devnet/` (gitignored) if they do not exist.
 4. Creates the test mint (6 decimals, mint authority is the wallet).

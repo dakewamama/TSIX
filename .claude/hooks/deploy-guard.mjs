@@ -1,16 +1,16 @@
 // Deploys spend the human's wallet and use their keys (AGENTS.md, Secrets and networks).
-// Permission wildcards miss flag and alias forms, so match the command text instead.
+// Defense in depth only: the hard gate is the TTY confirmation in tools/scripts/devnet.mjs.
+// Fails closed on the raw text with quotes and escapes removed. A commit message or PR body
+// that names the script is also blocked; pass such text through a file (-F, --body-file).
 import { block, readInput } from "./lib.mjs";
 
-// Message and body text (commit messages, PR bodies) may name the script; it is not executed.
-const command = (readInput().tool_input?.command ?? "")
-  .replace(/@'\r?\n[\s\S]*?\r?\n'@/g, "")
-  .replace(/<<-?\s*'?(\w+)'?\n[\s\S]*?\n\s*\1/g, "")
-  .replace(/(?:-m|--message|--body|--title)(?:\s+|=)(?:"(?:[^"\\]|\\.)*"|'[^']*')/g, "");
+const command = (readInput().tool_input?.command ?? "").replace(/["'`\\^]/g, "");
 
 const patterns = [
-  /deploy:(devnet|localnet)/i,
-  /devnet\.mjs/i,
+  /deploy:/i,
+  /\bmise\b[^\n]*\bdeploy/i,
+  /devnet[\s\S]{0,3}mjs/i,
+  /tools[\\/]scripts[\\/]dev[*?]/i,
   /\b(solana|anchor)(\.exe)?\b[^\n|;&]*\b(program\s+deploy|deploy|upgrade)\b/i,
   /\bspl-token(\.exe)?\b[^\n|;&]*\b(create-token|mint)\b/i,
   /\.keys[\\/]/,

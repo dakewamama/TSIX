@@ -105,8 +105,22 @@ function declaredProgramId() {
   return section[1];
 }
 
+// Hard gate: a person at an interactive terminal must type the cluster name.
+// Agent tool calls have no TTY, so no command form can run this unattended.
+async function confirmHuman() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new Error("must be run by a person in an interactive terminal (AGENTS.md: deploys are human only)");
+  }
+  const { createInterface } = await import("node:readline/promises");
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`Type "${cluster.name}" to provision and deploy with ${opts.wallet}: `);
+  rl.close();
+  if (answer.trim() !== cluster.name) throw new Error("not confirmed");
+}
+
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url})`);
+  await confirmHuman();
   if (!existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
   const owner = pubkeyOf(opts.wallet);
   const sol = await lamports(owner);
