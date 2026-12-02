@@ -2,6 +2,7 @@
 members = [
     "programs/*",
     "crates/*",
+    "clients/*/rust",
     "services/agent-control",
     "services/chain-indexer",
 ]
