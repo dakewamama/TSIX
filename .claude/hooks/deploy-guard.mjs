@@ -1,5 +1,6 @@
 // Deploys spend the human's wallet and use their keys (AGENTS.md, Secrets and networks).
-// Defense in depth only: the hard gate is the TTY confirmation in tools/scripts/devnet.mjs.
+// Accident prevention only. Text matching can be evaded; the security boundary is a signer
+// the agent cannot use (Ledger or prompt://, docs/runbooks/capstone-devnet.md).
 // Fails closed on the raw text with quotes and escapes removed. A commit message or PR body
 // that names the script is also blocked; pass such text through a file (-F, --body-file).
 import { block, readInput } from "./lib.mjs";

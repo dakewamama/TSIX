@@ -1,7 +1,7 @@
 // CP-10: repeatable capstone provisioning and deploy. Run by a human with their
 // own wallet; agents must not run it (it spends the wallet's SOL).
 //
-//   node tools/scripts/devnet.mjs [--url devnet|localnet|<url>] [--wallet <keypair.json>]
+//   node tools/scripts/devnet.mjs [--url devnet|localnet|<url>] [--wallet <keypair.json>|usb://ledger|prompt://]
 //                                 [--skip-build] [--skip-deploy] [--smoke]
 //
 // Every step checks chain state first, so a rerun only does what is missing.
@@ -57,12 +57,13 @@ function run(cmd, args, { capture = true, env } = {}) {
   const res = spawnSync(cmd, args, {
     cwd: root,
     encoding: "utf8",
-    stdio: capture ? ["inherit", "pipe", "pipe"] : "inherit",
+    // stderr stays on the terminal so Ledger and passphrase prompts are visible.
+    stdio: capture ? ["inherit", "pipe", "inherit"] : "inherit",
     env: env ? { ...process.env, ...env } : process.env,
   });
   if (res.error) throw new Error(`${cmd} could not start: ${res.error.message}. Is the Agave CLI on PATH?`);
   if (res.status !== 0) {
-    if (capture) console.error(res.stdout, res.stderr);
+    if (capture) console.error(res.stdout);
     throw new Error(`${cmd} ${args[0]} failed (exit ${res.status})`);
   }
   return capture ? res.stdout.trim() : "";
@@ -105,8 +106,8 @@ function declaredProgramId() {
   return section[1];
 }
 
-// Hard gate: a person at an interactive terminal must type the cluster name.
-// Agent tool calls have no TTY, so no command form can run this unattended.
+// Speed bump, not a security boundary: a TTY can be emulated. The boundary is the
+// signer itself; use --wallet usb://ledger or prompt:// so signing needs the person.
 async function confirmHuman() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw new Error("must be run by a person in an interactive terminal (AGENTS.md: deploys are human only)");
@@ -121,7 +122,11 @@ async function confirmHuman() {
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url})`);
   await confirmHuman();
-  if (!existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
+  const signerUri = /^(usb|prompt):\/\//.test(opts.wallet);
+  if (!signerUri && !existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
+  if (signerUri && opts.smoke) {
+    throw new Error("--smoke signs with a keypair file; with a Ledger or prompt:// wallet run apps/capstone-cli by hand");
+  }
   const owner = pubkeyOf(opts.wallet);
   const sol = await lamports(owner);
   console.log(`owner wallet ${owner}, ${Number(sol) / 1e9} SOL`);

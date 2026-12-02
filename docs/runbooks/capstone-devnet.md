@@ -18,6 +18,15 @@ Owner: whoever holds the deploy wallet. Agents must not run this; `.claude/setti
 
 The owner in the capstone flow is the deploy wallet. The script passes key file paths to the Agave CLIs and never opens them.
 
+## Keep the signer out of agent reach
+
+The terminal confirmation, the `deploy-guard` hook and the permission deny rules stop an agent from running this by accident. They do not stop a process that runs as your OS user from reading a plaintext keypair file and signing with it. The real boundary is the signer:
+
+- Recommended: a Ledger (`--wallet usb://ledger`) or a seed-phrase prompt (`--wallet prompt://`). Every signature then needs you.
+- If you use a keypair file, keep it outside the repo, and do not leave an agent session running with shell access while the file holds devnet SOL you care about.
+
+`--smoke` needs a keypair file for the owner; with a Ledger, run `apps/capstone-cli` by hand after provisioning.
+
 ## Prerequisites
 
 - Agave 3.1.14 CLI on PATH (`solana`, `solana-keygen`, `spl-token`) and Anchor 1.2.2.
