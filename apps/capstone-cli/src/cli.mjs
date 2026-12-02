@@ -26,6 +26,7 @@ import {
   parseAmount,
   parsePaymentId,
   previewTransaction,
+  programRefusal,
   signatureOf,
   signWith,
   toHex,
@@ -38,8 +39,16 @@ const CLUSTERS = {
   devnet: ["https://api.devnet.solana.com", "wss://api.devnet.solana.com"],
 };
 
+// Validators serve websockets on the RPC port + 1; hosted RPCs use the same host and port.
+function wsUrlFor(http) {
+  const url = new URL(http);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  if (url.port) url.port = String(Number(url.port) + 1);
+  return url.toString();
+}
+
 function connect(url = "localnet") {
-  const [http, ws] = CLUSTERS[url] ?? [url, url.replace(/^http/, "ws")];
+  const [http, ws] = CLUSTERS[url] ?? [url, wsUrlFor(url)];
   if (/mainnet/i.test(http)) throw new Error("mainnet is not allowed");
   const rpc = createSolanaRpc(http);
   const rpcSubscriptions = createSolanaRpcSubscriptions(ws);
@@ -54,6 +63,12 @@ async function confirm(question, yes) {
   const answer = await rl.question(`${question} [y/N] `);
   rl.close();
   if (!/^y(es)?$/i.test(answer.trim())) throw new Error("declined");
+}
+
+function explain(error, signed, feePayer) {
+  const refusal = programRefusal(error);
+  if (refusal) return new Error(`Refused by the program: ${refusal.name} (${refusal.code}). ${refusal.message}`);
+  return new Error(`Outcome unknown: ${error.message}\nCheck signature ${signatureOf(signed, feePayer)} before retrying.`);
 }
 
 async function balance(rpc, account) {
@@ -81,7 +96,11 @@ async function register(opts) {
   const signed = await signWith(owner, unsigned);
   const problems = await verifySignedMatchesPreview(signed, unsigned.messageBytes);
   if (problems.length) throw new Error(problems.join("\n"));
-  await send(signed, { commitment: "confirmed" });
+  try {
+    await send(signed, { commitment: "confirmed" });
+  } catch (error) {
+    throw explain(error, signed, owner.address);
+  }
 
   const record = await fetchMaybeAgentRegistration(rpc, preview.registration, { commitment: "confirmed" });
   if (!record.exists || record.data.owner !== owner.address || record.data.agent !== agent) {
@@ -121,8 +140,7 @@ async function pay(opts) {
   try {
     await send(signed, { commitment: "confirmed" });
   } catch (error) {
-    console.error(`Not completed. Check signature ${signatureOf(signed, owner.address)} before retrying.`);
-    throw error;
+    throw explain(error, signed, owner.address);
   }
 
   const receipt = await fetchMaybePaymentReceipt(rpc, preview.receipt, { commitment: "confirmed" });
