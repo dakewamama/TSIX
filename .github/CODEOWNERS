@@ -1,0 +1,26 @@
+# Ownership follows docs/architecture/system-design.md section 0.2.
+# TODO: replace @dakewamama on Jeremy's paths with Jeremy's GitHub handle once known.
+
+*                               @dakewamama @alexcsl
+
+# Payments (Dake)
+/services/payments-core/        @dakewamama
+/contracts/openapi/payments.v1.yaml @dakewamama
+
+# Agent controls, MCP, SDKs (Alex)
+/services/agent-control/        @alexcsl
+/services/chain-indexer/        @alexcsl
+/apps/mcp-server/               @alexcsl
+/sdks/                          @alexcsl
+/contracts/openapi/agent-control.v1.yaml @alexcsl
+
+# On-chain (Jeremy)
+/programs/                      @dakewamama @alexcsl
+/crates/                        @dakewamama @alexcsl
+/Anchor.toml                    @dakewamama @alexcsl
+
+# Guardrails and shared contracts need two reviewers' attention
+/AGENTS.md                      @dakewamama @alexcsl
+/.claude/                       @dakewamama @alexcsl
+/contracts/events/              @dakewamama @alexcsl
+/docs/adr/                      @dakewamama @alexcsl

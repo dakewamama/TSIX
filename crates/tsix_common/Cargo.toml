@@ -1,0 +1,9 @@
+[package]
+name = "tsix_common"
+version = "0.1.0"
+description = "Shared Rust helpers for TSIX programs and services (not deployed)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,7 @@
+# Build configuration for the fixed test mint (spec REQ-11, External programs).
+# The program accepts payments only in this mint. Override at build time with the
+# TSIX_TEST_MINT environment variable; CP-10 replaces this default with the
+# provisioned devnet test mint and records it in docs.
+#
+# Default: Circle devnet USDC.
+mint = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"

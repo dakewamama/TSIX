@@ -1,0 +1,73 @@
+name: tsix
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: tsix
+      POSTGRES_PASSWORD: tsix-local-only
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tsix -d payments && pg_isready -U tsix -d agents"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  validator:
+    image: anzaxyz/agave:v3.1.14
+    entrypoint: ["solana-test-validator"]
+    command: ["--reset", "--quiet", "--ledger", "/ledger", "--rpc-port", "8899"]
+    ports:
+      - "8899:8899"
+      - "8900:8900"
+    volumes:
+      - ledger:/ledger
+    healthcheck:
+      test: ["CMD", "solana", "cluster-version", "--url", "http://127.0.0.1:8899"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  payments-core:
+    build:
+      context: ../services/payments-core
+    environment:
+      PAYMENTS_CORE_ADDR: ":8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  agent-control:
+    build:
+      context: ..
+      dockerfile: services/agent-control/Dockerfile
+    environment:
+      AGENT_CONTROL_ADDR: "0.0.0.0:8081"
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  chain-indexer:
+    build:
+      context: ..
+      dockerfile: services/chain-indexer/Dockerfile
+    environment:
+      CHAIN_INDEXER_ADDR: "0.0.0.0:8082"
+    ports:
+      - "8082:8082"
+    depends_on:
+      validator:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  ledger:

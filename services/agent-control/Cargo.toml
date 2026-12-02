@@ -1,0 +1,10 @@
+[package]
+name = "agent-control"
+version = "0.1.0"
+description = "TSIX Agent Controls: agent identity, policy, inspection, approvals and execution"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]

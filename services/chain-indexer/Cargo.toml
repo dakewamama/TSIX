@@ -1,0 +1,10 @@
+[package]
+name = "chain-indexer"
+version = "0.1.0"
+description = "TSIX chain indexer: decodes program events and delivers signed events to consumers"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]

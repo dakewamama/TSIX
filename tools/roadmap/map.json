@@ -1,0 +1,519 @@
+{
+  "EPIC-M0": {
+    "number": 1,
+    "id": 6744009457
+  },
+  "EPIC-M1": {
+    "number": 2,
+    "id": 6744010265
+  },
+  "EPIC-M2": {
+    "number": 3,
+    "id": 6744011107
+  },
+  "EPIC-M3": {
+    "number": 4,
+    "id": 6744012068
+  },
+  "EPIC-M4": {
+    "number": 5,
+    "id": 6744012931
+  },
+  "EPIC-M5": {
+    "number": 6,
+    "id": 6744013834
+  },
+  "EPIC-M6": {
+    "number": 7,
+    "id": 6744014784
+  },
+  "EPIC-M7": {
+    "number": 8,
+    "id": 6744015664
+  },
+  "F-01": {
+    "number": 9,
+    "id": 6744016637,
+    "linked": true
+  },
+  "F-02": {
+    "number": 10,
+    "id": 6744017572,
+    "linked": true
+  },
+  "F-03": {
+    "number": 11,
+    "id": 6744018425,
+    "linked": true
+  },
+  "F-04": {
+    "number": 12,
+    "id": 6744019261,
+    "linked": true
+  },
+  "F-05": {
+    "number": 13,
+    "id": 6744020132,
+    "linked": true
+  },
+  "F-06": {
+    "number": 14,
+    "id": 6744021030,
+    "linked": true
+  },
+  "F-07": {
+    "number": 15,
+    "id": 6744021894,
+    "linked": true
+  },
+  "F-08": {
+    "number": 16,
+    "id": 6744022746,
+    "linked": true
+  },
+  "F-09": {
+    "number": 17,
+    "id": 6744023640,
+    "linked": true
+  },
+  "F-10": {
+    "number": 18,
+    "id": 6744024568,
+    "linked": true
+  },
+  "F-11": {
+    "number": 19,
+    "id": 6744025444,
+    "linked": true
+  },
+  "F-12": {
+    "number": 20,
+    "id": 6744026359,
+    "linked": true
+  },
+  "F-13": {
+    "number": 21,
+    "id": 6744027228,
+    "linked": true
+  },
+  "CP-01": {
+    "number": 22,
+    "id": 6744028108,
+    "linked": true
+  },
+  "CP-02": {
+    "number": 23,
+    "id": 6744028997,
+    "linked": true
+  },
+  "CP-03": {
+    "number": 24,
+    "id": 6744029942,
+    "linked": true
+  },
+  "CP-04": {
+    "number": 25,
+    "id": 6744030771,
+    "linked": true
+  },
+  "CP-05": {
+    "number": 26,
+    "id": 6744031627,
+    "linked": true
+  },
+  "CP-06": {
+    "number": 27,
+    "id": 6744032493,
+    "linked": true
+  },
+  "CP-07": {
+    "number": 28,
+    "id": 6744033373,
+    "linked": true
+  },
+  "CP-08": {
+    "number": 29,
+    "id": 6744034335,
+    "linked": true
+  },
+  "CP-09": {
+    "number": 30,
+    "id": 6744035375,
+    "linked": true
+  },
+  "CP-10": {
+    "number": 31,
+    "id": 6744036261,
+    "linked": true
+  },
+  "CP-11": {
+    "number": 32,
+    "id": 6744037198,
+    "linked": true
+  },
+  "RS-01": {
+    "number": 33,
+    "id": 6744038003,
+    "linked": true
+  },
+  "RS-02": {
+    "number": 34,
+    "id": 6744038834,
+    "linked": true
+  },
+  "RS-03": {
+    "number": 35,
+    "id": 6744039736,
+    "linked": true
+  },
+  "RS-04": {
+    "number": 36,
+    "id": 6744040742,
+    "linked": true
+  },
+  "RS-05": {
+    "number": 37,
+    "id": 6744041575,
+    "linked": true
+  },
+  "RS-06": {
+    "number": 38,
+    "id": 6744042504,
+    "linked": true
+  },
+  "RS-07": {
+    "number": 39,
+    "id": 6744043379,
+    "linked": true
+  },
+  "RS-08": {
+    "number": 40,
+    "id": 6744044261,
+    "linked": true
+  },
+  "RS-09": {
+    "number": 41,
+    "id": 6744045170,
+    "linked": true
+  },
+  "RS-10": {
+    "number": 42,
+    "id": 6744046105,
+    "linked": true
+  },
+  "RS-11": {
+    "number": 43,
+    "id": 6744046987,
+    "linked": true
+  },
+  "RS-12": {
+    "number": 44,
+    "id": 6744047908,
+    "linked": true
+  },
+  "PC-01": {
+    "number": 45,
+    "id": 6744048850,
+    "linked": true
+  },
+  "PC-02": {
+    "number": 46,
+    "id": 6744049790,
+    "linked": true
+  },
+  "PC-03": {
+    "number": 47,
+    "id": 6744050674,
+    "linked": true
+  },
+  "PC-04": {
+    "number": 48,
+    "id": 6744051527,
+    "linked": true
+  },
+  "PC-05": {
+    "number": 49,
+    "id": 6744052410,
+    "linked": true
+  },
+  "PC-06": {
+    "number": 50,
+    "id": 6744053343,
+    "linked": true
+  },
+  "PC-07": {
+    "number": 51,
+    "id": 6744054252,
+    "linked": true
+  },
+  "PC-08": {
+    "number": 52,
+    "id": 6744055084,
+    "linked": true
+  },
+  "PC-09": {
+    "number": 53,
+    "id": 6744055975,
+    "linked": true
+  },
+  "PC-10": {
+    "number": 54,
+    "id": 6744056939,
+    "linked": true
+  },
+  "PC-11": {
+    "number": 55,
+    "id": 6744057953,
+    "linked": true
+  },
+  "PC-12": {
+    "number": 56,
+    "id": 6744058794,
+    "linked": true
+  },
+  "PC-13": {
+    "number": 57,
+    "id": 6744059652,
+    "linked": true
+  },
+  "PC-14": {
+    "number": 58,
+    "id": 6744060636,
+    "linked": true
+  },
+  "PC-15": {
+    "number": 59,
+    "id": 6744061555,
+    "linked": true
+  },
+  "PC-16": {
+    "number": 60,
+    "id": 6744062544,
+    "linked": true
+  },
+  "PC-17": {
+    "number": 61,
+    "id": 6744063471,
+    "linked": true
+  },
+  "PC-18": {
+    "number": 62,
+    "id": 6744064384,
+    "linked": true
+  },
+  "PC-19": {
+    "number": 63,
+    "id": 6744065313,
+    "linked": true
+  },
+  "PP-01": {
+    "number": 64,
+    "id": 6744066166,
+    "linked": true
+  },
+  "PP-02": {
+    "number": 65,
+    "id": 6744066977,
+    "linked": true
+  },
+  "PP-03": {
+    "number": 66,
+    "id": 6744067950,
+    "linked": true
+  },
+  "PP-04": {
+    "number": 67,
+    "id": 6744068814,
+    "linked": true
+  },
+  "IX-01": {
+    "number": 68,
+    "id": 6744069678,
+    "linked": true
+  },
+  "IX-02": {
+    "number": 69,
+    "id": 6744070566,
+    "linked": true
+  },
+  "IX-03": {
+    "number": 70,
+    "id": 6744071373,
+    "linked": true
+  },
+  "AC-01": {
+    "number": 71,
+    "id": 6744072271,
+    "linked": true
+  },
+  "AC-02": {
+    "number": 72,
+    "id": 6744073081,
+    "linked": true
+  },
+  "AC-03": {
+    "number": 73,
+    "id": 6744073934,
+    "linked": true
+  },
+  "AC-04": {
+    "number": 74,
+    "id": 6744074779,
+    "linked": true
+  },
+  "AC-05": {
+    "number": 75,
+    "id": 6744075585,
+    "linked": true
+  },
+  "AC-06": {
+    "number": 76,
+    "id": 6744076440,
+    "linked": true
+  },
+  "AC-07": {
+    "number": 77,
+    "id": 6744077332,
+    "linked": true
+  },
+  "AC-08": {
+    "number": 78,
+    "id": 6744078295,
+    "linked": true
+  },
+  "AC-09": {
+    "number": 79,
+    "id": 6744079138,
+    "linked": true
+  },
+  "AC-10": {
+    "number": 80,
+    "id": 6744079930,
+    "linked": true
+  },
+  "AP-01": {
+    "number": 81,
+    "id": 6744080816,
+    "linked": true
+  },
+  "AP-02": {
+    "number": 82,
+    "id": 6744081661,
+    "linked": true
+  },
+  "AP-03": {
+    "number": 83,
+    "id": 6744082651,
+    "linked": true
+  },
+  "AP-04": {
+    "number": 84,
+    "id": 6744083506,
+    "linked": true
+  },
+  "AP-05": {
+    "number": 85,
+    "id": 6744084466,
+    "linked": true
+  },
+  "AP-06": {
+    "number": 86,
+    "id": 6744085284,
+    "linked": true
+  },
+  "AP-07": {
+    "number": 87,
+    "id": 6744086214,
+    "linked": true
+  },
+  "AP-08": {
+    "number": 88,
+    "id": 6744087214,
+    "linked": true
+  },
+  "AP-09": {
+    "number": 89,
+    "id": 6744088071,
+    "linked": true
+  },
+  "AP-10": {
+    "number": 90,
+    "id": 6744089087,
+    "linked": true
+  },
+  "L-01": {
+    "number": 91,
+    "id": 6744090144,
+    "linked": true
+  },
+  "L-02": {
+    "number": 92,
+    "id": 6744091108,
+    "linked": true
+  },
+  "L-03": {
+    "number": 93,
+    "id": 6744091942,
+    "linked": true
+  },
+  "L-04": {
+    "number": 94,
+    "id": 6744092821,
+    "linked": true
+  },
+  "L-05": {
+    "number": 95,
+    "id": 6744093818,
+    "linked": true
+  },
+  "L-06": {
+    "number": 96,
+    "id": 6744094745,
+    "linked": true
+  },
+  "L-07": {
+    "number": 97,
+    "id": 6744095693,
+    "linked": true
+  },
+  "X-01": {
+    "number": 98,
+    "id": 6744096597,
+    "linked": true
+  },
+  "X-02": {
+    "number": 99,
+    "id": 6744097490,
+    "linked": true
+  },
+  "X-03": {
+    "number": 100,
+    "id": 6744098360,
+    "linked": true
+  },
+  "X-04": {
+    "number": 101,
+    "id": 6744099296,
+    "linked": true
+  },
+  "X-05": {
+    "number": 102,
+    "id": 6744100299,
+    "linked": true
+  },
+  "X-06": {
+    "number": 103,
+    "id": 6744101214,
+    "linked": true
+  },
+  "X-07": {
+    "number": 104,
+    "id": 6744102033,
+    "linked": true
+  },
+  "X-08": {
+    "number": 105,
+    "id": 6744102910,
+    "linked": true
+  }
+}

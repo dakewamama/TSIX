@@ -1,0 +1,26 @@
+# Build output
+target/
+dist/
+.anchor/
+.surfpool/
+test-ledger/
+**/*.rs.bk
+
+# Dependencies
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets and keys (never commit)
+.env
+.env.*
+!.env.example
+*keypair*.json
+id.json
+
+# Local tooling
+.DS_Store
+*.log
+.claude/settings.local.json

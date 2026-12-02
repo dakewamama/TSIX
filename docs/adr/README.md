@@ -1,0 +1,34 @@
+# Architecture Decision Records
+
+Every significant technical decision in TSIX is recorded here (see [0001](0001-record-architecture-decisions.md)).
+Create a new record with the `new-adr` project skill or by copying [template.md](template.md).
+
+Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Proposed are gated by an M2 evaluation spike and become Accepted or Superseded when that issue closes.
+
+| ADR | Title | Status | Owner | Issue |
+|---|---|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted | Team | F-06 |
+| [0002](0002-polyglot-monorepo.md) | Polyglot monorepo layout | Accepted | Team | F-01 |
+| [0003](0003-mise-toolchains-and-tasks.md) | mise for toolchains and tasks | Accepted | Team | F-02 |
+| [0004](0004-contract-first-codegen.md) | Contract-first APIs and code generation | Accepted | Team | F-08 |
+| [0005](0005-money-representation.md) | Money representation | Accepted | Team | F-11 |
+| [0006](0006-product-independence.md) | Product independence through standard payment requests and shared records | Accepted | Team | F-11 |
+| [0007](0007-onchain-authoritative.md) | On-chain state is authoritative; off-chain mirrors and approvals are not proof | Accepted | Team | F-06 |
+| [0008](0008-capstone-program-scope.md) | Capstone program scope and co-signed payment model | Accepted | Jeremy | CP-01 |
+| [0009](0009-anchor-agave-testing.md) | Anchor 1.2 and Agave 3.1 toolchain; LiteSVM, Mollusk and anchor fuzz for tests | Accepted | Jeremy | F-13 |
+| [0010](0010-non-custodial-turnkey.md) | Non-custodial signing with Turnkey MPC and a local keypair in dev | Accepted | Alex | AC-06 |
+| [0011](0011-go-payments-core.md) | Go for payments-core | Accepted | Dake | PC-01 |
+| [0012](0012-rust-agent-control-indexer.md) | Rust for agent-control and chain-indexer | Accepted | Alex | AC-01 |
+| [0013](0013-river-outbox-no-broker.md) | River jobs and transactional outbox instead of a message broker | Accepted | Dake | PC-07 |
+| [0014](0014-ledger-postgres-vs-formance.md) | Ledger: Postgres double-entry versus Formance | Proposed (decided by RS-07) | Dake | RS-07 |
+| [0015](0015-agent-enforcement-swig-vs-vault.md) | Agent spending enforcement: Swig versus custom tsix_agent_vault | Proposed (decided by RS-01) | Jeremy | RS-01 |
+| [0016](0016-recurring-subscriptions-vs-custom.md) | Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority | Proposed (decided by RS-02) | Jeremy | RS-02 |
+| [0017](0017-routing-hyperswitch-vs-go.md) | Routing: Hyperswitch versus the Go routing engine | Proposed (decided by RS-06) | Dake | RS-06 |
+| [0018](0018-agent-payment-protocols.md) | Agent payment protocols: Pay Kit reuse versus own x402 facilitator; AP2 deferred | Proposed (decided by RS-04) | Alex | RS-04 |
+| [0019](0019-mcp-server-design.md) | MCP server: stateless Streamable HTTP, OAuth resource server, no keys | Accepted | Alex | AP-04 |
+| [0020](0020-agent-request-auth.md) | Agent request authentication with Ed25519 signatures and nonces | Accepted | Alex | AC-02 |
+| [0021](0021-idempotency-semantics.md) | Idempotency semantics | Accepted | Dake | PC-05 |
+| [0022](0022-agents-md-guardrails.md) | AGENTS.md is canonical; CLAUDE.md imports it; hooks enforce rules | Accepted | Team | F-03 |
+| [0023](0023-astro-landing.md) | Astro static landing page | Accepted | Team | L-03 |
+| [0024](0024-release-strategy.md) | Release strategy | Accepted | Team | F-12 |
+| [0025](0025-build-vs-buy-gate.md) | Build-versus-buy selection gate | Accepted | Jeremy | RS-12 |

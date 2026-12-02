@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/execution-receipt.v1.json",
+  "title": "ExecutionReceipt",
+  "description": "Evidence that a payment operation ran and what happened. A provider acceptance is provisional until settlement evidence is present.",
+  "type": "object",
+  "required": ["type", "version", "id", "occurred_at", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "type": { "const": "execution_receipt" },
+    "version": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "occurred_at": { "type": "string", "format": "date-time" },
+    "data": {
+      "type": "object",
+      "required": ["intent_id", "rail", "operation_ref", "outcome", "amount", "asset", "network"],
+      "additionalProperties": false,
+      "properties": {
+        "intent_id": { "type": "string", "minLength": 1 },
+        "rail": { "type": "string", "enum": ["solana_direct", "solana_program", "provider"] },
+        "operation_ref": { "type": "string", "minLength": 1 },
+        "signature": { "type": "string", "description": "Solana transaction signature when the rail is on-chain" },
+        "outcome": { "type": "string", "enum": ["confirmed", "finalized", "failed", "unresolved"] },
+        "amount": { "type": "string", "pattern": "^[0-9]+$", "description": "Integer base units of asset" },
+        "asset": { "type": "string", "description": "Mint address for Solana assets" },
+        "network": { "type": "string", "enum": ["solana-devnet", "solana-localnet"] },
+        "verification": {
+          "type": "object",
+          "description": "Independently retrieved settlement evidence",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

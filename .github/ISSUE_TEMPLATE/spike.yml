@@ -1,0 +1,53 @@
+name: Evaluation spike
+description: Build-versus-buy evaluation that ends in a selection gate record and an ADR
+title: "RS-XX: Spike: "
+labels: ["type:spike", "area:research"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to answer
+      description: What decision does this spike unblock? Which custom component would it replace?
+    validations:
+      required: true
+  - type: input
+    id: repository
+    attributes:
+      label: Repository
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: License
+  - type: input
+    id: commit
+    attributes:
+      label: Pinned commit
+  - type: input
+    id: version
+    attributes:
+      label: SDK or crate version
+  - type: dropdown
+    id: network
+    attributes:
+      label: Network
+      options: [localnet, devnet, sandbox (off-chain), not applicable]
+  - type: input
+    id: program_id
+    attributes:
+      label: Observed program ID
+      description: Where relevant.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Runnable test evidence
+      description: Commands, transaction signatures, observed state, refusal messages. Link docs/research/<file>.md.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] Selection gate record written in docs/research/
+        - [ ] ADR created with the new-adr skill
+        - [ ] Affected roadmap issues updated or closed

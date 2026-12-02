@@ -1,0 +1,11 @@
+{
+  "name": "@tsix/mcp-server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TSIX MCP server (AP-04). Placeholder until the MCP SDK is adopted.",
+  "scripts": {
+    "lint": "node --check src/index.js",
+    "test": "node --test"
+  }
+}

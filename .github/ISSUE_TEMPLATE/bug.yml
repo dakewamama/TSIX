@@ -1,0 +1,30 @@
+name: Bug
+description: Something behaves differently from the spec, contract or docs
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should happen
+      description: Cite the REQ, contract or doc that defines the expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, inputs, transaction signatures (devnet only). Never paste secrets or keypairs.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [onchain, payments, agents, indexer, mcp, sdk, contracts, landing, infra, devex]
