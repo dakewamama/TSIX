@@ -34,6 +34,10 @@ The terminal confirmation, the `deploy-guard` hook and the permission deny rules
 - A devnet wallet at `~/.config/solana/id.json` or passed with `--wallet`, funded at <https://faucet.solana.com>.
 - `pnpm install` done, for `--smoke`.
 
+## Rehearse first (no wallet)
+
+`mise run e2e:localnet` runs the program and `apps/capstone-cli` against a throwaway validator with generated keys: register, pay, and a refused replay. `solana-test-validator` needs symlink rights, so on Windows run it inside WSL with the Linux Agave CLI.
+
 ## Run
 
 ```powershell
