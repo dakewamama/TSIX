@@ -196,9 +196,43 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Lockfile scan against OSV (Cargo.lock, pnpm-lock.yaml, uv.lock, go.sum).
+  # Accepted advisories live in osv-scanner.toml with a reason and an expiry.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: services/payments-core/go.mod
+      - run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.0.0
+      - run: osv-scanner scan source --config osv-scanner.toml --recursive .
+
+  # Proves both scanners fail closed: a planted private key and a known-vulnerable
+  # lockfile, both generated at runtime so nothing sensitive is committed.
+  security-selftest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.4"
+      - run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.24.0
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.0.0
+      - name: gitleaks fails on a planted secret
+        run: |
+          mkdir -p planted-secret
+          openssl genpkey -algorithm ed25519 > planted-secret/service.pem
+          if gitleaks dir planted-secret --no-banner; then echo "gitleaks missed a private key"; exit 1; fi
+      - name: osv-scanner fails on a known-vulnerable dependency
+        run: |
+          mkdir -p planted-vuln
+          echo "jinja2==2.4.1" > planted-vuln/requirements.txt
+          if osv-scanner scan source --recursive planted-vuln; then echo "osv-scanner missed a vulnerable package"; exit 1; fi
+
   all-green:
     if: always()
-    needs: [changes, program, rust, go, ts, python, contracts, agents-check, gitleaks]
+    needs: [changes, program, rust, go, ts, python, contracts, agents-check, gitleaks, dependency-audit, security-selftest]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed or was cancelled

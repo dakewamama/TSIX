@@ -1,0 +1,38 @@
+# Accepted advisories for `osv-scanner scan source` (CI job dependency-audit, ADR 0027).
+# Every entry states why it does not affect TSIX and expires, so it is reviewed again.
+# Add an entry only with a reason; prefer `cargo update` or a version bump.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "bincode is unmaintained (informational). Pulled in by anchor-lang and solana-instruction; no replacement until upstream moves."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0620"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "curve25519-dalek 4.1.3 bug is in the AVX-512 backend, which needs an explicit cfg and is not enabled in any TSIX build. Fixed in 5.x, which Solana crates do not support yet."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0387"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "crypto-bigint 0.5 timing issue. Test-only: reached through litesvm's secp256k1 syscall; no TSIX code handles secrets with it. Fix is in 0.7, not semver compatible."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0161"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "libsecp256k1 is unmaintained (informational). Test-only, through litesvm and solana-syscalls."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "paste is unmaintained (informational). Compile-time proc macro, test-only dependency tree."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0388"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "derivative is unmaintained (informational). Compile-time proc macro via ark-ec, test-only dependency tree."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2021-0139"
+ignoreUntil = 2027-03-01T00:00:00Z
+reason = "ansi_term is unmaintained (informational). Used by litesvm for log colors in tests only."
