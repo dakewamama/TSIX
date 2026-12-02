@@ -1,0 +1,103 @@
+# Toolchain pins and tasks. Tasks only call cross-platform binaries or
+# `node tools/scripts/*.mjs`, so they run the same on Windows and Linux.
+#
+# Externally managed (not installed by mise, checked by `mise run setup`):
+#   anchor-cli 1.2.2   -> avm install 1.2.2 && avm use 1.2.2
+#   solana-cli 3.1.14  -> Agave release archive from github.com/anza-xyz/agave
+#                         (on Windows the agave-install-init installer needs admin
+#                         rights; extracting solana-release-x86_64-pc-windows-msvc.tar.bz2
+#                         and adding its bin to PATH does not)
+# Anchor 1.2.2 defaults to platform-tools v1.57 and SBPF v3, which target Agave 4.x.
+# With Agave 3.1.14 the program builds with platform-tools v1.52 and SBPF v0,
+# so build:program passes those flags explicitly.
+
+[tools]
+rust = "1.89.0"
+go = "1.25.4"
+node = "22.14.0"
+pnpm = "10.18.3"
+python = "3.11"
+uv = "0.10.6"
+
+[env]
+TSIX_PLATFORM_TOOLS = "v1.52"
+TSIX_SBPF_ARCH = "v0"
+
+[tasks.setup]
+description = "Check external toolchains, install dependencies and git hooks"
+run = "node tools/scripts/setup.mjs"
+
+[tasks."build:program"]
+description = "Build the capstone program and its IDL"
+run = "anchor build --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+
+[tasks."test:program"]
+description = "LiteSVM tests for the capstone program"
+depends = ["build:program"]
+run = "cargo test -p tsix_agent_payments"
+
+[tasks.fuzz]
+description = "REQ-18 fuzz invariant (wired in CP-07)"
+run = "anchor fuzz"
+
+[tasks."test:rust"]
+description = "Rust services and crates"
+run = "cargo test --workspace --exclude tsix_agent_payments"
+
+[tasks."test:go"]
+description = "payments-core tests"
+dir = "services/payments-core"
+run = "go test ./..."
+
+[tasks."test:ts"]
+description = "TypeScript packages"
+run = "pnpm -r --if-present test"
+
+[tasks."test:python"]
+description = "Python SDK"
+run = "uv run --all-packages pytest sdks/python"
+
+[tasks.test]
+description = "All tests"
+depends = ["test:program", "test:rust", "test:go", "test:ts", "test:python"]
+
+[tasks."lint:rust"]
+run = ["cargo fmt --all -- --check", "cargo clippy --workspace --all-targets -- -D warnings"]
+
+[tasks."lint:go"]
+dir = "services/payments-core"
+run = ["go vet ./...", "gofmt -l ."]
+
+[tasks."lint:ts"]
+run = "pnpm -r --if-present lint"
+
+[tasks."lint:contracts"]
+run = "npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml"
+
+[tasks.lint]
+description = "Lint every package"
+depends = ["lint:rust", "lint:go", "lint:ts", "lint:contracts", "agents:check"]
+
+[tasks.fmt]
+description = "Format every package"
+run = ["cargo fmt --all", "gofmt -w services/payments-core"]
+
+[tasks.gen]
+description = "Regenerate clients from contracts and IDLs"
+run = "node tools/scripts/gen.mjs"
+
+[tasks."gen:check"]
+description = "Fail if generated code is out of date"
+run = "node tools/scripts/gen-check.mjs"
+
+[tasks.dev]
+description = "Start the local Compose stack"
+run = "docker compose -f deploy/compose.yaml up -d --wait"
+
+[tasks."dev:down"]
+description = "Stop the local Compose stack"
+run = "docker compose -f deploy/compose.yaml down"
+
+[tasks."agents:check"]
+description = "Check AGENTS.md and CLAUDE.md for drift"
+run = "node tools/scripts/check-agents-drift.mjs"

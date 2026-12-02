@@ -1,0 +1,11 @@
+{
+  "name": "@tsix/landing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "TSIX landing page. L-03 scaffolds Astro here.",
+  "scripts": {
+    "lint": "node -e \"process.exit(0)\"",
+    "test": "node -e \"process.exit(0)\""
+  }
+}

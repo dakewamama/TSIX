@@ -1,0 +1,22 @@
+[toolchain]
+anchor_version = "1.2.2"
+solana_version = "3.1.14"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.devnet]
+tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
+
+[programs.localnet]
+tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test -p tsix_agent_payments"
+
+[hooks]

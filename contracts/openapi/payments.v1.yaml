@@ -1,0 +1,41 @@
+openapi: 3.1.0
+info:
+  title: TSIX Payments API
+  version: 0.1.0
+  description: Payment intents, routing, ramps, subscriptions, settlement and reconciliation. Endpoints land in PC-03.
+  contact:
+    name: TSIX Team 6
+    url: https://github.com/dakewamama/TSIX
+  license:
+    name: UNLICENSED
+    identifier: UNLICENSED
+servers:
+  - url: http://localhost:8080
+    description: Local Compose stack
+security: []
+tags:
+  - name: health
+    description: Service health
+paths:
+  /healthz:
+    get:
+      operationId: getHealth
+      summary: Liveness check
+      description: Returns ok when the process is up. Does not check dependencies.
+      tags: [health]
+      responses:
+        "200":
+          description: The service is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
