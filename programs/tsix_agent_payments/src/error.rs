@@ -24,6 +24,4 @@ pub enum ErrorCode {
     SelfPayment,
     #[msg("The source balance is below the signed amount")]
     InsufficientSourceBalance,
-    #[msg("Instruction not implemented yet")]
-    NotImplemented,
 }

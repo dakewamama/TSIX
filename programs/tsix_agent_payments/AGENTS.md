@@ -15,8 +15,8 @@ Capstone Anchor program. Spec: `docs/architecture/system-design.md` section 0.1 
 - `CpiContext::new` takes the program ID, not the program `AccountInfo`.
 - Duplicate mutable accounts fail unless the constraint allows it (`dup`). Do not add `dup` to silence an error; fix the account list.
 - Use `token_interface` types and `transfer_checked` with the mint decimals. Never use plain `transfer`.
-- Use `InitSpace` and `#[account(init, ...)]` with explicit seeds and stored `bump`.
-- Handle the prefunded system-owned PDA case described in the instruction cards.
+- PDAs are created by `utils::create_pda` rather than `#[account(init, ...)]`, so an existing account returns the spec's named error (`AgentAlreadyRegistered`, `PaymentAlreadyCompleted`) and a prefunded system-owned PDA is topped up, allocated and assigned as the instruction cards require. Size accounts with `InitSpace` and store the `bump`.
+- Missing owner or agent signatures return `MissingRequiredSignature` (spec REQ-01, REQ-05, REQ-06) via `signer @ ProgramError::MissingRequiredSignature`.
 
 ## Safety
 
@@ -30,5 +30,5 @@ Capstone Anchor program. Spec: `docs/architecture/system-design.md` section 0.1 
 
 - LiteSVM in Rust. One shared fixture: owner O, agent A, merchant M, mint T, source 100, destination 0, payment 30.
 - One test per requirement, named `req_XX_<what>` (for example `req_10_rejects_reused_payment_id`). A test asserts the named error and the balances.
-- REQ-18 is covered by `mise run fuzz` (`anchor fuzz`).
+- REQ-18 is covered by `tests/req_18_fuzz.rs`, a seeded sequence fuzz that runs in `cargo test` (8 seeds) and at depth in `mise run fuzz` (64 seeds, 400 steps). Coverage-guided `anchor fuzz` (Crucible) can be added on Linux CI later.
 - After changing the IDL, run `mise run gen` so `clients/` stays in sync.

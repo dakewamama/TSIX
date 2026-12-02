@@ -32,7 +32,7 @@ The capstone program is the first on-chain building block of the platform, not a
 | IX-02 `execute_payment(payment_id: [u8;16], merchant: Pubkey, amount: u64, expires_at: i64)` | Signers: owner and agent. Verifies registration, the fixed test mint (pinned at build time), source owned by owner, destination owned by merchant, amount > 0, not expired, not self-payment, sufficient balance, unused payment ID. Creates `PaymentReceipt` PDA `["receipt", owner, payment_id]`, then `TransferChecked` with the owner as authority, in the same transaction. REQ-05 to REQ-18. |
 | Accounts | No update or close instructions for either PDA |
 | Errors | `OwnerCannotBeAgent`, `AgentAlreadyRegistered`, `AgentNotRegistered`, `ZeroAmount`, `PaymentExpired`, `PaymentAlreadyCompleted`, `UnsupportedMint`, `WrongSourceOwner`, `WrongDestinationOwner`, `SelfPayment`, `InsufficientSourceBalance` |
-| Invariant | REQ-18: no receipt without its matching transfer. Verified by fuzzing (`anchor fuzz`) over sequences of registrations, payments, replays and refused transfers. |
+| Invariant | REQ-18: no receipt without its matching transfer. Verified by a seeded sequence fuzz test (`tests/req_18_fuzz.rs`, `mise run fuzz`) over registrations, payments, replays, invalid terms and transfers the token program refuses (frozen accounts). |
 | Off-chain | A TS client decodes the message, shows both signers the full terms, verifies the signed message matches the preview, submits, and checks the confirmed transfer against the receipt. |
 | Out of scope | Budgets, sessions, standing delegation, revocation and rotation, MCP, routing, ramps, live funds |
 

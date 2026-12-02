@@ -20,6 +20,12 @@ python = "3.11"
 uv = "0.10.6"
 
 [env]
+# Agave must win over stale solana binaries that rustup's ~/.cargo/bin may hold.
+# First entry: official installer layout. Second: Windows archive layout (ADR 0009).
+_.path = [
+  "~/.local/share/solana/install/active_release/bin",
+  "~/.local/share/agave/v3.1.14/solana-release/bin",
+]
 TSIX_PLATFORM_TOOLS = "v1.52"
 TSIX_SBPF_ARCH = "v0"
 
@@ -37,8 +43,10 @@ depends = ["build:program"]
 run = "cargo test -p tsix_agent_payments"
 
 [tasks.fuzz]
-description = "REQ-18 fuzz invariant (wired in CP-07)"
-run = "anchor fuzz"
+description = "REQ-18 fuzz invariant: long seeded sequence run against the release build"
+depends = ["build:program"]
+env = { TSIX_FUZZ_SEEDS = "64", TSIX_FUZZ_STEPS = "400" }
+run = "cargo test -p tsix_agent_payments --release --test req_18_fuzz"
 
 [tasks."test:rust"]
 description = "Rust services and crates"
