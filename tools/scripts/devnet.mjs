@@ -198,9 +198,13 @@ async function main() {
     if (pubkeyOf(programKey) !== programId) {
       throw new Error(`target/deploy keypair is ${pubkeyOf(programKey)} but Anchor.toml declares ${programId}`);
     }
+    // A fixed buffer keypair lets a rerun resume an interrupted upload instead of
+    // starting a new buffer. A priority fee and extra re-sign attempts keep the
+    // write transactions landing on a busy public devnet RPC.
+    const buffer = ensureKey("deploy-buffer");
     const out = JSON.parse(run("solana", ["program", "deploy", join(root, "target", "deploy", `${PROGRAM}.so`),
-      "--program-id", programKey, "--keypair", opts.wallet, "--upgrade-authority", opts.wallet,
-      "--url", cluster.url, "--use-rpc", "--output", "json"]));
+      "--program-id", programKey, "--buffer", buffer.path, "--keypair", opts.wallet, "--upgrade-authority", opts.wallet,
+      "--url", cluster.url, "--with-compute-unit-price", "20000", "--max-sign-attempts", "50", "--output", "json"]));
     deploySignature = out.signature ?? null;
     console.log(`deployed ${out.programId}${deploySignature ? ` in ${deploySignature}` : ""}`);
   }
