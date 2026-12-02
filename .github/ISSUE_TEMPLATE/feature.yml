@@ -1,0 +1,38 @@
+name: Feature or chore
+description: A unit of roadmap work with acceptance criteria
+title: "<ID>: "
+labels: ["type:feature"]
+body:
+  - type: input
+    id: roadmap_id
+    attributes:
+      label: Roadmap ID
+      description: e.g. PC-05. Add the item to docs/roadmap.md if it is new.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What and why. Link the spec REQ or design section.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ]
+        - [ ] Tests added and CI green
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Issue IDs and numbers that must close first.
+  - type: dropdown
+    id: owner
+    attributes:
+      label: Owner
+      options: [dake, alex, jeremy, unassigned]

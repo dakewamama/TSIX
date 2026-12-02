@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(mise run *)",
+      "Bash(mise tasks *)",
+      "Bash(mise ls *)",
+      "Bash(cargo build *)",
+      "Bash(cargo test *)",
+      "Bash(cargo clippy *)",
+      "Bash(cargo fmt *)",
+      "Bash(cargo check *)",
+      "Bash(go build *)",
+      "Bash(go test *)",
+      "Bash(go vet *)",
+      "Bash(pnpm -r *)",
+      "Bash(pnpm test *)",
+      "Bash(pnpm lint *)",
+      "Bash(pnpm --filter *)",
+      "Bash(uv run pytest *)",
+      "Bash(anchor build *)",
+      "Bash(anchor test *)",
+      "Bash(anchor keys list)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git branch *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
+      "Bash(node tools/scripts/*)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(anchor deploy *)",
+      "Bash(fly deploy *)",
+      "Bash(flyctl deploy *)",
+      "Bash(solana program deploy *)"
+    ],
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*keypair*.json)",
+      "Read(**/id.json)",
+      "Read(~/.config/solana/**)",
+      "Edit(./clients/**)",
+      "Edit(**/generated/**)",
+      "Edit(**/_generated/**)",
+      "Edit(./services/payments-core/internal/gen/**)",
+      "Edit(./target/**)",
+      "Write(./clients/**)",
+      "Write(**/generated/**)",
+      "Write(**/_generated/**)",
+      "Write(./services/payments-core/internal/gen/**)",
+      "Write(./target/**)",
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(solana * mainnet*)",
+      "Bash(solana * -um*)",
+      "Bash(anchor deploy* mainnet*)",
+      "Bash(curl * | sh*)",
+      "Bash(curl * | bash*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-paths.mjs\"" },
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/scan-secrets.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-msg-guard.mjs\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/format-on-edit.mjs\"" }
+        ]
+      }
+    ]
+  }
+}
