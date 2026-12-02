@@ -32,3 +32,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0023](0023-astro-landing.md) | Astro static landing page | Accepted | Team | L-03 |
 | [0024](0024-release-strategy.md) | Release strategy | Accepted | Team | F-12 |
 | [0025](0025-build-vs-buy-gate.md) | Build-versus-buy selection gate | Accepted | Jeremy | RS-12 |
+| [0026](0026-codama-clients-and-kit.md) | Codama-generated program clients on @solana/kit | Accepted | Alexander | CP-08, CP-09 |

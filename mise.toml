@@ -57,8 +57,13 @@ description = "payments-core tests"
 dir = "services/payments-core"
 run = "go test ./..."
 
+[tasks."build:clients"]
+description = "Compile the generated TypeScript program clients that apps import"
+run = "pnpm --filter \"./clients/*/js\" build"
+
 [tasks."test:ts"]
 description = "TypeScript packages"
+depends = ["build:clients"]
 run = "pnpm -r --if-present test"
 
 [tasks."test:python"]
