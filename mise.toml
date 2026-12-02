@@ -57,6 +57,18 @@ description = "payments-core tests"
 dir = "services/payments-core"
 run = "go test ./..."
 
+[tasks."deploy:devnet"]
+description = "Human only: provision the test mint and token accounts, build, deploy and record (CP-10)"
+run = "node tools/scripts/devnet.mjs --url devnet"
+
+[tasks."deploy:localnet"]
+description = "Human only: same as deploy:devnet against a running solana-test-validator"
+run = "node tools/scripts/devnet.mjs --url localnet"
+
+[tasks."test:scripts"]
+description = "Unit tests for tools/scripts helpers"
+run = "node --test \"tools/scripts/test/*.test.mjs\""
+
 [tasks."build:clients"]
 description = "Compile the generated TypeScript program clients that apps import"
 run = "pnpm --filter \"./clients/*/js\" build"
@@ -72,7 +84,7 @@ run = "uv run --all-packages pytest sdks/python"
 
 [tasks.test]
 description = "All tests"
-depends = ["test:program", "test:rust", "test:go", "test:ts", "test:python"]
+depends = ["test:program", "test:rust", "test:go", "test:ts", "test:python", "test:scripts"]
 
 [tasks."lint:rust"]
 run = ["cargo fmt --all -- --check", "cargo clippy --workspace --all-targets -- -D warnings"]

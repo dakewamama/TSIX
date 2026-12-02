@@ -48,6 +48,8 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 | `mise run build:program` / `mise run test:program` | Anchor build / LiteSVM tests |
 | `mise run fuzz` | REQ-18 fuzz invariant |
 | `mise run gen` / `mise run gen:check` | Regenerate clients from contracts and IDLs / fail on drift |
+| `mise run build:clients` | Compile the generated TS clients that apps import |
+| `mise run deploy:devnet` / `deploy:localnet` | Human only: provision, build, deploy and record the capstone program |
 | `mise run dev` / `mise run dev:down` | Start / stop the local Compose stack |
 | `mise run agents:check` | Check that AGENTS.md and CLAUDE.md have not drifted |
 
@@ -78,6 +80,7 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 **Secrets and networks**
 - Never read, print or commit `.env*`, keypair files, `id.json` or `~/.config/solana/**`. Never log secrets, private keys or PII.
 - Never touch mainnet. Devnet and localnet only.
+- Never run deploys (`mise run deploy:*`, `tools/scripts/devnet.mjs`) or read `.keys/`. A human runs them with their own wallet (`docs/runbooks/capstone-devnet.md`).
 
 **Dependencies and design**
 - A new dependency, service or external tool needs an ADR (`new-adr` skill) and the user's approval before installing.

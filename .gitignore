@@ -19,6 +19,7 @@ __pycache__/
 !.env.example
 *keypair*.json
 id.json
+.keys/
 
 # Local tooling
 .DS_Store

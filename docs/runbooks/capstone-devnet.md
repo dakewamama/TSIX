@@ -1,0 +1,47 @@
+# Capstone devnet provisioning and deploy
+
+Owner: whoever holds the deploy wallet. Agents must not run this; `.claude/settings.json` denies it.
+
+## What it does
+
+`mise run deploy:devnet` (`tools/scripts/devnet.mjs`) runs these steps. Each one checks chain state first, so a rerun only does what is missing.
+
+1. Refuses any cluster that is not devnet or localhost.
+2. Checks the wallet has about 3 SOL for the program deploy.
+3. Creates the test mint, agent and merchant keypairs in `.keys/devnet/` (gitignored) if they do not exist.
+4. Creates the test mint (6 decimals, mint authority is the wallet).
+5. Creates the owner's source and the merchant's destination associated token accounts.
+6. Mints up to 100 whole tokens into the source.
+7. Writes the mint to `programs/tsix_agent_payments/test-mint.toml` (spec REQ-11, fixed build-time mint).
+8. Builds with `TSIX_TEST_MINT` set and deploys (or upgrades) program `8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN` with the wallet as upgrade authority.
+9. Writes `deploy/devnet/capstone.json` and renders `docs/capstone/devnet.md`.
+
+The owner in the capstone flow is the deploy wallet. The script passes key file paths to the Agave CLIs and never opens them.
+
+## Prerequisites
+
+- Agave 3.1.14 CLI on PATH (`solana`, `solana-keygen`, `spl-token`) and Anchor 1.2.2.
+- `target/deploy/tsix_agent_payments-keypair.json`, the program ID keypair (ADR 0009). Without it the program ID changes; restore it before deploying.
+- A devnet wallet at `~/.config/solana/id.json` or passed with `--wallet`, funded at <https://faucet.solana.com>.
+- `pnpm install` done, for `--smoke`.
+
+## Run
+
+```powershell
+mise run deploy:devnet                                    # provision, build, deploy, record
+node tools/scripts/devnet.mjs --url devnet --smoke        # also register the agent and pay 1 token
+node tools/scripts/devnet.mjs --url devnet --skip-deploy  # provision and record only
+```
+
+Localnet: start `solana-test-validator` and run `mise run deploy:localnet`. It airdrops SOL and records to `deploy/localnet/capstone.json` without touching the docs.
+
+## After a run
+
+Commit `programs/tsix_agent_payments/test-mint.toml`, `deploy/devnet/capstone.json` and `docs/capstone/devnet.md`. Never commit `.keys/`. Back up `.keys/devnet/` and the program keypair somewhere private; the mint keypair is not needed again once the mint exists, but the agent keypair signs every payment.
+
+## Failure handling
+
+- `deploying needs about 3 SOL`: fund the wallet and rerun.
+- Deploy interrupted: rerun. If the CLI reports a leftover buffer account, recover its SOL with `solana program close --buffers --url devnet`.
+- Program ID mismatch: the local program keypair is not the one in `Anchor.toml`. Restore the right file; do not change the declared ID.
+- `--smoke` payment failed after sending: check the printed signature on the explorer before rerunning. A rerun uses a new payment ID.
