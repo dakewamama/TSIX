@@ -2,7 +2,15 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
-      "Bash(mise run *)",
+      "Bash(mise run test*)",
+      "Bash(mise run lint*)",
+      "Bash(mise run fmt)",
+      "Bash(mise run fuzz)",
+      "Bash(mise run build:program)",
+      "Bash(mise run build:clients)",
+      "Bash(mise run gen)",
+      "Bash(mise run gen:check)",
+      "Bash(mise run agents:check)",
       "Bash(mise tasks *)",
       "Bash(mise ls *)",
       "Bash(cargo build *)",
@@ -91,7 +99,8 @@
       {
         "matcher": "Bash|PowerShell",
         "hooks": [
-          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-msg-guard.mjs\"" }
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-msg-guard.mjs\"" },
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/deploy-guard.mjs\"" }
         ]
       }
     ],
