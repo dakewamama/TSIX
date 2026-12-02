@@ -69,6 +69,12 @@ async function register(opts) {
 
   const unsigned = await buildRegistration({ owner, agent, lifetime });
   const preview = previewTransaction(unsigned);
+  const existing = await fetchMaybeAgentRegistration(rpc, preview.registration, { commitment: "confirmed" });
+  if (existing.exists) {
+    console.log(`Agent ${agent} is already registered at ${preview.registration}`);
+    console.log(`Organization identifier for the agent: ${owner.address}`);
+    return;
+  }
   console.log(`Register agent\n${formatPreview(preview)}`);
   await confirm(`Owner ${owner.address}: register agent ${preview.agent}?`, opts.yes);
 
