@@ -183,8 +183,11 @@ async function main() {
   const programId = declaredProgramId();
   const programKey = join(root, "target", "deploy", `${PROGRAM}-keypair.json`);
   if (!opts["skip-build"]) {
-    step(`anchor build (TSIX_TEST_MINT=${mintKey.address})`);
-    run("anchor", ["build", "--tools-version", PLATFORM_TOOLS, "--arch", SBPF_ARCH],
+    // cargo build-sbf, not anchor build: Anchor's solana_version check tries to
+    // self-install agave-install, which fails on Windows. Deploy needs only the .so.
+    step(`cargo build-sbf (TSIX_TEST_MINT=${mintKey.address})`);
+    run("cargo", ["build-sbf", "--manifest-path", join(root, "programs", PROGRAM, "Cargo.toml"),
+      "--tools-version", PLATFORM_TOOLS, "--arch", SBPF_ARCH, "--sbf-out-dir", join(root, "target", "deploy")],
       { capture: false, env: { TSIX_TEST_MINT: mintKey.address } });
   }
 
