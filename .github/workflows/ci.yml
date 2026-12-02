@@ -130,7 +130,7 @@ jobs:
         working-directory: services/payments-core
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: services/payments-core/go.mod
       - run: go vet ./...
@@ -202,7 +202,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version-file: services/payments-core/go.mod
       - run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.0.0
@@ -213,7 +213,7 @@ jobs:
   security-selftest:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.25.4"
       - run: |
