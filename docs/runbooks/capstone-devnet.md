@@ -27,6 +27,12 @@ The terminal confirmation, the `deploy-guard` hook and the permission deny rules
 
 `--smoke` needs a keypair file for the owner; with a Ledger, run `apps/capstone-cli` by hand after provisioning.
 
+## Where to run it
+
+Run it in WSL Ubuntu, not PowerShell or the Windows terminal: on Windows `anchor build` fails on its Agave self-install and `solana-test-validator` needs symlink rights. In WSL, install the pinned Agave with `agave-install init 3.1.14` and run from `/mnt/d/Web3/Turbin3/Capstone/TSIX` (or a clone inside the WSL filesystem, which builds faster).
+
+A Ledger is not visible inside WSL unless it is attached with `usbipd-win`, and `usb://ledger` fails with `no device found` when no unlocked Ledger with the Solana app open is attached. Without a Ledger, use `--wallet prompt://` (enter the seed phrase at signing time; nothing is written to disk) or a keypair file inside WSL.
+
 ## Prerequisites
 
 - Agave 3.1.14 CLI on PATH (`solana`, `solana-keygen`, `spl-token`) and Anchor 1.2.2.
