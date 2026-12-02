@@ -61,6 +61,6 @@ Commit `programs/tsix_agent_payments/test-mint.toml`, `deploy/devnet/capstone.js
 ## Failure handling
 
 - `deploying needs about 3 SOL`: fund the wallet and rerun.
-- Deploy interrupted: rerun. If the CLI reports a leftover buffer account, recover its SOL with `solana program close --buffers --url devnet`.
+- Deploy interrupted (`Blockhash expired`, `Max retries exceeded`): rerun. Earlier steps are skipped, and the upload resumes into the same buffer (`.keys/devnet/deploy-buffer-keypair.json`). Buffers left by runs before that existed hold rent; recover it with `solana program close --buffers --url devnet --keypair <wallet>`.
 - Program ID mismatch: the local program keypair is not the one in `Anchor.toml`. Restore the right file; do not change the declared ID.
 - `--smoke` payment failed after sending: check the printed signature on the explorer before rerunning. A rerun uses a new payment ID.
