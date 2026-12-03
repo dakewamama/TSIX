@@ -1,0 +1,24 @@
+{
+  "type": "execution_receipt",
+  "version": 1,
+  "id": "evt_01JEXAMPLERECEIPT",
+  "occurred_at": "2026-12-02T15:16:45Z",
+  "data": {
+    "receipt_id": "rcpt_01JEXAMPLE",
+    "intent_id": "pi_01JEXAMPLE",
+    "rail": "solana_program",
+    "operation_ref": "7JWUKRcxFPc8nRWFuXAyRkScmVqfKamRW1728r6MPFcB",
+    "signature": "4yHaTdmZUUwFAWzr4tubVdJFahHTYeCPCy2kaXSPvpDUmJ676XekmpTRnYmTJ7VLMWhMMbRkA8NneZDJCxoLcF75",
+    "outcome": "confirmed",
+    "amount": "1000000",
+    "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+    "network": "solana-devnet",
+    "submitted_at": "2026-12-02T15:16:40Z",
+    "settled_at": "2026-12-02T15:16:43Z",
+    "verification": {
+      "method": "rpc_account",
+      "observed_at": "2026-12-02T15:16:45Z",
+      "observed_amount": "1000000"
+    }
+  }
+}

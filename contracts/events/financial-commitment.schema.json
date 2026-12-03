@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/financial-commitment.v1.json",
+  "title": "FinancialCommitment",
+  "description": "Outstanding exposure an organization has accepted: the maximum it may spend, what has settled, and what is unresolved. Unresolved exposure still counts against the budget. A closed commitment carries closure evidence.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.v1.json#/$defs/envelope" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": { "const": "financial_commitment" },
+    "version": { "const": 1 },
+    "id": true,
+    "occurred_at": true,
+    "data": {
+      "type": "object",
+      "required": ["commitment_id", "organization_id", "asset", "network", "maximum", "settled", "unresolved", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "commitment_id": { "$ref": "common.v1.json#/$defs/id" },
+        "organization_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_ids": { "type": "array", "items": { "$ref": "common.v1.json#/$defs/id" }, "uniqueItems": true },
+        "asset": { "$ref": "common.v1.json#/$defs/asset" },
+        "network": { "$ref": "common.v1.json#/$defs/network" },
+        "maximum": { "$ref": "common.v1.json#/$defs/amount" },
+        "settled": { "$ref": "common.v1.json#/$defs/amount" },
+        "unresolved": { "$ref": "common.v1.json#/$defs/amount" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "closure_evidence": {
+          "type": "object",
+          "required": ["closed_at", "receipt_ids"],
+          "additionalProperties": false,
+          "properties": {
+            "closed_at": { "$ref": "common.v1.json#/$defs/timestamp" },
+            "receipt_ids": { "type": "array", "items": { "$ref": "common.v1.json#/$defs/id" } },
+            "note": { "type": "string" }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "status": { "const": "closed" } } },
+          "then": { "required": ["closure_evidence"], "properties": { "unresolved": { "const": "0" } } },
+          "else": { "not": { "required": ["closure_evidence"] } }
+        }
+      ]
+    }
+  }
+}

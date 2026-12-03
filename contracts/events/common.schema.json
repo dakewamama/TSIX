@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/common.v1.json",
+  "title": "Common definitions",
+  "description": "Shared building blocks for the six service contract records (system design section 0.4).",
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "amount": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "description": "Integer base units of the sibling asset, as a decimal string (fits u64). Never a float."
+    },
+    "asset": {
+      "type": "string",
+      "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$",
+      "description": "Mint address for Solana assets. Never a currency symbol."
+    },
+    "network": { "type": "string", "enum": ["solana-devnet", "solana-localnet"] },
+    "signature": { "type": "string", "pattern": "^[1-9A-HJ-NP-Za-km-z]{64,88}$" },
+    "envelope": {
+      "type": "object",
+      "required": ["type", "version", "id", "occurred_at", "data"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "occurred_at": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  }
+}

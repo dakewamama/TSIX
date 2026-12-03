@@ -1,0 +1,20 @@
+{
+  "type": "payment_intent",
+  "version": 1,
+  "id": "evt_01JEXAMPLEINTENT",
+  "occurred_at": "2026-12-02T15:16:00Z",
+  "data": {
+    "intent_id": "pi_01JEXAMPLE",
+    "revision": 1,
+    "organization_id": "org_acme",
+    "agent_id": "agt_research_bot",
+    "amount": "1000000",
+    "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+    "network": "solana-devnet",
+    "destination": "FDVW9LT4KYmDm3UJZ5VSwvdRwHkyp9PUxv9FVF1Ny3Qb",
+    "purpose": "API credits",
+    "expires_at": "2026-12-02T15:26:00Z",
+    "idempotency_key": "4f6a1c2e-0d9b-4c1e-9a52-3f0f3c2b7e11",
+    "payment_mode": "immediate"
+  }
+}

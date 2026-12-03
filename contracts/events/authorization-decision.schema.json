@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/authorization-decision.v1.json",
+  "title": "AuthorizationDecision",
+  "description": "Policy outcome for one intent revision. A rejection is final for that revision; pending_approval waits for a human and is not a rejection. An off-chain approval is not proof of on-chain enforcement.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.v1.json#/$defs/envelope" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": { "const": "authorization_decision" },
+    "version": { "const": 1 },
+    "id": true,
+    "occurred_at": true,
+    "data": {
+      "type": "object",
+      "required": ["decision_id", "intent_id", "intent_revision", "organization_id", "agent_id", "policy_version", "decision", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "decision_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_revision": { "type": "integer", "minimum": 1 },
+        "organization_id": { "$ref": "common.v1.json#/$defs/id" },
+        "agent_id": { "$ref": "common.v1.json#/$defs/id" },
+        "policy_version": { "type": "integer", "minimum": 1 },
+        "decision": { "type": "string", "enum": ["approved", "rejected", "pending_approval"] },
+        "reason": { "type": "string", "minLength": 1, "description": "Machine-readable reason code, for example within_budget or exceeds_daily_limit" },
+        "expires_at": { "$ref": "common.v1.json#/$defs/timestamp", "description": "Approved and pending decisions lapse at this time" },
+        "approver_id": { "$ref": "common.v1.json#/$defs/id", "description": "Human who approved a pending decision" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "decision": { "enum": ["approved", "pending_approval"] } } },
+          "then": { "required": ["expires_at"] }
+        }
+      ]
+    }
+  }
+}

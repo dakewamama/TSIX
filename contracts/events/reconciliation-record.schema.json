@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/reconciliation-record.v1.json",
+  "title": "ReconciliationRecord",
+  "description": "Links an intent, its commitment, the provider result, the settlement receipt and the ledger event. Mismatches, duplicates and unresolved operations are distinct statuses. A correction is a new record that points at the one it corrects; the original evidence is never edited.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.v1.json#/$defs/envelope" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": { "const": "reconciliation_record" },
+    "version": { "const": 1 },
+    "id": true,
+    "occurred_at": true,
+    "data": {
+      "type": "object",
+      "required": ["record_id", "intent_id", "status", "asset", "network", "expected_amount"],
+      "additionalProperties": false,
+      "properties": {
+        "record_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_id": { "$ref": "common.v1.json#/$defs/id" },
+        "commitment_id": { "$ref": "common.v1.json#/$defs/id" },
+        "provider_result_ref": { "type": "string", "minLength": 1 },
+        "receipt_id": { "$ref": "common.v1.json#/$defs/id", "description": "Execution receipt with settlement evidence" },
+        "ledger_event_id": { "$ref": "common.v1.json#/$defs/id" },
+        "status": { "type": "string", "enum": ["matched", "mismatch", "duplicate", "unresolved", "correction"] },
+        "asset": { "$ref": "common.v1.json#/$defs/asset" },
+        "network": { "$ref": "common.v1.json#/$defs/network" },
+        "expected_amount": { "$ref": "common.v1.json#/$defs/amount" },
+        "observed_amount": { "$ref": "common.v1.json#/$defs/amount" },
+        "corrects_record_id": { "$ref": "common.v1.json#/$defs/id" },
+        "note": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "status": { "const": "matched" } } }, "then": { "required": ["receipt_id", "ledger_event_id", "observed_amount"] } },
+        { "if": { "properties": { "status": { "const": "mismatch" } } }, "then": { "required": ["observed_amount"] } },
+        { "if": { "properties": { "status": { "const": "correction" } } }, "then": { "required": ["corrects_record_id", "note"] } }
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "provider_quote",
+  "version": 1,
+  "id": "evt_01JEXAMPLEQUOTE",
+  "occurred_at": "2026-12-02T15:16:05Z",
+  "data": {
+    "quote_id": "q_01JEXAMPLE",
+    "intent_id": "pi_01JEXAMPLE",
+    "intent_revision": 1,
+    "provider": "solana_direct",
+    "rail": "solana_program",
+    "send_amount": "1000000",
+    "receive_amount": "1000000",
+    "fee_amount": "0",
+    "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+    "network": "solana-devnet",
+    "valid_until": "2026-12-02T15:17:05Z"
+  }
+}

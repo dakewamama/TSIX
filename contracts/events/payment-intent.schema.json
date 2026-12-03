@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/payment-intent.v1.json",
+  "title": "PaymentIntent",
+  "description": "What an organization wants paid. A material change (amount, asset, destination, expiry) creates a new revision; earlier revisions stay valid evidence.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.v1.json#/$defs/envelope" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": { "const": "payment_intent" },
+    "version": { "const": 1 },
+    "id": true,
+    "occurred_at": true,
+    "data": {
+      "type": "object",
+      "required": ["intent_id", "revision", "organization_id", "amount", "asset", "network", "destination", "expires_at", "idempotency_key", "payment_mode"],
+      "additionalProperties": false,
+      "properties": {
+        "intent_id": { "$ref": "common.v1.json#/$defs/id" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "organization_id": { "$ref": "common.v1.json#/$defs/id" },
+        "amount": { "$ref": "common.v1.json#/$defs/amount" },
+        "asset": { "$ref": "common.v1.json#/$defs/asset" },
+        "network": { "$ref": "common.v1.json#/$defs/network" },
+        "destination": { "$ref": "common.v1.json#/$defs/asset", "description": "Recipient wallet or token account address" },
+        "purpose": { "type": "string", "maxLength": 500 },
+        "expires_at": { "$ref": "common.v1.json#/$defs/timestamp" },
+        "idempotency_key": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "payment_mode": {
+          "type": "string",
+          "enum": ["immediate", "metered_session"],
+          "description": "Spec research question: one budget spans immediate payments and metered sessions."
+        },
+        "agent_id": { "$ref": "common.v1.json#/$defs/id", "description": "Set when an agent initiated the intent" }
+      }
+    }
+  }
+}
