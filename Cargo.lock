@@ -99,9 +99,13 @@ name = "agent-control"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bs58",
+ "ed25519-dalek",
  "serde",
+ "sha2 0.10.9",
  "sqlx-core",
  "sqlx-postgres",
+ "subtle",
  "tokio",
  "utoipa",
 ]

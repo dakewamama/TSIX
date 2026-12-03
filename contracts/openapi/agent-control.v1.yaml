@@ -41,8 +41,130 @@ paths:
             application/yaml:
               schema:
                 type: string
+  /v1/organizations/{organization_id}:
+    put:
+      tags:
+      - identity
+      summary: Register an organization
+      description: Creates the organization if it does not already exist.
+      operationId: registerOrganization
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Organization registered
+        '400':
+          description: Invalid organization ID
+        '401':
+          description: Registry authorization failed
+        '503':
+          description: Registry is unavailable
+      security:
+      - registryBearer: []
+  /v1/organizations/{organization_id}/agents/{agent_id}:
+    get:
+      tags:
+      - identity
+      summary: Read the authenticated agent identity
+      description: Verifies the signed request and consumes its nonce. Registration grants no transfer permission.
+      operationId: getAgentIdentity
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Nonce
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Signature
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Agent identity
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentIdentity'
+        '401':
+          description: Invalid, expired or replayed authentication
+        '503':
+          description: Registry is unavailable
+    put:
+      tags:
+      - identity
+      summary: Register an agent
+      description: Binds a wallet and request key to an organization-scoped agent ID.
+      operationId: registerAgent
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterAgent'
+        required: true
+      responses:
+        '204':
+          description: Agent registered
+        '400':
+          description: Invalid identity or public key
+        '401':
+          description: Registry authorization failed
+        '404':
+          description: Organization is unknown
+        '409':
+          description: Agent ID already denotes a different identity
+        '503':
+          description: Registry is unavailable
+      security:
+      - registryBearer: []
 components:
   schemas:
+    AgentIdentity:
+      type: object
+      required:
+      - organization_id
+      - agent_id
+      - wallet
+      - registration_grants_transfer
+      properties:
+        agent_id:
+          type: string
+        organization_id:
+          type: string
+        registration_grants_transfer:
+          type: boolean
+        wallet:
+          type: string
     Health:
       type: object
       required:
@@ -52,7 +174,24 @@ components:
           type: string
           enum:
           - ok
+    RegisterAgent:
+      type: object
+      required:
+      - wallet
+      - request_key
+      properties:
+        request_key:
+          type: string
+        wallet:
+          type: string
+      additionalProperties: false
+  securitySchemes:
+    registryBearer:
+      type: http
+      scheme: bearer
 security: []
 tags:
 - name: health
   description: Service health
+- name: identity
+  description: Organization and agent identity
