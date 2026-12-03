@@ -1,0 +1,25 @@
+name: tsix-rs-04
+subdomain: tsix-rs-04
+title: TSIX x402 exact sandbox
+description: Single-payment selection gate for RS-04.
+category: devtools
+version: v1
+routing:
+  type: respond
+operator:
+  currencies:
+    usd: [USDC]
+  network: localnet
+  fee_payer: true
+endpoints:
+  - method: GET
+    path: report
+    description: Return an x402-gated sandbox report.
+    metering:
+      schemes: [x402-exact]
+      dimensions:
+        - direction: usage
+          unit: requests
+          scale: 1
+          tiers:
+            - price_usd: 0.001
