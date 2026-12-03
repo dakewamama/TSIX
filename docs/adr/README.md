@@ -39,3 +39,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0030](0030-capstone-chain-event-ingestion.md) | Capstone chain event ingestion | Proposed | Alex | IX-01 |
 | [0031](0031-agent-identity-api.md) | Agent identity registration and request format | Proposed | Alex | AC-02 |
 | [0032](0032-agent-control-audit-chain.md) | Agent Control audit chain | Proposed | Alex | AC-10 |
+| [0033](0033-indexer-signed-delivery.md) | Durable chain event delivery | Proposed | Alex | IX-02 |
