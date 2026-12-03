@@ -15,6 +15,15 @@ pub enum Network {
     SolanaLocalnet,
 }
 
+impl Network {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SolanaDevnet => "solana-devnet",
+            Self::SolanaLocalnet => "solana-localnet",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct Transaction {
     slot: u64,
@@ -58,6 +67,28 @@ pub struct ChainEvent {
     source: Source,
     #[serde(flatten)]
     event: EventData,
+}
+
+impl ChainEvent {
+    pub fn transaction(&self) -> (&str, &str) {
+        (&self.signature, &self.slot)
+    }
+
+    pub fn event_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+
+        let position = match self.source {
+            Source::Log { log_index } => format!("log:{log_index}"),
+            Source::InnerInstruction {
+                instruction_index,
+                inner_index,
+            } => {
+                format!("inner:{instruction_index}:{inner_index}")
+            }
+        };
+        let key = format!("{}:{}:{position}", self.network.label(), self.signature);
+        format!("{:x}", Sha256::digest(key))
+    }
 }
 
 #[derive(Serialize)]

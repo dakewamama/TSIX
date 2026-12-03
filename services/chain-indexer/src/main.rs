@@ -1,4 +1,6 @@
+mod delivery;
 mod helius;
+mod queue;
 
 use std::{env, io};
 
@@ -15,6 +17,13 @@ use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 
 use helius::{ChainEvent, Network, Transaction};
+use queue::Queue;
+
+#[derive(Clone)]
+struct IndexerState {
+    network: Network,
+    queue: Option<Queue>,
+}
 
 async fn authorize(
     State(expected): State<Option<HeaderValue>>,
@@ -31,26 +40,34 @@ async fn authorize(
 }
 
 async fn ingest(
-    State(network): State<Network>,
+    State(state): State<IndexerState>,
     Json(batch): Json<Vec<Transaction>>,
 ) -> Result<Json<Vec<ChainEvent>>, (StatusCode, &'static str)> {
-    helius::decode(&batch, network)
-        .map(Json)
-        .map_err(|reason| (StatusCode::UNPROCESSABLE_ENTITY, reason))
+    let events = helius::decode(&batch, state.network)
+        .map_err(|reason| (StatusCode::UNPROCESSABLE_ENTITY, reason))?;
+    if let Some(queue) = state.queue {
+        queue.stage(&events).await.map_err(|_| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "could not persist chain events",
+            )
+        })?;
+    }
+    Ok(Json(events))
 }
 
-fn app(network: Network, auth: Option<HeaderValue>) -> Router {
+fn app(state: IndexerState, auth: Option<HeaderValue>) -> Router {
     Router::new()
         .route(
             "/webhooks/helius",
             post(ingest).route_layer(middleware::from_fn_with_state(auth, authorize)),
         )
         .route("/healthz", get(|| async { Json(json!({"status": "ok"})) }))
-        .with_state(network)
+        .with_state(state)
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let addr = env::var("CHAIN_INDEXER_ADDR").unwrap_or_else(|_| "0.0.0.0:8082".into());
     let network = match env::var("CHAIN_INDEXER_NETWORK").as_deref() {
         Ok("solana-devnet") => Network::SolanaDevnet,
@@ -63,7 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err(io::Error::other("invalid CHAIN_INDEXER_WEBHOOK_AUTHORIZATION").into()),
     };
     let listener = TcpListener::bind(&addr).await?;
+    let queue = delivery::start(network).await?;
     eprintln!("chain-indexer listening on {}", listener.local_addr()?);
-    axum::serve(listener, app(network, auth)).await?;
+    axum::serve(listener, app(IndexerState { network, queue }, auth)).await?;
     Ok(())
 }
