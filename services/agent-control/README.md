@@ -25,3 +25,9 @@ Sign these UTF-8 fields in order, joined by a single LF character, with no trail
 6. Nonce header value
 
 Invalid signatures, stale timestamps and reused nonces return HTTP 401. The identity response includes `registration_grants_transfer: false`. See [ADR 0020](../../docs/adr/0020-agent-request-auth.md) for the authorization boundary and [ADR 0031](../../docs/adr/0031-agent-identity-api.md) for the API decisions.
+
+## Verify an audit chain
+
+With `AGENT_CONTROL_DATABASE_URL` set to the Agent Control database, run `mise run audit:verify -- <organization_id>`. The command exits nonzero on a broken sequence, changed record or head mismatch.
+
+The audit chain records new registrations and successful signed requests. Policy, approval, settlement and allowance handlers can append their version, reason or evidence reference using the same transaction as the recorded change. Store allowance amounts as integer base-unit strings with their asset and network. Keep request signatures, credentials and raw request bodies out of the log. See [ADR 0032](../../docs/adr/0032-agent-control-audit-chain.md).

@@ -136,10 +136,10 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy -p agent-control -p chain-indexer -p tsix_common --all-targets -- -D warnings
       - run: cargo test -p agent-control -p chain-indexer -p tsix_common
-      - name: Test signed requests against Postgres
+      - name: Test Agent Control against Postgres
         env:
           AGENT_CONTROL_TEST_DATABASE_URL: postgres://tsix:tsix-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/agent_control_test
-        run: cargo test -p agent-control --locked registry_and_signed_requests_use_persistent_replay_protection -- --ignored
+        run: cargo test -p agent-control --locked -- --ignored --test-threads=1
 
   go:
     needs: changes
