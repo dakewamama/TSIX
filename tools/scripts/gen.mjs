@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 const KIT_VERSION = "8.6.0";
-const TYPESCRIPT_VERSION = "6.0.3";
+const TYPESCRIPT_VERSION = "7.0.2";
 
 const programs = [
   {
