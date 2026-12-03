@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/chain-event-delivery.v1.json",
+  "title": "Chain event delivery",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["commitment", "event"],
+  "properties": {
+    "commitment": { "enum": ["confirmed", "finalized"] },
+    "event": { "$ref": "capstone-chain-event.v1.json" }
+  }
+}

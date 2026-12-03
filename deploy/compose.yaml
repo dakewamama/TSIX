@@ -66,10 +66,18 @@ services:
       CHAIN_INDEXER_ADDR: "0.0.0.0:8082"
       CHAIN_INDEXER_NETWORK: "${CHAIN_INDEXER_NETWORK:-solana-localnet}"
       CHAIN_INDEXER_WEBHOOK_AUTHORIZATION:
+      CHAIN_INDEXER_DATABASE_URL:
+      CHAIN_INDEXER_RPC_URL: "${CHAIN_INDEXER_RPC_URL:-http://validator:8899}"
+      CHAIN_INDEXER_PAYMENTS_CORE_URL:
+      CHAIN_INDEXER_PAYMENTS_CORE_SECRET:
+      CHAIN_INDEXER_AGENT_CONTROL_URL:
+      CHAIN_INDEXER_AGENT_CONTROL_SECRET:
     ports:
       - "8082:8082"
     depends_on:
       validator:
+        condition: service_healthy
+      postgres:
         condition: service_healthy
 
 volumes:
