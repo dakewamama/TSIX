@@ -24,7 +24,10 @@ fn entry<T: IdlBuild + Discriminator>() -> (serde_json::Value, serde_json::Value
     let mut ty = T::create_type().expect("#[account] types implement IdlBuild");
     ty.name = ty.name.rsplit("::").next().unwrap_or_default().to_string();
     let account = json!({ "name": ty.name, "discriminator": T::DISCRIMINATOR });
-    (account, serde_json::to_value(&ty).expect("IdlTypeDef serializes"))
+    (
+        account,
+        serde_json::to_value(&ty).expect("IdlTypeDef serializes"),
+    )
 }
 
 #[test]
@@ -35,5 +38,8 @@ fn print_account_idl() {
         "accounts": [registration, receipt],
         "types": [registration_ty, receipt_ty],
     });
-    println!("{BEGIN}\n{}\n{END}", serde_json::to_string_pretty(&out).unwrap());
+    println!(
+        "{BEGIN}\n{}\n{END}",
+        serde_json::to_string_pretty(&out).unwrap()
+    );
 }
