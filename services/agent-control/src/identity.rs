@@ -103,11 +103,26 @@ pub async fn register_organization(
     if !valid_id(&organization_id) || !body.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    query("INSERT INTO agent_control.organizations (id) VALUES ($1) ON CONFLICT DO NOTHING")
-        .bind(organization_id)
-        .execute(&db)
+    let unavailable = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let mut tx = db.begin().await.map_err(unavailable)?;
+    let inserted =
+        query("INSERT INTO agent_control.organizations (id) VALUES ($1) ON CONFLICT DO NOTHING")
+            .bind(&organization_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(unavailable)?;
+    if inserted.rows_affected() == 1 {
+        crate::audit::append(
+            &mut tx,
+            &organization_id,
+            None,
+            "organization_registered",
+            "{}",
+        )
         .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .map_err(unavailable)?;
+    }
+    tx.commit().await.map_err(unavailable)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -142,17 +157,18 @@ pub async fn register_agent(
     if key.is_weak() || wallet == request_key {
         return Err(StatusCode::BAD_REQUEST);
     }
+    let unavailable = |_| StatusCode::SERVICE_UNAVAILABLE;
+    let mut tx = db.begin().await.map_err(unavailable)?;
     let registered = query(
         "INSERT INTO agent_control.agents (organization_id, id, wallet, request_key)
          VALUES ($1, $2, $3, $4)
-         ON CONFLICT (organization_id, id) DO UPDATE SET id = EXCLUDED.id
-         WHERE agents.wallet = EXCLUDED.wallet AND agents.request_key = EXCLUDED.request_key",
+         ON CONFLICT (organization_id, id) DO NOTHING",
     )
-    .bind(organization_id)
-    .bind(agent_id)
+    .bind(&organization_id)
+    .bind(&agent_id)
     .bind(wallet.as_slice())
     .bind(request_key.as_slice())
-    .execute(&db)
+    .execute(&mut *tx)
     .await
     .map_err(|error| {
         if error
@@ -164,9 +180,33 @@ pub async fn register_agent(
             StatusCode::SERVICE_UNAVAILABLE
         }
     })?;
-    if registered.rows_affected() != 1 {
-        return Err(StatusCode::CONFLICT);
+    if registered.rows_affected() == 1 {
+        crate::audit::append(
+            &mut tx,
+            &organization_id,
+            Some(&agent_id),
+            "agent_registered",
+            "{}",
+        )
+        .await
+        .map_err(unavailable)?;
+    } else {
+        let same = query(
+            "SELECT id FROM agent_control.agents
+             WHERE organization_id = $1 AND id = $2 AND wallet = $3 AND request_key = $4",
+        )
+        .bind(&organization_id)
+        .bind(&agent_id)
+        .bind(wallet.as_slice())
+        .bind(request_key.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(unavailable)?;
+        if same.is_none() {
+            return Err(StatusCode::CONFLICT);
+        }
     }
+    tx.commit().await.map_err(unavailable)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

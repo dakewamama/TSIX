@@ -97,6 +97,15 @@ impl<'a> Proof<'a> {
         if reserved.rows_affected() != 1 {
             return Err(StatusCode::UNAUTHORIZED);
         }
+        crate::audit::append(
+            &mut tx,
+            organization,
+            Some(agent),
+            "request_authenticated",
+            "{}",
+        )
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)
     }
 }

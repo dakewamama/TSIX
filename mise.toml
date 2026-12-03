@@ -79,6 +79,10 @@ run = "node tools/scripts/e2e-localnet.mjs --record docs/capstone/demo-localnet.
 description = "Unit tests for tools/scripts helpers"
 run = "node --test \"tools/scripts/test/*.test.mjs\""
 
+[tasks."audit:verify"]
+description = "Verify the Agent Control audit chain for one organization"
+run = "cargo run --locked -p agent-control -- audit-verify"
+
 [tasks."build:clients"]
 description = "Compile the generated TypeScript program clients that apps import"
 run = "pnpm --filter \"./clients/*/js\" build"

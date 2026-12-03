@@ -1,3 +1,4 @@
+mod audit;
 mod identity;
 mod request_auth;
 
@@ -102,8 +103,26 @@ fn app(db: PgPool, registry_token: Option<HeaderValue>) -> Router {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let addr = env::var("AGENT_CONTROL_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
+    let args: Vec<_> = env::args().skip(1).collect();
+    let verify_organization = match args.as_slice() {
+        [] => None,
+        [command, organization] if command == "audit-verify" => Some(organization),
+        _ => {
+            return Err(io::Error::other("usage: agent-control [audit-verify ORGANIZATION]").into())
+        }
+    };
     let database_url = env::var("AGENT_CONTROL_DATABASE_URL")?;
+    let db = PgPoolOptions::new()
+        .connect(&database_url)
+        .await
+        .map_err(|_| io::Error::other("could not connect to the Agent Control database"))?;
+    if let Some(organization) = verify_organization {
+        let verified = audit::verify(&db, organization).await?;
+        println!("Verified {verified} audit events.");
+        return Ok(());
+    }
+
+    let addr = env::var("AGENT_CONTROL_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
     let registry_token = match env::var("AGENT_CONTROL_REGISTRY_TOKEN") {
         Ok(token) if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) => {
             Some(HeaderValue::from_str(&token)?)
@@ -114,10 +133,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let migration_dir = env::var("AGENT_CONTROL_MIGRATIONS_DIR")
         .unwrap_or_else(|_| "services/agent-control/migrations".into());
     let migrator = Migrator::new(Path::new(&migration_dir)).await?;
-    let db = PgPoolOptions::new()
-        .connect(&database_url)
-        .await
-        .map_err(|_| io::Error::other("could not connect to the Agent Control database"))?;
     migrator.run(&db).await?;
     let listener = TcpListener::bind(&addr).await?;
     eprintln!("agent-control listening on {}", listener.local_addr()?);
@@ -292,11 +307,12 @@ mod tests {
         assert!(success.contains(&format!(r#""wallet":"{wallet}""#)));
         assert!(success.contains(r#""registration_grants_transfer":false"#));
         server.abort();
-        let (restarted, server) = serve(db, None).await;
+        let (restarted, server) = serve(db.clone(), None).await;
         assert_eq!(
             status(&exchange(restarted, "GET", &agent_path, &fresh, "").await),
             401
         );
         server.abort();
+        assert_eq!(audit::verify(&db, &org).await.unwrap(), 3);
     }
 }
