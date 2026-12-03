@@ -1,0 +1,8 @@
+{
+  "sdks/ts": "0.0.0",
+  "sdks/python": "0.0.0",
+  "apps/mcp-server": "0.0.0",
+  "services/payments-core": "0.0.0",
+  "services/agent-control": "0.1.0",
+  "services/chain-indexer": "0.1.0"
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bump-minor-pre-major": true,
+  "initial-version": "0.1.0",
+  "bump-patch-for-minor-pre-major": false,
+  "include-component-in-tag": true,
+  "separate-pull-requests": false,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "refactor", "section": "Refactoring", "hidden": true },
+    { "type": "docs", "section": "Documentation", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true }
+  ],
+  "plugins": [{ "type": "node-workspace", "merge": false }],
+  "packages": {
+    "sdks/ts": { "release-type": "node", "component": "sdk-ts" },
+    "sdks/python": { "release-type": "python", "component": "sdk-python", "package-name": "tsix" },
+    "apps/mcp-server": { "release-type": "node", "component": "mcp-server" },
+    "services/payments-core": { "release-type": "go", "component": "payments-core" },
+    "services/agent-control": { "release-type": "rust", "component": "agent-control" },
+    "services/chain-indexer": { "release-type": "rust", "component": "chain-indexer" }
+  }
+}
