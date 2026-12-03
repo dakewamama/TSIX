@@ -6,7 +6,7 @@
   "description": "TSIX TypeScript SDK (AP-02). Generated clients go in src/generated.",
   "exports": "./src/index.js",
   "scripts": {
-    "lint": "node --check src/index.js",
+    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js",
     "test": "node --test"
   }
 }
