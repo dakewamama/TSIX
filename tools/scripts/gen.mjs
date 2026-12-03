@@ -130,17 +130,61 @@ function withAccountTypes(idl, p) {
   return { ...idl, accounts: merge(idl.accounts, extra.accounts), types: merge(idl.types, extra.types) };
 }
 
+function renderRustEvents(p, events) {
+  const entries = events.map(({ name, type, prefix }) => ({
+    type: type.name[0].toUpperCase() + type.name.slice(1),
+    discriminator: name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase(),
+    bytes: [...Buffer.from(prefix, "hex")].join(", "),
+  }));
+  const lines = [
+    "//! Generated from Codama event nodes by `mise run gen`.",
+    "use borsh::BorshDeserialize;",
+    `use crate::types::{${entries.map(({ type }) => type).join(", ")}};`,
+    "",
+    ...entries.map(({ discriminator, bytes }) => `const ${discriminator}: [u8; 8] = [${bytes}];`),
+    "",
+    "#[derive(Debug)]",
+    "pub enum Event {",
+    ...entries.map(({ type }) => `    ${type}(${type}),`),
+    "}",
+    "",
+    "pub fn decode(bytes: &[u8]) -> std::io::Result<Option<Event>> {",
+    "    let Some((discriminator, payload)) = bytes.split_first_chunk::<8>() else {",
+    "        return Ok(None);",
+    "    };",
+    "    match *discriminator {",
+    ...entries.map(({ discriminator, type }) => `        ${discriminator} => ${type}::try_from_slice(payload).map(Event::${type}).map(Some),`),
+    "        _ => Ok(None),",
+    "    }",
+    "}",
+  ];
+  const directory = `${p.rust.dir}/src/generated`;
+  write(`${directory}/events.rs`, lines.join("\n"));
+  const index = `${directory}/mod.rs`;
+  write(index, `${readFileSync(join(root, index), "utf8").trimEnd()}\npub mod events;`);
+}
+
 async function renderCodama(p) {
-  const [{ createFromRoot }, { rootNodeFromAnchor }, { default: renderJs }, { default: renderRust }] = await Promise.all([
+  const [{ createFromRoot, definedTypeNode }, { rootNodeFromAnchor }, { default: renderJs }, { default: renderRust }] = await Promise.all([
     import("codama"),
     import("@codama/nodes-from-anchor"),
     import("@codama/renderers-js"),
     import("@codama/renderers-rust"),
   ]);
   scaffoldJs(p);
-  scaffoldRust(p);
   const idl = withAccountTypes(JSON.parse(readFileSync(join(root, p.idl), "utf8")), p);
-  const codama = createFromRoot(rootNodeFromAnchor(idl));
+  const rootNode = rootNodeFromAnchor(idl);
+  const codama = createFromRoot(rootNode);
+  const events = (rootNode.program.events ?? []).map(({ name, data }) => {
+    const discriminator = data.prefix?.[0]?.value;
+    if (data.kind !== "hiddenPrefixTypeNode" || data.prefix.length !== 1 ||
+        discriminator?.kind !== "bytesValueNode" || discriminator.encoding !== "base16" ||
+        !/^[0-9a-f]{16}$/i.test(discriminator.data)) {
+      throw new Error(`[gen] unsupported Anchor event discriminator for ${name}`);
+    }
+    return { name, type: definedTypeNode({ name, type: data.type }), prefix: discriminator.data };
+  });
+  scaffoldRust(p);
 
   await codama.accept(
     renderJs(join(root, p.js.dir), {
@@ -153,7 +197,13 @@ async function renderCodama(p) {
     }),
   );
 
-  codama.accept(
+  createFromRoot({
+    ...rootNode,
+    program: {
+      ...rootNode.program,
+      definedTypes: [...(rootNode.program.definedTypes ?? []), ...events.map(({ type }) => type)],
+    },
+  }).accept(
     renderRust(join(root, p.rust.dir), {
       generatedFolder: "src/generated",
       deleteFolderBeforeRendering: true,
@@ -173,7 +223,9 @@ async function renderCodama(p) {
       },
     }),
   );
-  spawnSync("cargo", ["fmt", "-p", p.rust.name], { cwd: root, stdio: "inherit" });
+  if (events.length > 0) renderRustEvents(p, events);
+  const fmt = spawnSync("cargo", ["fmt", "-p", p.rust.name], { cwd: root, stdio: "inherit" });
+  if (fmt.status !== 0) throw new Error(`[gen] could not format ${p.rust.name}`);
   console.log(`[gen] Codama: ${p.idl} -> ${p.js.dir}, ${p.rust.dir}`);
 }
 

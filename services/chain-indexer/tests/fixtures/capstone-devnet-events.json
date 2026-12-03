@@ -1,0 +1,40 @@
+[
+  {
+    "type": "agent_registered",
+    "version": 1,
+    "network": "solana-devnet",
+    "program": "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN",
+    "signature": "2tKJrJPPF11SnWkpannazsSbzPppuVpPuBiBa9nm4zViSm5ufqJN8KbFtipdqiHsg452N6a3WbT7cf66dRmTtefa",
+    "slot": "528706916",
+    "source": {
+      "kind": "log",
+      "log_index": 4
+    },
+    "data": {
+      "owner": "C7eCuGbpeuzfTqGpTsoXPgwC6UStXpsoAqB9oK6RQcr9",
+      "agent": "BXQrWvfyZUMmmWpecB2aZQX33VYXPb1YJPs5JRydhexn",
+      "registration": "2mfvQDzQrSNfUD7X2txZ6b31r6tPS1uuhV5UTmWxeqvC"
+    }
+  },
+  {
+    "type": "payment_executed",
+    "version": 1,
+    "network": "solana-devnet",
+    "program": "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN",
+    "signature": "4yHaTdmZUUwFAWzr4tubVdJFahHTYeCPCy2kaXSPvpDUmJ676XekmpTRnYmTJ7VLMWhMMbRkA8NneZDJCxoLcF75",
+    "slot": "528706995",
+    "source": {
+      "kind": "log",
+      "log_index": 7
+    },
+    "data": {
+      "owner": "C7eCuGbpeuzfTqGpTsoXPgwC6UStXpsoAqB9oK6RQcr9",
+      "agent": "BXQrWvfyZUMmmWpecB2aZQX33VYXPb1YJPs5JRydhexn",
+      "merchant": "9UMvu1QW8Hqb45LFCu1PRvEWNND84goAeiXTuakBpCWZ",
+      "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+      "receipt": "7JWUKRcxFPc8nRWFuXAyRkScmVqfKamRW1728r6MPFcB",
+      "payment_id": "857a92d93ed0081f5f701716f479a2d2",
+      "amount": "1000000"
+    }
+  }
+]

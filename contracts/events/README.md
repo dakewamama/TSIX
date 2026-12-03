@@ -14,3 +14,7 @@ JSON Schemas (draft 2020-12) for the records the two products exchange and for i
 `common.schema.json` holds the shared definitions: the envelope (`type`, `version`, `id`, `occurred_at`, `data`), IDs, timestamps, and money. Amounts are decimal digit strings that fit a `u64`, always next to an `asset` (mint address, never a symbol) and a `network` (devnet or localnet until mainnet readiness, X-07).
 
 `tools/scripts/test/contracts.test.mjs` compiles every schema, validates each example, and checks that the forbidden shapes (float or numeric amounts, currency symbols, mainnet, missing evidence) are rejected. Run it with `mise run test:scripts`. Change a schema and its example in the same PR.
+
+## Capstone chain events
+
+`capstone-chain-event.schema.json` describes the indexer's decoded observations of `AgentRegistered` and `PaymentExecuted`. The records identify the transaction and source position, and pair each payment amount with its mint and network. See the [devnet webhook fixtures](../../services/chain-indexer/tests/fixtures/) for both variants.

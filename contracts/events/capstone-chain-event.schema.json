@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/capstone-chain-event.v1.json",
+  "title": "Capstone chain event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "version", "network", "program", "signature", "slot", "source", "data"],
+  "properties": {
+    "type": { "enum": ["agent_registered", "payment_executed"] },
+    "version": { "const": 1 },
+    "network": { "$ref": "common.v1.json#/$defs/network" },
+    "program": { "$ref": "#/$defs/address" },
+    "signature": { "$ref": "common.v1.json#/$defs/signature" },
+    "slot": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$" },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "log_index"],
+          "properties": { "kind": { "const": "log" }, "log_index": { "$ref": "#/$defs/index" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "instruction_index", "inner_index"],
+          "properties": {
+            "kind": { "const": "inner_instruction" },
+            "instruction_index": { "$ref": "#/$defs/index" },
+            "inner_index": { "$ref": "#/$defs/index" }
+          }
+        }
+      ]
+    },
+    "data": { "type": "object" }
+  },
+  "if": { "properties": { "type": { "const": "agent_registered" } } },
+  "then": { "properties": { "data": { "$ref": "#/$defs/registration" } } },
+  "else": { "properties": { "data": { "$ref": "#/$defs/payment" } } },
+  "$defs": {
+    "address": { "type": "string", "pattern": "^[1-9A-HJ-NP-Za-km-z]{32,44}$" },
+    "index": { "type": "integer", "minimum": 0 },
+    "registration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "agent", "registration"],
+      "properties": {
+        "owner": { "$ref": "#/$defs/address" },
+        "agent": { "$ref": "#/$defs/address" },
+        "registration": { "$ref": "#/$defs/address" }
+      }
+    },
+    "payment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "agent", "merchant", "asset", "receipt", "payment_id", "amount"],
+      "properties": {
+        "owner": { "$ref": "#/$defs/address" },
+        "agent": { "$ref": "#/$defs/address" },
+        "merchant": { "$ref": "#/$defs/address" },
+        "asset": { "$ref": "common.v1.json#/$defs/asset" },
+        "receipt": { "$ref": "#/$defs/address" },
+        "payment_id": { "type": "string", "pattern": "^[a-f0-9]{32}$" },
+        "amount": { "$ref": "common.v1.json#/$defs/amount" }
+      }
+    }
+  }
+}
