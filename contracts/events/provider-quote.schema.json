@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tsix.dev/schemas/events/provider-quote.v1.json",
+  "title": "ProviderQuote",
+  "description": "A candidate route for one intent revision with its amounts, fees and validity. Not a settlement record.",
+  "type": "object",
+  "allOf": [{ "$ref": "common.v1.json#/$defs/envelope" }],
+  "unevaluatedProperties": false,
+  "properties": {
+    "type": { "const": "provider_quote" },
+    "version": { "const": 1 },
+    "id": true,
+    "occurred_at": true,
+    "data": {
+      "type": "object",
+      "required": ["quote_id", "intent_id", "intent_revision", "provider", "rail", "send_amount", "receive_amount", "fee_amount", "asset", "network", "valid_until"],
+      "additionalProperties": false,
+      "properties": {
+        "quote_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_id": { "$ref": "common.v1.json#/$defs/id" },
+        "intent_revision": { "type": "integer", "minimum": 1 },
+        "provider": { "type": "string", "minLength": 1, "description": "Route provider, for example solana_direct or circle" },
+        "rail": { "type": "string", "enum": ["solana_direct", "solana_program", "provider"] },
+        "send_amount": { "$ref": "common.v1.json#/$defs/amount" },
+        "receive_amount": { "$ref": "common.v1.json#/$defs/amount" },
+        "fee_amount": { "$ref": "common.v1.json#/$defs/amount", "description": "Total fees in base units of asset" },
+        "asset": { "$ref": "common.v1.json#/$defs/asset" },
+        "network": { "$ref": "common.v1.json#/$defs/network" },
+        "valid_until": { "$ref": "common.v1.json#/$defs/timestamp" },
+        "provider_ref": { "type": "string", "description": "The provider's own quote identifier" }
+      }
+    }
+  }
+}

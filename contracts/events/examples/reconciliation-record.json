@@ -1,0 +1,18 @@
+{
+  "type": "reconciliation_record",
+  "version": 1,
+  "id": "evt_01JEXAMPLERECON",
+  "occurred_at": "2026-12-02T15:20:00Z",
+  "data": {
+    "record_id": "rec_01JEXAMPLE",
+    "intent_id": "pi_01JEXAMPLE",
+    "commitment_id": "fc_01JEXAMPLE",
+    "receipt_id": "rcpt_01JEXAMPLE",
+    "ledger_event_id": "le_01JEXAMPLE",
+    "status": "matched",
+    "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+    "network": "solana-devnet",
+    "expected_amount": "1000000",
+    "observed_amount": "1000000"
+  }
+}

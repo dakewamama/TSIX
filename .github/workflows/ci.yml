@@ -60,6 +60,7 @@ jobs:
               - 'sdks/ts/**'
               - 'clients/**'
               - 'tools/scripts/**'
+              - 'contracts/events/**'
               - 'package.json'
               - 'pnpm-workspace.yaml'
               - 'pnpm-lock.yaml'

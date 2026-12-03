@@ -1,0 +1,17 @@
+{
+  "type": "authorization_decision",
+  "version": 1,
+  "id": "evt_01JEXAMPLEDECISION",
+  "occurred_at": "2026-12-02T15:16:06Z",
+  "data": {
+    "decision_id": "dec_01JEXAMPLE",
+    "intent_id": "pi_01JEXAMPLE",
+    "intent_revision": 1,
+    "organization_id": "org_acme",
+    "agent_id": "agt_research_bot",
+    "policy_version": 3,
+    "decision": "approved",
+    "reason": "within_budget",
+    "expires_at": "2026-12-02T15:21:06Z"
+  }
+}

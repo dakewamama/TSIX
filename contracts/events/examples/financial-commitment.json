@@ -1,0 +1,17 @@
+{
+  "type": "financial_commitment",
+  "version": 1,
+  "id": "evt_01JEXAMPLECOMMIT",
+  "occurred_at": "2026-12-02T15:16:07Z",
+  "data": {
+    "commitment_id": "fc_01JEXAMPLE",
+    "organization_id": "org_acme",
+    "intent_ids": ["pi_01JEXAMPLE"],
+    "asset": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+    "network": "solana-devnet",
+    "maximum": "5000000",
+    "settled": "0",
+    "unresolved": "1000000",
+    "status": "open"
+  }
+}
