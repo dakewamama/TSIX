@@ -38,3 +38,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0029](0029-agent-control-postgres-migrations.md) | PostgreSQL migrations for Agent Control | Proposed | Alex | AC-01 |
 | [0030](0030-capstone-chain-event-ingestion.md) | Capstone chain event ingestion | Proposed | Alex | IX-01 |
 | [0031](0031-agent-identity-api.md) | Agent identity registration and request format | Proposed | Alex | AC-02 |
+| [0032](0032-agent-control-audit-chain.md) | Agent Control audit chain | Proposed | Alex | AC-10 |
