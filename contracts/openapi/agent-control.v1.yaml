@@ -1,41 +1,58 @@
 openapi: 3.1.0
 info:
   title: TSIX Agent Controls API
-  version: 0.1.0
-  description: Agent registration, policy, inspection, approvals and execution. Endpoints land in AC-01.
+  description: Agent registration, policy, inspection, approvals and execution.
   contact:
     name: TSIX Team 6
     url: https://github.com/dakewamama/TSIX
   license:
     name: UNLICENSED
     identifier: UNLICENSED
+  version: 0.1.0
 servers:
-  - url: http://localhost:8081
-    description: Local Compose stack
-security: []
-tags:
-  - name: health
-    description: Service health
+- url: http://localhost:8081
+  description: Local Compose stack
 paths:
   /healthz:
     get:
-      operationId: getHealth
+      tags:
+      - health
       summary: Liveness check
       description: Returns ok when the process is up. Does not check dependencies.
-      tags: [health]
+      operationId: getHealth
       responses:
-        "200":
+        '200':
           description: The service is up
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Health"
+                $ref: '#/components/schemas/Health'
+  /openapi.yaml:
+    get:
+      tags:
+      - health
+      summary: OpenAPI contract
+      description: Returns the OpenAPI contract for this service.
+      operationId: getOpenApi
+      responses:
+        '200':
+          description: The OpenAPI contract
+          content:
+            application/yaml:
+              schema:
+                type: string
 components:
   schemas:
     Health:
       type: object
-      required: [status]
+      required:
+      - status
       properties:
         status:
           type: string
-          enum: [ok]
+          enum:
+          - ok
+security: []
+tags:
+- name: health
+  description: Service health

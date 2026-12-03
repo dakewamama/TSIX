@@ -50,6 +50,7 @@ services:
       dockerfile: services/agent-control/Dockerfile
     environment:
       AGENT_CONTROL_ADDR: "0.0.0.0:8081"
+      AGENT_CONTROL_DATABASE_URL: "postgres://tsix:tsix-local-only@postgres:5432/agents"
     ports:
       - "8081:8081"
     depends_on:
