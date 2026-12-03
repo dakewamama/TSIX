@@ -110,6 +110,10 @@ test("recorded devnet chain events pass the capstone chain event schema", () => 
   const fixture = join(dir, "..", "..", "services", "chain-indexer", "tests", "fixtures", "capstone-devnet-events.json");
   const [registration, payment] = read(fixture);
   for (const event of [registration, payment]) assert.deepEqual(errorsOf("capstone-chain-event", event), []);
+  for (const commitment of ["confirmed", "finalized"]) {
+    assert.deepEqual(errorsOf("chain-event-delivery", { commitment, event: payment }), []);
+  }
+  assert.notDeepEqual(errorsOf("chain-event-delivery", { commitment: "processed", event: payment }), []);
   const invalidPayment = structuredClone(payment);
   delete invalidPayment.data.asset;
   assert.notDeepEqual(errorsOf("capstone-chain-event", invalidPayment), []);
