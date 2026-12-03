@@ -105,3 +105,12 @@ test("accepted variants stay valid", () => {
   });
   assert.deepEqual(errorsOf("authorization-decision", rejected), []);
 });
+
+test("recorded devnet chain events pass the capstone chain event schema", () => {
+  const fixture = join(dir, "..", "..", "services", "chain-indexer", "tests", "fixtures", "capstone-devnet-events.json");
+  const [registration, payment] = read(fixture);
+  for (const event of [registration, payment]) assert.deepEqual(errorsOf("capstone-chain-event", event), []);
+  const invalidPayment = structuredClone(payment);
+  delete invalidPayment.data.asset;
+  assert.notDeepEqual(errorsOf("capstone-chain-event", invalidPayment), []);
+});
