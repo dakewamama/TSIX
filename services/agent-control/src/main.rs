@@ -1,4 +1,5 @@
 mod audit;
+mod chain_events;
 mod identity;
 mod request_auth;
 
@@ -136,7 +137,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     migrator.run(&db).await?;
     let listener = TcpListener::bind(&addr).await?;
     eprintln!("agent-control listening on {}", listener.local_addr()?);
-    axum::serve(listener, app(db, registry_token)).await?;
+    let chain_event_secret = match env::var("AGENT_CONTROL_CHAIN_EVENT_SECRET") {
+        Ok(secret) => Some(secret),
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => return Err(io::Error::other("invalid Agent Control chain event secret").into()),
+    };
+    let inbox = chain_events::routes(db.clone(), chain_event_secret.as_deref())?;
+    axum::serve(listener, app(db, registry_token).merge(inbox)).await?;
     Ok(())
 }
 
