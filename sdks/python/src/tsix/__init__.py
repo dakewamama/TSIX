@@ -4,8 +4,9 @@ from dataclasses import dataclass
 
 from ._agent_auth import sign_agent_request
 from ._base58 import is_solana_address
+from ._webhook import verify_webhook
 
-__all__ = ["Money", "parse_base_units", "sign_agent_request"]
+__all__ = ["Money", "parse_base_units", "sign_agent_request", "verify_webhook"]
 
 
 def parse_base_units(value: str | int) -> int:
