@@ -14,6 +14,7 @@ use sqlx_core::migrate::Migrator;
 use sqlx_postgres::PgPoolOptions;
 
 use crate::{
+    backfill::Backfill,
     helius::Network,
     queue::{Queue, CONSUMERS},
 };
@@ -247,6 +248,7 @@ pub async fn start(network: Network) -> Result<Option<Queue>, Error> {
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?;
+    tokio::spawn(Backfill::new(queue.clone(), http.clone(), rpc.clone(), network).run());
     tokio::spawn(
         Worker {
             queue: queue.clone(),

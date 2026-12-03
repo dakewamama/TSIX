@@ -12,12 +12,65 @@ pub struct Queue {
     network: &'static str,
 }
 
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct BackfillCursor {
+    pub checkpoint: Option<String>,
+    pub head: Option<String>,
+    pub before: Option<String>,
+    pub revision: i64,
+}
+
 impl Queue {
     pub fn new(db: PgPool, network: Network) -> Self {
         Self {
             db,
             network: network.label(),
         }
+    }
+
+    pub async fn backfill_cursor(&self, program: &str) -> Result<BackfillCursor, sqlx_core::Error> {
+        let row = query_as(
+            "SELECT checkpoint, scan_head, scan_before, revision
+             FROM chain_indexer.backfill_cursors WHERE network = $1 AND program = $2",
+        )
+        .bind(self.network)
+        .bind(program)
+        .fetch_optional(&self.db)
+        .await?;
+        Ok(row.map_or_else(
+            BackfillCursor::default,
+            |(checkpoint, head, before, revision)| BackfillCursor {
+                checkpoint,
+                head,
+                before,
+                revision,
+            },
+        ))
+    }
+
+    pub async fn advance_backfill(
+        &self,
+        program: &str,
+        cursor: &BackfillCursor,
+    ) -> Result<(), sqlx_core::Error> {
+        query(
+            "INSERT INTO chain_indexer.backfill_cursors AS current
+                 (network, program, checkpoint, scan_head, scan_before, revision)
+             VALUES ($1, $2, $3, $4, $5, $6 + 1::bigint)
+             ON CONFLICT (network, program) DO UPDATE
+             SET checkpoint = EXCLUDED.checkpoint, scan_head = EXCLUDED.scan_head,
+                 scan_before = EXCLUDED.scan_before, revision = EXCLUDED.revision
+             WHERE current.revision = $6",
+        )
+        .bind(self.network)
+        .bind(program)
+        .bind(&cursor.checkpoint)
+        .bind(&cursor.head)
+        .bind(&cursor.before)
+        .bind(cursor.revision)
+        .execute(&self.db)
+        .await?;
+        Ok(())
     }
 
     pub async fn stage(&self, events: &[ChainEvent]) -> Result<(), Error> {

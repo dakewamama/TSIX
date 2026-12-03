@@ -31,6 +31,14 @@ pub struct Transaction {
     meta: Meta,
 }
 
+impl Transaction {
+    pub fn matches_successful(&self, signature: &str, slot: u64) -> bool {
+        self.slot == slot
+            && self.transaction.signatures.first().map(String::as_str) == Some(signature)
+            && self.meta.err.is_null()
+    }
+}
+
 #[derive(Deserialize)]
 struct SignedTransaction {
     signatures: Vec<String>,
