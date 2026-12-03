@@ -82,6 +82,8 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Register an organization
+///
+/// Creates the organization if it does not already exist.
 #[utoipa::path(
     put, path = "/v1/organizations/{organization_id}", operation_id = "registerOrganization", tag = "identity",
     params(("organization_id" = String, Path)),
@@ -110,6 +112,8 @@ pub async fn register_organization(
 }
 
 /// Register an agent
+///
+/// Binds a wallet and request key to an organization-scoped agent ID.
 #[utoipa::path(
     put, path = "/v1/organizations/{organization_id}/agents/{agent_id}", operation_id = "registerAgent", tag = "identity",
     params(("organization_id" = String, Path), ("agent_id" = String, Path)),
@@ -167,6 +171,8 @@ pub async fn register_agent(
 }
 
 /// Read the authenticated agent identity
+///
+/// Verifies the signed request and consumes its nonce. Registration grants no transfer permission.
 #[utoipa::path(
     get, path = "/v1/organizations/{organization_id}/agents/{agent_id}", operation_id = "getAgentIdentity", tag = "identity",
     params(

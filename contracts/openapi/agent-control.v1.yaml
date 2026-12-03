@@ -46,6 +46,7 @@ paths:
       tags:
       - identity
       summary: Register an organization
+      description: Creates the organization if it does not already exist.
       operationId: registerOrganization
       parameters:
       - name: organization_id
@@ -69,6 +70,7 @@ paths:
       tags:
       - identity
       summary: Read the authenticated agent identity
+      description: Verifies the signed request and consumes its nonce. Registration grants no transfer permission.
       operationId: getAgentIdentity
       parameters:
       - name: organization_id
@@ -111,6 +113,7 @@ paths:
       tags:
       - identity
       summary: Register an agent
+      description: Binds a wallet and request key to an organization-scoped agent ID.
       operationId: registerAgent
       parameters:
       - name: organization_id
