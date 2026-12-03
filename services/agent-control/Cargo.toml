@@ -8,3 +8,9 @@ license.workspace = true
 publish = false
 
 [dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+sqlx-core = { version = "0.8.6", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "migrate"] }
+sqlx-postgres = { version = "0.8.6", default-features = false, features = ["migrate"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+utoipa = { version = "5.4", features = ["yaml"] }
