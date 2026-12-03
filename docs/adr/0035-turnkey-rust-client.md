@@ -24,3 +24,5 @@ Pin the official `turnkey_client` Rust SDK at 0.15.0 in Agent Control, which bui
 ## Consequences
 
 Wallet key material stays in Turnkey. Devnet verification requires a dedicated sub-organization with a restricted user and approved policy. The execution flow in #77 applies inspection before requesting any signature.
+
+The SDK depends on `chrono`. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) reports that the crate is unmaintained. The SDK's 0.20.0 release still declares this dependency.
