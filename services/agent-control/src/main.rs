@@ -1,15 +1,23 @@
+mod identity;
+mod request_auth;
+
 use std::{env, io, path::Path};
 
 use axum::{
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     routing::get,
     Json, Router,
 };
 use serde::Serialize;
 use sqlx_core::migrate::Migrator;
-use sqlx_postgres::PgPoolOptions;
+use sqlx_postgres::{PgPool, PgPoolOptions};
 use tokio::net::TcpListener;
-use utoipa::{OpenApi, ToSchema};
+use utoipa::{
+    openapi::security::{Http, HttpAuthScheme, SecurityScheme},
+    Modify, OpenApi, ToSchema,
+};
+
+use identity::{AgentIdentity, RegisterAgent};
 
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -34,11 +42,28 @@ struct Health {
     ),
     servers((url = "http://localhost:8081", description = "Local Compose stack")),
     security(),
-    tags((name = "health", description = "Service health")),
-    paths(health, openapi),
-    components(schemas(Health)),
+    tags(
+        (name = "health", description = "Service health"),
+        (name = "identity", description = "Organization and agent identity")
+    ),
+    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity),
+    components(schemas(Health, RegisterAgent, AgentIdentity)),
+    modifiers(&RegistrySecurity),
 )]
 struct Api;
+
+struct RegistrySecurity;
+
+impl Modify for RegistrySecurity {
+    fn modify(&self, spec: &mut utoipa::openapi::OpenApi) {
+        if let Some(components) = spec.components.as_mut() {
+            components.add_security_scheme(
+                "registryBearer",
+                SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+            );
+        }
+    }
+}
 
 /// Liveness check
 ///
@@ -67,16 +92,25 @@ async fn openapi() -> Result<([(header::HeaderName, &'static str); 1], String), 
     Ok(([(header::CONTENT_TYPE, "application/yaml")], spec))
 }
 
-fn app() -> Router {
+fn app(db: PgPool, registry_token: Option<HeaderValue>) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/openapi.yaml", get(openapi))
+        .merge(identity::routes(registry_token))
+        .with_state(db)
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = env::var("AGENT_CONTROL_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
     let database_url = env::var("AGENT_CONTROL_DATABASE_URL")?;
+    let registry_token = match env::var("AGENT_CONTROL_REGISTRY_TOKEN") {
+        Ok(token) if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) => {
+            Some(HeaderValue::from_str(&token)?)
+        }
+        Err(env::VarError::NotPresent) => None,
+        _ => return Err(io::Error::other("invalid AGENT_CONTROL_REGISTRY_TOKEN").into()),
+    };
     let migration_dir = env::var("AGENT_CONTROL_MIGRATIONS_DIR")
         .unwrap_or_else(|_| "services/agent-control/migrations".into());
     let migrator = Migrator::new(Path::new(&migration_dir)).await?;
@@ -87,7 +121,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     migrator.run(&db).await?;
     let listener = TcpListener::bind(&addr).await?;
     eprintln!("agent-control listening on {}", listener.local_addr()?);
-    axum::serve(listener, app()).await?;
+    axum::serve(listener, app(db, registry_token)).await?;
     Ok(())
 }
 
@@ -96,30 +130,51 @@ mod tests {
     use super::*;
     use std::{
         io::{Read, Write},
-        net::TcpStream,
-        time::Duration,
+        net::{SocketAddr, TcpStream},
+        time::{Duration, SystemTime, UNIX_EPOCH},
     };
 
-    async fn get_path(path: &'static str) -> String {
+    async fn serve(
+        db: PgPool,
+        token: Option<HeaderValue>,
+    ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async { axum::serve(listener, app()).await.unwrap() });
-        let response = tokio::task::spawn_blocking(move || {
+        let server = tokio::spawn(async { axum::serve(listener, app(db, token)).await.unwrap() });
+        (addr, server)
+    }
+
+    async fn exchange(
+        addr: SocketAddr,
+        method: &str,
+        path: &str,
+        extra_headers: &str,
+        body: &str,
+    ) -> String {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n{extra_headers}\r\n{body}",
+            body.len()
+        );
+        tokio::task::spawn_blocking(move || {
             let mut stream = TcpStream::connect(addr).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
-            write!(
-                stream,
-                "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-            )
-            .unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
             let mut response = String::new();
             stream.read_to_string(&mut response).unwrap();
             response
         })
         .await
-        .unwrap();
+        .unwrap()
+    }
+
+    async fn get_path(path: &'static str) -> String {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1/agents")
+            .unwrap();
+        let (addr, server) = serve(db, None).await;
+        let response = exchange(addr, "GET", path, "", "").await;
         server.abort();
         response
     }
@@ -141,5 +196,107 @@ mod tests {
         assert!(headers.contains("\r\ncontent-type: application/yaml\r\n"));
         let contract = include_str!("../../../contracts/openapi/agent-control.v1.yaml");
         assert_eq!(body, contract.replace("\r\n", "\n"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+    async fn registry_and_signed_requests_use_persistent_replay_protection() {
+        use ed25519_dalek::{Signer, SigningKey};
+        use sha2::{Digest, Sha256};
+
+        let url = env::var("AGENT_CONTROL_TEST_DATABASE_URL").unwrap();
+        let db = PgPoolOptions::new().connect(&url).await.unwrap();
+        Migrator::new(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/migrations"
+        )))
+        .await
+        .unwrap()
+        .run(&db)
+        .await
+        .unwrap();
+        let (addr, server) = serve(
+            db.clone(),
+            Some(HeaderValue::from_static("local-registry-test")),
+        )
+        .await;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let org = format!("test-{}", now.as_nanos());
+        let org_path = format!("/v1/organizations/{org}");
+        let agent_path = format!("{org_path}/agents/worker");
+        let operator_headers =
+            "Authorization: Bearer local-registry-test\r\nContent-Type: application/json\r\n";
+        let status = |response: &str| {
+            response
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .parse::<u16>()
+                .unwrap()
+        };
+        let key = SigningKey::from_bytes(&[13; 32]);
+        let wallet = bs58::encode([21; 32]).into_string();
+        let request_key = bs58::encode(key.verifying_key().to_bytes()).into_string();
+        let registration = format!(r#"{{"wallet":"{wallet}","request_key":"{request_key}"}}"#);
+        assert_eq!(status(&exchange(addr, "PUT", &org_path, "", "").await), 401);
+        assert_eq!(
+            status(&exchange(addr, "PUT", &agent_path, operator_headers, &registration).await),
+            404
+        );
+        assert_eq!(
+            status(&exchange(addr, "PUT", &org_path, operator_headers, "").await),
+            204
+        );
+        for _ in 0..2 {
+            assert_eq!(
+                status(&exchange(addr, "PUT", &agent_path, operator_headers, &registration).await),
+                204
+            );
+        }
+        let changed = registration.replace(&wallet, &bs58::encode([22; 32]).into_string());
+        assert_eq!(
+            status(&exchange(addr, "PUT", &agent_path, operator_headers, &changed).await),
+            409
+        );
+
+        let signed = |seconds, nonce| {
+            let hash = Sha256::digest([]);
+            let canonical =
+                format!("tsix-agent-request-v1\nGET\n{agent_path}\n{hash:x}\n{seconds}\n{nonce}");
+            let signature = bs58::encode(key.sign(canonical.as_bytes()).to_bytes()).into_string();
+            format!("X-TSIX-Timestamp: {seconds}\r\nX-TSIX-Nonce: {nonce}\r\nX-TSIX-Signature: {signature}\r\n")
+        };
+        let expiring = signed(now.as_secs() - 301, "stale_local_test");
+        assert_eq!(
+            status(&exchange(addr, "GET", &agent_path, &expiring, "").await),
+            401
+        );
+        let future = signed(now.as_secs() + 330, "future_local_test");
+        assert_eq!(
+            status(&exchange(addr, "GET", &agent_path, &future, "").await),
+            401
+        );
+        let fresh = signed(now.as_secs(), "fresh_local_test");
+        let (first, second) = tokio::join!(
+            exchange(addr, "GET", &agent_path, &fresh, ""),
+            exchange(addr, "GET", &agent_path, &fresh, ""),
+        );
+        let mut statuses = [status(&first), status(&second)];
+        statuses.sort_unstable();
+        assert_eq!(statuses, [200, 401]);
+        let success = if status(&first) == 200 {
+            &first
+        } else {
+            &second
+        };
+        assert!(success.contains(&format!(r#""wallet":"{wallet}""#)));
+        assert!(success.contains(r#""registration_grants_transfer":false"#));
+        server.abort();
+        let (restarted, server) = serve(db, None).await;
+        assert_eq!(
+            status(&exchange(restarted, "GET", &agent_path, &fresh, "").await),
+            401
+        );
+        server.abort();
     }
 }
