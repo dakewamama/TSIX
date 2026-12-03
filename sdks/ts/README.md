@@ -1,0 +1,15 @@
+# TSIX TypeScript SDK
+
+The SDK helpers run on Node.js 22 and use Web Crypto.
+
+## Token amounts
+
+Construct `new Money(amount, mint)` with a decimal string or bigint and a Base58 Solana mint. JSON serialization emits the base-unit amount as a decimal string.
+
+## Agent Control requests
+
+Pass a Fetch `Request` and the registered agent's Ed25519 private `CryptoKey` to `signAgentRequest`. Send the returned request directly with `fetch`. For a retry, sign the original request again to obtain a fresh nonce. The returned request rejects redirects.
+
+## Webhook deliveries
+
+Pass the raw delivery bytes, original `Headers`, and endpoint's `whsec_` secret to `verifyWebhook`. Call it before parsing the body, then use the authenticated `webhook-id` to deduplicate accepted deliveries. Verification accepts Standard Webhooks v1 HMAC-SHA256 signatures and timestamps within five minutes of the receiver clock.
