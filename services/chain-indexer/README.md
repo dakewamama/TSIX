@@ -27,6 +27,12 @@ For Compose, use `http://payments-core:8080/internal/chain-events` for Payments 
 
 On devnet the indexer confirms observations via Solana's public devnet RPC. On localnet, `CHAIN_INDEXER_RPC_URL` defaults to `http://127.0.0.1:8899` or the Compose validator, and accepts only loopback or the Compose validator hostname. Delivery starts once the database and both consumer configurations are present.
 
+## Restart recovery
+
+With durable delivery enabled, the indexer scans finalized signatures for the capstone program on startup and checks for new history every 20 seconds. The first scan walks the history available from the configured RPC. Subsequent scans stop at the last completed checkpoint. Each pass handles up to 10 signatures. A restart resumes at the saved page boundary. Recovered events use the same observation and delivery queue as webhooks, so an overlap produces one set of jobs per event.
+
+The scan advances only after storing the page's decoded events. If an RPC error or an unavailable transaction interrupts a page, the indexer logs a retry and retains that page's starting position. If the RPC's history ends before the saved checkpoint, check RPC history coverage before resuming. A reset local validator should use a fresh localnet indexer database.
+
 The [test fixtures](tests/fixtures/) preserve the relevant fields from the public devnet registration and smoke payment transactions returned by `getTransaction` with `jsonParsed` encoding. The Rust test compares the decoded records to the expected fixtures and the contracts suite validates them against the schema.
 
-Run the PostgreSQL delivery test against a dedicated database using `CHAIN_INDEXER_TEST_DATABASE_URL` and `cargo test -p chain-indexer --locked -- --ignored`. The test runs separate HTTP receivers for the two consumers and a local RPC fixture.
+Run the PostgreSQL integration tests against a dedicated database using `CHAIN_INDEXER_TEST_DATABASE_URL` and `cargo test -p chain-indexer --locked -- --ignored`. They cover signed delivery to both consumers and backfill across a restart and an RPC interruption.
