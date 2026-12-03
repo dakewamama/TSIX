@@ -1031,6 +1031,16 @@ dependencies = [
 [[package]]
 name = "chain-indexer"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bs58",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tokio",
+ "tsix-agent-payments-client",
+]
 
 [[package]]
 name = "cipher"

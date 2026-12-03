@@ -36,3 +36,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0027](0027-dependency-vulnerability-scanning.md) | Dependency vulnerability scanning with OSV-Scanner and Dependabot | Accepted | Alexander | F-10 |
 | [0028](0028-json-schema-validation-ajv.md) | Validate contract schemas with Ajv | Accepted | Alexander | F-11 |
 | [0029](0029-agent-control-postgres-migrations.md) | PostgreSQL migrations for Agent Control | Proposed | Alex | AC-01 |
+| [0030](0030-capstone-chain-event-ingestion.md) | Capstone chain event ingestion | Proposed | Alex | IX-01 |

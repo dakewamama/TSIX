@@ -8,24 +8,23 @@
 
 ## Context
 
-Agents increasingly pay over HTTP 402 (x402 v2, Solana supported). Pay Kit offers SDKs for x402, MPP and AP2; Pay CLI exposes MCP payments but its permission policy fails closed for stateful sessions. Third-party x402 facilitators expect a plain `TransferChecked` from the payer and will likely reject a payment executed by a program on behalf of a vault.
+Agents can pay for HTTP resources with x402 v2. The [RS-04 selection gate](../research/rs-04-pay-kit.md) tests Pay CLI's direct SPL transfer and reviews the pinned SDKs. Pay CLI's MCP policy handles one-shot payments and checks deposits and payout recipients for operator-signed MPP sessions. It refuses MPP subscriptions when permissions are enabled. TSIX still needs its own enforcement of budgets, approvals and delegated authority.
 
 ## Decision
 
-Pending RS-04. Default direction:
-- Reuse Pay Kit client interfaces where they preserve protocol semantics.
-- If payments through TSIX enforcement programs are rejected by external facilitators, payments-core acts as its own x402 facilitator (`/verify`, `/settle`, `/supported`), mapping each settlement to a payment intent (X-01).
-- AP2 is deferred until its status is verified; request formats are reused where possible.
+- Reuse Pay Kit client interfaces for challenge selection and exact payment transport where adapters preserve the protocol wire contract. Keep Pay CLI as a sandbox reference tool. TSIX policy and on-chain restrictions remain authoritative.
+- Keep an external facilitator for compatible direct transfers. X-01 must test the actual program-mediated transaction. If the selected external facilitator rejects that transaction shape, implement a TSIX facilitator only if it can retain x402 verification and settlement semantics, with `/verify`, `/settle` and `/supported` mapped to TSIX payment intents.
+- Defer AP2 and stateful TSIX payment modes until mandate and shared exposure evidence is available. AP-04 and AP-06 continue through the TSIX public APIs.
 
 ## Alternatives considered
 
 - Build every protocol client ourselves: duplicated effort without a demonstrated gap (spec).
-- Depend only on external facilitators: likely incompatible with program-enforced payments.
+- Require an external facilitator for every transaction shape: the reviewed exact verifier expects a direct SPL transfer. Program-mediated compatibility still needs X-01 evidence.
 
 ## Consequences
 
 - MCP `pay_x402_resource` depends on this decision.
-- Accepted when RS-04 closes.
+- This spike installs no TSIX runtime dependency. Reuse and facilitator implementation remain subject to the normal review and adoption gate.
 
 ## References
 
