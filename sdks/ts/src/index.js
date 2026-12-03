@@ -15,6 +15,8 @@ export function parseBaseUnits(value) {
 }
 import { isSolanaAddress } from "./base58.js";
 
+export { signAgentRequest } from "./agent-auth.js";
+
 
 /** Solana token amount in unsigned 64-bit base units. */
 export class Money {
