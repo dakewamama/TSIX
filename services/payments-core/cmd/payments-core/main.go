@@ -3,38 +3,88 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
+	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx); err != nil {
+		slog.Error("payments-core stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
 	addr := os.Getenv("PAYMENTS_CORE_ADDR")
 	if addr == "" {
 		addr = ":8080"
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", health.Handler)
-	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		inbox, err := webhooks.OpenInbox(ctx, os.Getenv("PAYMENTS_CORE_DATABASE_URL"), secret)
-		cancel()
+	var db *pgxpool.Pool
+	var ping func(context.Context) error
+	if databaseURL := os.Getenv("PAYMENTS_CORE_DATABASE_URL"); databaseURL != "" {
+		pool, err := pgxpool.New(ctx, databaseURL)
 		if err != nil {
-			slog.Error("chain event inbox startup failed", "err", err)
-			os.Exit(1)
+			return errors.New("could not configure the Payments Core database")
 		}
-		defer inbox.Close()
-		mux.Handle("POST /internal/chain-events", inbox)
+		db, ping = pool, pool.Ping
+		defer db.Close()
 	}
 
-	slog.Info("payments-core listening", "addr", addr)
-	if err := http.ListenAndServe(addr, mux); err != nil {
-		slog.Error("server stopped", "err", err)
-		os.Exit(1)
+	mux := chi.NewRouter()
+	gen.HandlerFromMux(gen.NewStrictHandler(health.Probes{Ping: ping}, nil), mux)
+	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
+		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
+		inbox, err := webhooks.OpenInbox(setup, db, secret)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("chain event inbox startup failed: %w", err)
+		}
+		mux.Post("/internal/chain-events", inbox.ServeHTTP)
+	}
+
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	slog.Info("payments-core listening", "addr", listener.Addr())
+	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	return serve(ctx, server, listener)
+}
+
+func serve(ctx context.Context, server *http.Server, listener net.Listener) error {
+	listening := make(chan error, 1)
+	go func() {
+		listening <- server.Serve(listener)
+	}()
+	select {
+	case err := <-listening:
+		return fmt.Errorf("listen: %w", err)
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			_ = server.Close()
+			return fmt.Errorf("shutdown: %w", err)
+		}
+		if err := <-listening; !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("listen: %w", err)
+		}
+		return nil
 	}
 }

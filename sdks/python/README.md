@@ -1,5 +1,9 @@
 # TSIX Python SDK
 
+## Generated clients
+
+Run `mise run gen` to regenerate the Agent Control and Payments API clients under `tsix._generated`. Use `tsix._generated.agent_control.AuthenticatedClient` with a registry token for registration. Use `tsix._generated.agent_control.Client` with the signed proof headers for agent identity requests. Payments exposes its current health and readiness operations through `tsix._generated.payments.Client`.
+
 ## Token amounts
 
 Construct `Money(amount, mint)` with a decimal string or integer and the Base58 Solana mint. `to_json()` returns the amount as a decimal base-unit string with its mint.

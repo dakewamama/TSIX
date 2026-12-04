@@ -25,7 +25,8 @@ test("verifies the exact raw payload using a matching v1 signature", async () =>
   assert.equal(await verifyWebhook(body, headers, secret), false);
 });
 
-test("rejects stale or future deliveries and ambiguous headers", async () => {
+test("rejects stale or future deliveries and ambiguous headers", async ({ mock }) => {
+  mock.method(Date, "now", () => 1796300000_000);
   const now = Math.floor(Date.now() / 1000);
   for (const timestamp of [now - 301, now + 301, "0" + now, now + "," + now]) {
     assert.equal(await verifyWebhook(body, fixture(timestamp), secret), false);

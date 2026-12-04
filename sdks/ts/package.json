@@ -4,9 +4,24 @@
   "private": true,
   "type": "module",
   "description": "TSIX TypeScript SDK (AP-02). Generated clients go in src/generated.",
-  "exports": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./agent-control": {
+      "types": "./dist/generated/agent-control/index.d.ts",
+      "default": "./dist/generated/agent-control/index.js"
+    },
+    "./payments": {
+      "types": "./dist/generated/payments/index.d.ts",
+      "default": "./dist/generated/payments/index.js"
+    }
+  },
   "scripts": {
-    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js",
-    "test": "node --test"
+    "build": "tsc -p tsconfig.json",
+    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build && node --test"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.97.0",
+    "typescript": "5.9.3"
   }
 }
