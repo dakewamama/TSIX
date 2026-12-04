@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 
@@ -47,6 +47,13 @@ export function generatePythonClients(root) {
       console.log(`[gen] openapi-python-client: ${source} -> sdks/python/src/tsix/_generated/${contract.module}`);
     }
     writeFileSync(join(generated, "__init__.py"), '"""Generated API clients. Regenerate with `mise run gen`."""\n');
+    for (const entry of readdirSync(generated, { recursive: true, withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith(".py")) {
+        const path = join(entry.parentPath, entry.name);
+        const content = readFileSync(path, "utf8");
+        writeFileSync(path, content.replaceAll("\r\n", "\n"));
+      }
+    }
     rmSync(target, { recursive: true, force: true });
     cpSync(generated, target, { recursive: true });
   } finally {

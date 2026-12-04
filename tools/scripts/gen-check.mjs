@@ -13,13 +13,19 @@ if (!args.length) paths.unshift("clients");
 const gen = spawnSync(process.execPath, ["tools/scripts/gen.mjs", ...args], { stdio: "inherit" });
 if (gen.status !== 0) process.exit(gen.status ?? 1);
 
-const diff = spawnSync("git", ["status", "--porcelain", "--", ...paths], { encoding: "utf8" });
-if (diff.status !== 0) {
-  console.error(diff.stderr);
-  process.exit(1);
-}
-if (diff.stdout.trim()) {
-  console.error("[gen:check] generated code is out of date. Run `mise run gen` and commit:\n" + diff.stdout);
+const changes = [
+  ["diff", "HEAD", "--name-status", "--"],
+  ["ls-files", "--others", "--exclude-standard", "--"],
+].flatMap((command) => {
+  const result = spawnSync("git", [...command, ...paths], { encoding: "utf8" });
+  if (result.status !== 0) {
+    console.error(result.error ?? result.stderr);
+    process.exit(1);
+  }
+  return result.stdout.trim() ? [result.stdout.trimEnd()] : [];
+});
+if (changes.length > 0) {
+  console.error("[gen:check] generated code is out of date. Run `mise run gen` and commit:\n" + changes.join("\n"));
   process.exit(1);
 }
 console.log("[gen:check] generated code is up to date");
