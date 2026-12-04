@@ -255,11 +255,6 @@ if (!modes.length || modes.includes("--openapi-only")) {
 }
 
 if (!modes.length || modes.includes("--sql-only")) {
-  const sqlc = spawnSync("go", [
-    "run", "github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0",
-    "generate", "-f", "services/payments-core/sqlc.yaml",
-  ], { cwd: root, env: { ...process.env, CGO_ENABLED: "0" }, stdio: "inherit" });
-  if (sqlc.error) throw sqlc.error;
-  if (sqlc.status !== 0) throw new Error("[gen] Payments Core SQL generation failed");
-  console.log("[gen] sqlc: Payments Core migrations and queries -> services/payments-core/internal/gen/sqlc");
+  const { generatePaymentsQueries } = await import("./gen-sql.mjs");
+  generatePaymentsQueries(root);
 }
