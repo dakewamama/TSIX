@@ -21,6 +21,9 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       program: ${{ steps.filter.outputs.program }}
       rust: ${{ steps.filter.outputs.rust }}
@@ -71,6 +74,22 @@ jobs:
               - 'uv.lock'
             contracts:
               - 'contracts/**'
+              - '.github/workflows/ci.yml'
+              - 'tools/scripts/gen*.mjs'
+              - 'services/payments-core/internal/gen/**'
+              - 'services/payments-core/oapi-codegen.yaml'
+              - 'services/payments-core/go.*'
+              - 'sdks/ts/generate.mjs'
+              - 'sdks/ts/package.json'
+              - 'sdks/ts/src/generated/**'
+              - 'sdks/python/pyproject.toml'
+              - 'sdks/python/src/tsix/_generated/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'go.work*'
+              - 'pyproject.toml'
+              - 'uv.lock'
 
   program:
     needs: changes
@@ -106,7 +125,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Generated clients match the IDL
-        run: node tools/scripts/gen-check.mjs
+        run: node tools/scripts/gen-check.mjs --program-only
       - name: End to end on a local validator
         run: |
           pnpm --filter "./clients/*/js" build
@@ -200,10 +219,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/payments-core/go.mod
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.10.6"
+      - run: pnpm install --frozen-lockfile
       - run: npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml
+      - name: Generated OpenAPI code matches its contracts
+        run: node tools/scripts/gen-check.mjs --openapi-only
 
   agents-check:
     runs-on: ubuntu-latest
