@@ -8,6 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type PaymentsMerchantsApiKey struct {
+	KeyID      string
+	MerchantID string
+	KeyDigest  []byte
+	KeyMode    string
+	Scopes     []string
+	CreatedAt  pgtype.Timestamptz
+	RevokedAt  pgtype.Timestamptz
+}
+
+type PaymentsMerchantsMerchant struct {
+	MerchantID string
+	CreatedAt  pgtype.Timestamptz
+}
+
 type PaymentsWebhooksChainEventInbox struct {
 	DeliveryID string
 	Body       []byte

@@ -140,6 +140,10 @@ export type CreatePaymentIntentErrors = {
      * Payment intent operations are unavailable in this deployment.
      */
     501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
 };
 
 export type CreatePaymentIntentError = CreatePaymentIntentErrors[keyof CreatePaymentIntentErrors];
@@ -179,6 +183,10 @@ export type GetPaymentIntentErrors = {
      * Payment intent operations are unavailable in this deployment.
      */
     501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
 };
 
 export type GetPaymentIntentError = GetPaymentIntentErrors[keyof GetPaymentIntentErrors];

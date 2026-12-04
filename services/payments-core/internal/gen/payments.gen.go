@@ -198,6 +198,9 @@ type SolanaAddress = string
 // SolanaNetwork defines model for SolanaNetwork.
 type SolanaNetwork string
 
+// AuthenticationUnavailable defines model for AuthenticationUnavailable.
+type AuthenticationUnavailable = PaymentError
+
 // Forbidden defines model for Forbidden.
 type Forbidden = PaymentError
 
@@ -500,6 +503,8 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	return r
 }
 
+type AuthenticationUnavailableJSONResponse PaymentError
+
 type ForbiddenJSONResponse PaymentError
 
 type IntentsUnavailableJSONResponse PaymentError
@@ -685,6 +690,22 @@ func (response CreatePaymentIntent501JSONResponse) VisitCreatePaymentIntentRespo
 	return err
 }
 
+type CreatePaymentIntent503JSONResponse struct {
+	AuthenticationUnavailableJSONResponse
+}
+
+func (response CreatePaymentIntent503JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPaymentIntentRequestObject struct {
 	IntentId RecordId `json:"intent_id"`
 }
@@ -759,6 +780,22 @@ func (response GetPaymentIntent501JSONResponse) VisitGetPaymentIntentResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent503JSONResponse struct {
+	AuthenticationUnavailableJSONResponse
+}
+
+func (response GetPaymentIntent503JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

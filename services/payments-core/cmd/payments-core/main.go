@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dakewamama/TSIX/services/payments-core/db/migrations"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -29,10 +29,6 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	migrateOnly := len(args) == 2 && args[0] == "migrate" && args[1] == "up"
-	if len(args) > 0 && !migrateOnly {
-		return errors.New("usage: payments-core [migrate up]")
-	}
 	addr := os.Getenv("PAYMENTS_CORE_ADDR")
 	if addr == "" {
 		addr = ":8080"
@@ -49,20 +45,23 @@ func run(ctx context.Context, args []string) error {
 		defer db.Close()
 	}
 
-	if migrateOnly {
-		if db == nil {
-			return errors.New("PAYMENTS_CORE_DATABASE_URL is required for migrations")
-		}
-		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
-		if err := migrations.Up(setup, db); err != nil {
-			return errors.New("could not apply the Payments Core migrations")
-		}
-		return nil
+	if len(args) > 0 {
+		return runMaintenance(ctx, db, args, os.Stdout)
+	}
+	mode := os.Getenv("PAYMENTS_CORE_KEY_MODE")
+	if mode == "" {
+		mode = "test"
+	}
+	if !merchants.ValidMode(mode) {
+		return errors.New("PAYMENTS_CORE_KEY_MODE must be test or live")
+	}
+	var keys merchants.Keys
+	if db != nil {
+		keys = merchants.NewKeys(db)
 	}
 
 	mux := chi.NewRouter()
-	registerPublicRoutes(mux, ping)
+	registerPublicRoutes(mux, ping, mode, keys.Authorize)
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
 		inbox, err := webhooks.OpenInbox(setup, db, secret)
