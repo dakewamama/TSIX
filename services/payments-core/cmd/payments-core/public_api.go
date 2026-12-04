@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -30,7 +32,9 @@ func (publicAPI) GetPaymentIntent(context.Context, gen.GetPaymentIntentRequestOb
 	return gen.GetPaymentIntent501JSONResponse{IntentsUnavailableJSONResponse: intentsUnavailable}, nil
 }
 
-func registerPublicRoutes(router chi.Router, ping func(context.Context) error) {
+type authorizeMerchant func(context.Context, string, string, string) (merchants.Principal, error)
+
+func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant) {
 	invalidRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -46,11 +50,51 @@ func registerPublicRoutes(router chi.Router, ping func(context.Context) error) {
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: unexpectedError,
 	})
-	gen.HandlerWithOptions(strict, gen.ChiServerOptions{
-		BaseRouter:       router,
-		Middlewares:      []gen.MiddlewareFunc{limitPublicRequestBody},
-		ErrorHandlerFunc: invalidRequest,
+	router.Group(func(public chi.Router) {
+		public.Use(requireMerchant(mode, authorize))
+		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+			BaseRouter:       public,
+			Middlewares:      []gen.MiddlewareFunc{limitPublicRequestBody},
+			ErrorHandlerFunc: invalidRequest,
+		})
 	})
+}
+
+func requireMerchant(mode string, authorize authorizeMerchant) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var scope string
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/payment_intents":
+				scope = merchants.IntentsWrite
+			case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/payment_intents/"):
+				scope = merchants.IntentsRead
+			default:
+				next.ServeHTTP(w, r)
+				return
+			}
+			headers := r.Header.Values("Authorization")
+			var principal merchants.Principal
+			err := merchants.ErrUnauthorized
+			if len(headers) == 1 {
+				scheme, token, found := strings.Cut(headers[0], " ")
+				if found && strings.EqualFold(scheme, "Bearer") && token != "" {
+					principal, err = authorize(r.Context(), mode, token, scope)
+				}
+			}
+			switch {
+			case err == nil:
+				next.ServeHTTP(w, r.WithContext(merchants.WithPrincipal(r.Context(), principal)))
+			case errors.Is(err, merchants.ErrUnauthorized):
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				writePaymentError(w, http.StatusUnauthorized, "unauthorized", "A valid merchant API key is required.")
+			case errors.Is(err, merchants.ErrForbidden):
+				writePaymentError(w, http.StatusForbidden, "forbidden", "The API key does not permit this operation.")
+			default:
+				writePaymentError(w, http.StatusServiceUnavailable, "authentication_unavailable", "Merchant authentication is unavailable.")
+			}
+		})
+	}
 }
 
 func limitPublicRequestBody(next http.Handler) http.Handler {

@@ -44,3 +44,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0036](0036-openapi-generation-toolchain.md) | Pin the OpenAPI generation toolchain | Proposed | Alex | F-08, PC-03, AP-02, AP-03 |
 | [0037](0037-payments-versioned-sql.md) | Version Payments Core migrations and queries | Proposed | Alex | PC-02 |
 | [0038](0038-payment-intent-http-contract.md) | Payment intent HTTP contract | Proposed | Alex | PC-03 |
+| [0039](0039-payments-merchant-api-keys.md) | Merchant API keys for Payments Core | Proposed | Alex | PC-04 |

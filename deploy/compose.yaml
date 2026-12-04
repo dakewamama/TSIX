@@ -39,6 +39,7 @@ services:
     environment:
       PAYMENTS_CORE_ADDR: ":8080"
       PAYMENTS_CORE_DATABASE_URL: "postgres://tsix:tsix-local-only@postgres:5432/payments"
+      PAYMENTS_CORE_KEY_MODE:
       PAYMENTS_CORE_CHAIN_EVENT_SECRET:
     ports:
       - "8080:8080"

@@ -1,19 +1,24 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
 )
 
 func TestPaymentIntentContractRoutes(t *testing.T) {
 	router := chi.NewRouter()
-	registerPublicRoutes(router, nil)
+	registerPublicRoutes(router, nil, "test", func(context.Context, string, string, string) (merchants.Principal, error) {
+		return merchants.Principal{}, nil
+	})
 	const create = "/v1/payment_intents"
 	for _, tc := range []struct {
 		name, method, path, key, body, code string
@@ -28,6 +33,7 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			request.Header.Set("Authorization", "Bearer test-fixture")
 			if tc.key != "" {
 				request.Header.Set("Idempotency-Key", tc.key)
 			}
@@ -43,6 +49,50 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 			var body gen.PaymentError
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Code != tc.code {
 				t.Fatalf("response %q did not contain code %s: %v", response.Body.String(), tc.code, err)
+			}
+		})
+	}
+}
+
+func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
+	router := chi.NewRouter()
+	registerPublicRoutes(router, nil, "test", func(_ context.Context, mode, token, scope string) (merchants.Principal, error) {
+		if mode != "test" || scope != merchants.IntentsWrite {
+			t.Fatalf("unexpected authentication policy: %s %s", mode, scope)
+		}
+		switch token {
+		case "unknown":
+			return merchants.Principal{}, merchants.ErrUnauthorized
+		case "read-only":
+			return merchants.Principal{}, merchants.ErrForbidden
+		default:
+			return merchants.Principal{}, errors.New("database down")
+		}
+	})
+	for _, tc := range []struct {
+		name    string
+		headers []string
+		status  int
+	}{
+		{"missing", nil, 401},
+		{"duplicate", []string{"Bearer unknown", "Bearer read-only"}, 401},
+		{"wrong scheme", []string{"Basic fixture"}, 401},
+		{"unknown", []string{"bearer unknown"}, 401},
+		{"restricted", []string{"Bearer read-only"}, 403},
+		{"store unavailable", []string{"Bearer fixture"}, 503},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader("{"))
+			for _, header := range tc.headers {
+				request.Header.Add("Authorization", header)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != tc.status {
+				t.Fatalf("status %d, want %d", response.Code, tc.status)
+			}
+			if tc.status == http.StatusUnauthorized && response.Header().Get("WWW-Authenticate") != "Bearer" {
+				t.Fatal("missing Bearer challenge")
 			}
 		})
 	}

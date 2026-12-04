@@ -107,6 +107,8 @@ paths:
                 $ref: "#/components/schemas/PaymentError"
         "501":
           $ref: "#/components/responses/IntentsUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
   /v1/payment_intents/{intent_id}:
     get:
       operationId: getPaymentIntent
@@ -140,6 +142,8 @@ paths:
                 $ref: "#/components/schemas/PaymentError"
         "501":
           $ref: "#/components/responses/IntentsUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
 components:
   securitySchemes:
     MerchantKey:
@@ -167,6 +171,12 @@ components:
             $ref: "#/components/schemas/PaymentError"
     IntentsUnavailable:
       description: Payment intent operations are unavailable in this deployment.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    AuthenticationUnavailable:
+      description: Merchant authentication is unavailable.
       content:
         application/json:
           schema:
