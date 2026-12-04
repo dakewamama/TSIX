@@ -97,3 +97,34 @@ func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestReadIntentRequiresReadScope(t *testing.T) {
+	router := chi.NewRouter()
+	registerPublicRoutes(router, nil, "test", func(_ context.Context, _, token, scope string) (merchants.Principal, error) {
+		if scope != merchants.IntentsRead {
+			t.Fatalf("unexpected scope: %s", scope)
+		}
+		if token == "write-only" {
+			return merchants.Principal{}, merchants.ErrForbidden
+		}
+		return merchants.Principal{MerchantID: "fixture"}, nil
+	})
+	for _, tc := range []struct {
+		token  string
+		status int
+	}{
+		{"", http.StatusUnauthorized},
+		{"write-only", http.StatusForbidden},
+		{"read-only", http.StatusNotImplemented},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/v1/payment_intents/pi%5Ffixture", nil)
+		if tc.token != "" {
+			request.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != tc.status {
+			t.Fatalf("status %d, want %d for %q", response.Code, tc.status, tc.token)
+		}
+	}
+}

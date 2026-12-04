@@ -64,13 +64,16 @@ func requireMerchant(mode string, authorize authorizeMerchant) func(http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var scope string
-			switch {
-			case r.Method == http.MethodPost && r.URL.Path == "/v1/payment_intents":
+			switch r.Method + " " + chi.RouteContext(r.Context()).RoutePattern() {
+			case "POST /v1/payment_intents":
 				scope = merchants.IntentsWrite
-			case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/payment_intents/"):
+			case "GET /v1/payment_intents/{intent_id}":
 				scope = merchants.IntentsRead
-			default:
+			case "GET /healthz", "GET /readyz":
 				next.ServeHTTP(w, r)
+				return
+			default:
+				writePaymentError(w, http.StatusForbidden, "forbidden", "No access policy is configured for this operation.")
 				return
 			}
 			headers := r.Header.Values("Authorization")
