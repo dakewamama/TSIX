@@ -228,10 +228,10 @@ type ServerInterface interface {
 	// (GET /readyz)
 	GetReadiness(w http.ResponseWriter, r *http.Request)
 	// CreatePaymentIntent Create an immediate payment intent
-	// (POST /v1/payment-intents)
+	// (POST /v1/payment_intents)
 	CreatePaymentIntent(w http.ResponseWriter, r *http.Request, params CreatePaymentIntentParams)
 	// GetPaymentIntent Read a payment intent
-	// (GET /v1/payment-intents/{intent_id})
+	// (GET /v1/payment_intents/{intent_id})
 	GetPaymentIntent(w http.ResponseWriter, r *http.Request, intentId RecordId)
 }
 
@@ -252,13 +252,13 @@ func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreatePaymentIntent Create an immediate payment intent
-// (POST /v1/payment-intents)
+// (POST /v1/payment_intents)
 func (_ Unimplemented) CreatePaymentIntent(w http.ResponseWriter, r *http.Request, params CreatePaymentIntentParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // GetPaymentIntent Read a payment intent
-// (GET /v1/payment-intents/{intent_id})
+// (GET /v1/payment_intents/{intent_id})
 func (_ Unimplemented) GetPaymentIntent(w http.ResponseWriter, r *http.Request, intentId RecordId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
@@ -491,10 +491,10 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/readyz", wrapper.GetReadiness)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/v1/payment-intents", wrapper.CreatePaymentIntent)
+		r.Post(options.BaseURL+"/v1/payment_intents", wrapper.CreatePaymentIntent)
 	})
 	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/v1/payment-intents/{intent_id}", wrapper.GetPaymentIntent)
+		r.Get(options.BaseURL+"/v1/payment_intents/{intent_id}", wrapper.GetPaymentIntent)
 	})
 
 	return r
@@ -758,10 +758,10 @@ type StrictServerInterface interface {
 	// (GET /readyz)
 	GetReadiness(ctx context.Context, request GetReadinessRequestObject) (GetReadinessResponseObject, error)
 	// CreatePaymentIntent Create an immediate payment intent
-	// (POST /v1/payment-intents)
+	// (POST /v1/payment_intents)
 	CreatePaymentIntent(ctx context.Context, request CreatePaymentIntentRequestObject) (CreatePaymentIntentResponseObject, error)
 	// GetPaymentIntent Read a payment intent
-	// (GET /v1/payment-intents/{intent_id})
+	// (GET /v1/payment_intents/{intent_id})
 	GetPaymentIntent(ctx context.Context, request GetPaymentIntentRequestObject) (GetPaymentIntentResponseObject, error)
 }
 

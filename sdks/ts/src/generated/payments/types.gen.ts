@@ -108,7 +108,7 @@ export type CreatePaymentIntentData = {
     };
     path?: never;
     query?: never;
-    url: '/v1/payment-intents';
+    url: '/v1/payment_intents';
 };
 
 export type CreatePaymentIntentErrors = {
@@ -155,7 +155,7 @@ export type GetPaymentIntentData = {
         intent_id: RecordId;
     };
     query?: never;
-    url: '/v1/payment-intents/{intent_id}';
+    url: '/v1/payment_intents/{intent_id}';
 };
 
 export type GetPaymentIntentErrors = {

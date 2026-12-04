@@ -14,7 +14,7 @@ import (
 func TestPaymentIntentContractRoutes(t *testing.T) {
 	router := chi.NewRouter()
 	registerPublicRoutes(router, nil)
-	const create = "/v1/payment-intents"
+	const create = "/v1/payment_intents"
 	for _, tc := range []struct {
 		name, method, path, key, body, code string
 		status                              int

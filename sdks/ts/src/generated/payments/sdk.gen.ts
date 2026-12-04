@@ -35,11 +35,11 @@ export const getReadiness = <ThrowOnError extends boolean = false>(options?: Opt
 /**
  * Create an immediate payment intent
  *
- * The organization and agent, when applicable, come from the authenticated caller.
+ * Requires intents:write. The organization and agent, when applicable, come from the authenticated caller.
  */
 export const createPaymentIntent = <ThrowOnError extends boolean = false>(options: Options<CreatePaymentIntentData, ThrowOnError>) => (options.client ?? client).post<CreatePaymentIntentResponses, CreatePaymentIntentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/v1/payment-intents',
+    url: '/v1/payment_intents',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -50,10 +50,10 @@ export const createPaymentIntent = <ThrowOnError extends boolean = false>(option
 /**
  * Read a payment intent
  *
- * Returns the latest revision and lifecycle status for the authenticated organization.
+ * Requires intents:read. Returns the latest revision and lifecycle status for the authenticated organization.
  */
 export const getPaymentIntent = <ThrowOnError extends boolean = false>(options: Options<GetPaymentIntentData, ThrowOnError>) => (options.client ?? client).get<GetPaymentIntentResponses, GetPaymentIntentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
-    url: '/v1/payment-intents/{intent_id}',
+    url: '/v1/payment_intents/{intent_id}',
     ...options
 });

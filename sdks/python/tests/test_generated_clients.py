@@ -138,14 +138,14 @@ def test_payment_intent_routes_send_bearer_auth_and_preserve_amount() -> None:
     def send(request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer fixture-merchant"
         if request.method == "POST":
-            assert request.url.path == "/v1/payment-intents"
+            assert request.url.path == "/v1/payment_intents"
             assert request.headers["Idempotency-Key"] == "request-1"
             wire = json.loads(request.content)
             assert datetime.fromisoformat(wire["expires_at"]) == datetime.fromisoformat(payload["expires_at"])
             assert {**wire, "expires_at": payload["expires_at"]} == payload
         else:
             assert request.method == "GET"
-            assert request.url.path == "/v1/payment-intents/pi_fixture"
+            assert request.url.path == "/v1/payment_intents/pi_fixture"
         return httpx.Response(
             501, json={"code": "payment_intents_unavailable", "message": "Unavailable"}
         )

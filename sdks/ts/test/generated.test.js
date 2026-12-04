@@ -51,7 +51,7 @@ test("generated payment intent operations preserve idempotency and amount", asyn
     headers: { "Idempotency-Key": "request-1" },
     body,
     fetch: async (request) => {
-      assert.equal(request.url, baseUrl + "/v1/payment-intents");
+      assert.equal(request.url, baseUrl + "/v1/payment_intents");
       assert.equal(request.method, "POST");
       assert.equal(request.headers.get("Authorization"), "Bearer " + auth);
       assert.equal(request.headers.get("Idempotency-Key"), "request-1");
@@ -64,7 +64,7 @@ test("generated payment intent operations preserve idempotency and amount", asyn
     auth,
     path: { intent_id: "pi_fixture" },
     fetch: async (request) => {
-      assert.equal(request.url, baseUrl + "/v1/payment-intents/pi_fixture");
+      assert.equal(request.url, baseUrl + "/v1/payment_intents/pi_fixture");
       assert.equal(request.headers.get("Authorization"), "Bearer " + auth);
       return Response.json(unavailable, { status: 501 });
     },

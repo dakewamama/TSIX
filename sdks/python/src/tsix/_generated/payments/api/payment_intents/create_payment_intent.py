@@ -21,7 +21,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "post",
-        "url": "/v1/payment-intents",
+        "url": "/v1/payment_intents",
     }
 
     _kwargs["json"] = body.to_dict()
@@ -95,7 +95,8 @@ def sync_detailed(
 ) -> Response[PaymentError | PaymentIntentResponse]:
     """Create an immediate payment intent
 
-     The organization and agent, when applicable, come from the authenticated caller.
+     Requires intents:write. The organization and agent, when applicable, come from the authenticated
+    caller.
 
     Args:
         idempotency_key (str):
@@ -129,7 +130,8 @@ def sync(
 ) -> PaymentError | PaymentIntentResponse | None:
     """Create an immediate payment intent
 
-     The organization and agent, when applicable, come from the authenticated caller.
+     Requires intents:write. The organization and agent, when applicable, come from the authenticated
+    caller.
 
     Args:
         idempotency_key (str):
@@ -158,7 +160,8 @@ async def asyncio_detailed(
 ) -> Response[PaymentError | PaymentIntentResponse]:
     """Create an immediate payment intent
 
-     The organization and agent, when applicable, come from the authenticated caller.
+     Requires intents:write. The organization and agent, when applicable, come from the authenticated
+    caller.
 
     Args:
         idempotency_key (str):
@@ -190,7 +193,8 @@ async def asyncio(
 ) -> PaymentError | PaymentIntentResponse | None:
     """Create an immediate payment intent
 
-     The organization and agent, when applicable, come from the authenticated caller.
+     Requires intents:write. The organization and agent, when applicable, come from the authenticated
+    caller.
 
     Args:
         idempotency_key (str):

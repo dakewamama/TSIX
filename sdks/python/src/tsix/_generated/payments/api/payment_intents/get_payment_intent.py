@@ -17,7 +17,7 @@ def _get_kwargs(
 
     _kwargs: dict[str, Any] = {
         "method": "get",
-        "url": "/v1/payment-intents/{intent_id}".format(
+        "url": "/v1/payment_intents/{intent_id}".format(
             intent_id=quote(str(intent_id), safe=""),
         ),
     }
@@ -77,7 +77,8 @@ def sync_detailed(
 ) -> Response[PaymentError | PaymentIntentResponse]:
     """Read a payment intent
 
-     Returns the latest revision and lifecycle status for the authenticated organization.
+     Requires intents:read. Returns the latest revision and lifecycle status for the authenticated
+    organization.
 
     Args:
         intent_id (str):
@@ -108,7 +109,8 @@ def sync(
 ) -> PaymentError | PaymentIntentResponse | None:
     """Read a payment intent
 
-     Returns the latest revision and lifecycle status for the authenticated organization.
+     Requires intents:read. Returns the latest revision and lifecycle status for the authenticated
+    organization.
 
     Args:
         intent_id (str):
@@ -134,7 +136,8 @@ async def asyncio_detailed(
 ) -> Response[PaymentError | PaymentIntentResponse]:
     """Read a payment intent
 
-     Returns the latest revision and lifecycle status for the authenticated organization.
+     Requires intents:read. Returns the latest revision and lifecycle status for the authenticated
+    organization.
 
     Args:
         intent_id (str):
@@ -163,7 +166,8 @@ async def asyncio(
 ) -> PaymentError | PaymentIntentResponse | None:
     """Read a payment intent
 
-     Returns the latest revision and lifecycle status for the authenticated organization.
+     Requires intents:read. Returns the latest revision and lifecycle status for the authenticated
+    organization.
 
     Args:
         intent_id (str):
