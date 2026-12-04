@@ -5,6 +5,53 @@ use tokio::net::TcpListener;
 
 use super::*;
 
+#[tokio::test]
+async fn binding_requires_a_verified_non_root_user() {
+    let app = Router::new()
+        .route(
+            "/public/v1/query/whoami",
+            post(|Json(body): Json<Value>| async move {
+                Json(json!({
+                    "organizationId": body["organizationId"],
+                    "organizationName": "Fixture",
+                    "userId": "agent",
+                    "username": "Agent"
+                }))
+            }),
+        )
+        .route(
+            "/public/v1/query/get_organization_configs",
+            post(|Json(body): Json<Value>| async move {
+                let quorum = match body["organizationId"].as_str() {
+                    Some("restricted") => json!({"threshold": 1, "userIds": ["operator"]}),
+                    Some("root") => json!({"threshold": 1, "userIds": ["agent"]}),
+                    _ => Value::Null,
+                };
+                Json(json!({"configs": {"quorum": quorum}}))
+            }),
+        );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
+    let key = TurnkeyP256ApiKey::from_strings(&encode_hex(&[3; 32]), None).unwrap();
+    let client = client_builder(key).base_url(base_url).build().unwrap();
+    assert_eq!(
+        verify_non_root(&client, "restricted", "agent").await,
+        Ok(())
+    );
+    for (org, user) in [
+        ("root", "agent"),
+        ("missing", "agent"),
+        ("restricted", "other"),
+    ] {
+        assert_eq!(
+            verify_non_root(&client, org, user).await,
+            Err(SignerError::UnexpectedIdentity)
+        );
+    }
+    server.abort();
+}
+
 fn transaction(wallet: &VerifyingKey, program: u8, versioned: bool) -> Vec<u8> {
     let mut tx = vec![0; 1 + SIGNATURE_SIZE];
     tx[0] = 1;

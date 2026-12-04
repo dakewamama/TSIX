@@ -9,7 +9,8 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use turnkey_client::{
     generated::{
         immutable::common::v1::TransactionType,
-        services::coordinator::public::v1::GetWhoamiRequest, SignTransactionIntentV2,
+        services::coordinator::public::v1::{GetOrganizationConfigsRequest, GetWhoamiRequest},
+        SignTransactionIntentV2,
     },
     RetryConfig, TurnkeyClient, TurnkeyClientBuilder, TurnkeyClientError, TurnkeyP256ApiKey,
 };
@@ -35,7 +36,7 @@ impl fmt::Display for SignerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::InvalidConfiguration => "invalid signer configuration",
-            Self::UnexpectedIdentity => "unexpected Turnkey user or sub-organization",
+            Self::UnexpectedIdentity => "Turnkey credential is not a verified non-root user",
             Self::InvalidTransaction => "invalid Solana transaction or signing account",
             Self::Rejected => "Turnkey rejected the signing request",
             Self::RequiresApproval => "Turnkey requires approval for the signing request",
@@ -89,15 +90,7 @@ impl TurnkeySigner {
         let client = client_builder(api_key)
             .build()
             .map_err(|_| SignerError::InvalidConfiguration)?;
-        let identity = client
-            .get_whoami(GetWhoamiRequest {
-                organization_id: suborganization_id.clone(),
-            })
-            .await
-            .map_err(|_| SignerError::UnexpectedIdentity)?;
-        if identity.organization_id != suborganization_id || identity.user_id != user_id {
-            return Err(SignerError::UnexpectedIdentity);
-        }
+        verify_non_root(&client, &suborganization_id, user_id).await?;
         Ok(Self {
             client,
             suborganization_id,
@@ -105,6 +98,41 @@ impl TurnkeySigner {
             wallet_key,
         })
     }
+}
+
+async fn verify_non_root(
+    client: &TurnkeyClient<TurnkeyP256ApiKey>,
+    suborganization_id: &str,
+    user_id: &str,
+) -> Result<(), SignerError> {
+    let identity = client
+        .get_whoami(GetWhoamiRequest {
+            organization_id: suborganization_id.to_owned(),
+        })
+        .await
+        .map_err(|_| SignerError::UnexpectedIdentity)?;
+    if identity.organization_id != suborganization_id || identity.user_id != user_id {
+        return Err(SignerError::UnexpectedIdentity);
+    }
+    let quorum = client
+        .get_organization_configs(GetOrganizationConfigsRequest {
+            organization_id: suborganization_id.to_owned(),
+        })
+        .await
+        .map_err(|_| SignerError::UnexpectedIdentity)?
+        .configs
+        .and_then(|configs| configs.quorum)
+        .ok_or(SignerError::UnexpectedIdentity)?;
+    if quorum.threshold <= 0
+        || quorum.threshold as usize > quorum.user_ids.len()
+        || quorum
+            .user_ids
+            .iter()
+            .any(|id| id.is_empty() || id == user_id)
+    {
+        return Err(SignerError::UnexpectedIdentity);
+    }
+    Ok(())
 }
 
 fn client_builder(api_key: TurnkeyP256ApiKey) -> TurnkeyClientBuilder<TurnkeyP256ApiKey> {
