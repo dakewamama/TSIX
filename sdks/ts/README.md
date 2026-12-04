@@ -2,6 +2,10 @@
 
 The SDK helpers run on Node.js 22 and use Web Crypto.
 
+## Generated clients
+
+Build with `pnpm --filter @tsix/sdk build`. Import operations from `@tsix/sdk/agent-control` and `@tsix/sdk/payments`. Pass a base URL for your environment, plus a Fetch implementation that signs requests when calling Agent Control's authenticated identity endpoint. Regenerate both clients from their OpenAPI contracts with `mise run gen`.
+
 ## Token amounts
 
 Construct `new Money(amount, mint)` with a decimal string or bigint and a Base58 Solana mint. JSON serialization emits the base-unit amount as a decimal string.
