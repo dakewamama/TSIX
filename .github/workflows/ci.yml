@@ -58,7 +58,9 @@ jobs:
               - 'rust-toolchain.toml'
             go:
               - 'services/payments-core/**'
-              - 'go.work'
+              - 'go.work*'
+              - 'tools/scripts/gen*.mjs'
+              - '.github/workflows/ci.yml'
             ts:
               - 'apps/**'
               - 'sdks/ts/**'
@@ -76,7 +78,7 @@ jobs:
               - 'contracts/**'
               - '.github/workflows/ci.yml'
               - 'tools/scripts/gen*.mjs'
-              - 'services/payments-core/internal/gen/**'
+              - 'services/payments-core/internal/gen/payments.gen.go'
               - 'services/payments-core/oapi-codegen.yaml'
               - 'services/payments-core/go.*'
               - 'sdks/ts/generate.mjs'
@@ -172,6 +174,20 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tsix
+          POSTGRES_PASSWORD: tsix-local-only
+          POSTGRES_DB: payments_migration_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U tsix -d payments_migration_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     defaults:
       run:
         working-directory: services/payments-core
@@ -180,9 +196,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/payments-core/go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Generated SQL matches the migrations and queries
+        working-directory: .
+        run: node tools/scripts/gen-check.mjs --sql-only
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"
       - run: go test -race ./...
+        env:
+          PAYMENTS_MIGRATION_TEST_DATABASE_URL: postgres://tsix:tsix-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/payments_migration_test
 
   ts:
     needs: changes

@@ -1,17 +1,20 @@
 // Fails when generated code differs from what `mise run gen` produces.
 import { spawnSync } from "node:child_process";
 
-const generated = [
-  "services/payments-core/internal/gen",
-  "sdks/ts/src/generated",
-  "sdks/python/src/tsix/_generated",
-];
+const generated = {
+  "--program-only": ["clients"],
+  "--openapi-only": [
+    "services/payments-core/internal/gen/payments.gen.go",
+    "sdks/ts/src/generated",
+    "sdks/python/src/tsix/_generated",
+  ],
+  "--sql-only": ["services/payments-core/internal/gen/sqlc"],
+};
 
 const args = process.argv.slice(2).filter((argument) => argument !== "--");
-const paths = args.includes("--program-only") ? ["clients"] : generated;
-if (!args.length) paths.unshift("clients");
 const gen = spawnSync(process.execPath, ["tools/scripts/gen.mjs", ...args], { stdio: "inherit" });
 if (gen.status !== 0) process.exit(gen.status ?? 1);
+const paths = args.length ? generated[args[0]] : Object.values(generated).flat();
 
 const changes = [
   ["diff", "HEAD", "--name-status", "--"],

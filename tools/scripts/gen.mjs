@@ -221,12 +221,12 @@ async function renderCodama(p) {
 }
 
 const modes = process.argv.slice(2).filter((argument) => argument !== "--");
-if (modes.length > 1 || modes.some((mode) => !["--program-only", "--openapi-only"].includes(mode))) {
-  console.error("Usage: node tools/scripts/gen.mjs [--program-only | --openapi-only]");
+if (modes.length > 1 || modes.some((mode) => !["--program-only", "--openapi-only", "--sql-only"].includes(mode))) {
+  console.error("Usage: node tools/scripts/gen.mjs [--program-only | --openapi-only | --sql-only]");
   process.exit(1);
 }
 
-if (!modes.includes("--openapi-only")) {
+if (!modes.length || modes.includes("--program-only")) {
   for (const p of programs) {
     if (!existsSync(join(root, p.idl))) {
       console.error(`[gen] ${p.idl} is missing. Run \`mise run build:program\` first.`);
@@ -236,7 +236,7 @@ if (!modes.includes("--openapi-only")) {
   }
 }
 
-if (!modes.includes("--program-only")) {
+if (!modes.length || modes.includes("--openapi-only")) {
   const go = spawnSync("go", [
     "run", "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2",
     "-config", "services/payments-core/oapi-codegen.yaml", "contracts/openapi/payments.v1.yaml",
@@ -252,4 +252,14 @@ if (!modes.includes("--program-only")) {
   const { generatePythonClients } = await import("./gen-python.mjs");
   await generateTypeScriptClients(root);
   generatePythonClients(root);
+}
+
+if (!modes.length || modes.includes("--sql-only")) {
+  const sqlc = spawnSync("go", [
+    "run", "github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0",
+    "generate", "-f", "services/payments-core/sqlc.yaml",
+  ], { cwd: root, env: { ...process.env, CGO_ENABLED: "0" }, stdio: "inherit" });
+  if (sqlc.error) throw sqlc.error;
+  if (sqlc.status !== 0) throw new Error("[gen] Payments Core SQL generation failed");
+  console.log("[gen] sqlc: Payments Core migrations and queries -> services/payments-core/internal/gen/sqlc");
 }
