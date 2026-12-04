@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dakewamama/TSIX/services/payments-core/db/migrations"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
@@ -23,13 +24,17 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx); err != nil {
+	if err := run(ctx, os.Args[1:]); err != nil {
 		slog.Error("payments-core stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, args []string) error {
+	migrateOnly := len(args) == 2 && args[0] == "migrate" && args[1] == "up"
+	if len(args) > 0 && !migrateOnly {
+		return errors.New("usage: payments-core [migrate up]")
+	}
 	addr := os.Getenv("PAYMENTS_CORE_ADDR")
 	if addr == "" {
 		addr = ":8080"
@@ -44,6 +49,18 @@ func run(ctx context.Context) error {
 		}
 		db, ping = pool, pool.Ping
 		defer db.Close()
+	}
+
+	if migrateOnly {
+		if db == nil {
+			return errors.New("PAYMENTS_CORE_DATABASE_URL is required for migrations")
+		}
+		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if err := migrations.Up(setup, db); err != nil {
+			return errors.New("could not apply the Payments Core migrations")
+		}
+		return nil
 	}
 
 	mux := chi.NewRouter()
