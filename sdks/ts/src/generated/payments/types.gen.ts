@@ -12,6 +12,51 @@ export type Readiness = {
     status: 'ready' | 'unavailable';
 };
 
+export type RecordId = string;
+
+/**
+ * Unsigned 64-bit integer base units, represented as a decimal string.
+ */
+export type BaseUnitAmount = string;
+
+export type SolanaAddress = string;
+
+export type SolanaNetwork = 'solana-devnet' | 'solana-localnet';
+
+export type CreatePaymentIntent = {
+    amount: BaseUnitAmount;
+    asset: SolanaAddress;
+    network: SolanaNetwork;
+    destination: SolanaAddress;
+    purpose?: string;
+    expires_at: string;
+};
+
+export type PaymentIntent = {
+    intent_id: RecordId;
+    revision: number;
+    organization_id: RecordId;
+    amount: BaseUnitAmount;
+    asset: SolanaAddress;
+    network: SolanaNetwork;
+    destination: SolanaAddress;
+    purpose?: string;
+    expires_at: string;
+    idempotency_key: string;
+    payment_mode: 'immediate' | 'metered_session';
+    agent_id?: RecordId;
+};
+
+export type PaymentIntentResponse = {
+    intent: PaymentIntent;
+    status: 'requires_payment' | 'processing' | 'requires_action' | 'succeeded' | 'expired' | 'canceled' | 'failed' | 'refund_pending' | 'refunded';
+};
+
+export type PaymentError = {
+    code: string;
+    message: string;
+};
+
 export type GetHealthData = {
     body?: never;
     path?: never;
@@ -52,3 +97,97 @@ export type GetReadinessResponses = {
 };
 
 export type GetReadinessResponse = GetReadinessResponses[keyof GetReadinessResponses];
+
+export type CreatePaymentIntentData = {
+    body: CreatePaymentIntent;
+    headers: {
+        /**
+         * Reuse the same key with the same body to replay a completed request.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/payment_intents';
+};
+
+export type CreatePaymentIntentErrors = {
+    /**
+     * The request could not be parsed.
+     */
+    400: PaymentError;
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * A request with this idempotency key is still in progress.
+     */
+    409: PaymentError;
+    /**
+     * The payment intent request body exceeds 8 KiB.
+     */
+    413: PaymentError;
+    /**
+     * The request terms are invalid or the same idempotency key was used with a different body.
+     */
+    422: PaymentError;
+    /**
+     * Payment intent operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+};
+
+export type CreatePaymentIntentError = CreatePaymentIntentErrors[keyof CreatePaymentIntentErrors];
+
+export type CreatePaymentIntentResponses = {
+    /**
+     * Created payment intent.
+     */
+    201: PaymentIntentResponse;
+};
+
+export type CreatePaymentIntentResponse = CreatePaymentIntentResponses[keyof CreatePaymentIntentResponses];
+
+export type GetPaymentIntentData = {
+    body?: never;
+    path: {
+        intent_id: RecordId;
+    };
+    query?: never;
+    url: '/v1/payment_intents/{intent_id}';
+};
+
+export type GetPaymentIntentErrors = {
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The intent could not be found for the authenticated organization.
+     */
+    404: PaymentError;
+    /**
+     * Payment intent operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+};
+
+export type GetPaymentIntentError = GetPaymentIntentErrors[keyof GetPaymentIntentErrors];
+
+export type GetPaymentIntentResponses = {
+    /**
+     * The current payment intent.
+     */
+    200: PaymentIntentResponse;
+};
+
+export type GetPaymentIntentResponse = GetPaymentIntentResponses[keyof GetPaymentIntentResponses];

@@ -1,7 +1,10 @@
 import json
+from datetime import datetime
 from http import HTTPStatus
+from pathlib import Path
 
 import httpx
+from attrs import NOTHING, fields
 
 from tsix import sign_agent_request
 from tsix._generated.agent_control import AuthenticatedClient, Client as AgentControlClient
@@ -13,7 +16,10 @@ from tsix._generated.agent_control.api.identity import (
 )
 from tsix._generated.agent_control.models import RegisterAgent
 from tsix._generated.payments import Client as PaymentsClient
+from tsix._generated.payments import AuthenticatedClient as MerchantClient
 from tsix._generated.payments.api.health import get_health, get_readiness
+from tsix._generated.payments.api.payment_intents import create_payment_intent, get_payment_intent
+from tsix._generated.payments.models import CreatePaymentIntent, PaymentIntent
 
 
 def test_registry_and_signed_agent_lookup_use_separate_credentials() -> None:
@@ -106,3 +112,53 @@ def test_payments_health_and_readiness_preserve_http_status() -> None:
     assert health and health.to_dict() == {"status": "ok"}
     assert readiness.status_code == HTTPStatus.SERVICE_UNAVAILABLE
     assert readiness.parsed and readiness.parsed.to_dict() == {"status": "unavailable"}
+
+
+def test_payment_intent_model_matches_the_shared_record() -> None:
+    root = Path(__file__).resolve().parents[3] / "contracts" / "events"
+    shared = json.loads((root / "payment-intent.schema.json").read_text(encoding="utf-8"))
+    record = shared["properties"]["data"]
+    assert {field.name for field in fields(PaymentIntent)} == set(record["properties"])
+    assert {field.name for field in fields(PaymentIntent) if field.default is NOTHING} == set(record["required"])
+    example = json.loads((root / "examples" / "payment-intent.json").read_text(encoding="utf-8"))["data"]
+    wire = PaymentIntent.from_dict(example).to_dict()
+    assert datetime.fromisoformat(wire["expires_at"]) == datetime.fromisoformat(example["expires_at"])
+    assert {**wire, "expires_at": example["expires_at"]} == example
+
+
+def test_payment_intent_routes_send_bearer_auth_and_preserve_amount() -> None:
+    payload = {
+        "amount": "9007199254740993",
+        "asset": "So11111111111111111111111111111111111111112",
+        "network": "solana-devnet",
+        "destination": "11111111111111111111111111111111",
+        "expires_at": "2030-01-01T00:00:00Z",
+    }
+
+    def send(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer fixture-merchant"
+        if request.method == "POST":
+            assert request.url.path == "/v1/payment_intents"
+            assert request.headers["Idempotency-Key"] == "request-1"
+            wire = json.loads(request.content)
+            assert datetime.fromisoformat(wire["expires_at"]) == datetime.fromisoformat(payload["expires_at"])
+            assert {**wire, "expires_at": payload["expires_at"]} == payload
+        else:
+            assert request.method == "GET"
+            assert request.url.path == "/v1/payment_intents/pi_fixture"
+        return httpx.Response(
+            501, json={"code": "payment_intents_unavailable", "message": "Unavailable"}
+        )
+
+    with MerchantClient(
+        base_url="https://payments.example",
+        token="fixture-merchant",
+        httpx_args={"transport": httpx.MockTransport(send)},
+    ) as client:
+        created = create_payment_intent.sync_detailed(
+            client=client, body=CreatePaymentIntent.from_dict(payload), idempotency_key="request-1"
+        )
+        read = get_payment_intent.sync_detailed("pi_fixture", client=client)
+    for result in (created, read):
+        assert result.status_code == HTTPStatus.NOT_IMPLEMENTED
+        assert result.parsed and result.parsed.code == "payment_intents_unavailable"
