@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/dakewamama/TSIX/services/payments-core/db/migrations"
-	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
-	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -64,7 +62,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	mux := chi.NewRouter()
-	gen.HandlerFromMux(gen.NewStrictHandler(health.Probes{Ping: ping}, nil), mux)
+	registerPublicRoutes(mux, ping)
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
 		inbox, err := webhooks.OpenInbox(setup, db, secret)

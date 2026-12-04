@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/oapi-codegen/runtime"
 )
 
 // Defines values for HealthStatus.
@@ -22,6 +24,63 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case Ok:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentIntentPaymentMode.
+const (
+	Immediate      PaymentIntentPaymentMode = "immediate"
+	MeteredSession PaymentIntentPaymentMode = "metered_session"
+)
+
+// Valid indicates whether the value is a known member of the PaymentIntentPaymentMode enum.
+func (e PaymentIntentPaymentMode) Valid() bool {
+	switch e {
+	case Immediate:
+		return true
+	case MeteredSession:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PaymentIntentResponseStatus.
+const (
+	Canceled        PaymentIntentResponseStatus = "canceled"
+	Expired         PaymentIntentResponseStatus = "expired"
+	Failed          PaymentIntentResponseStatus = "failed"
+	Processing      PaymentIntentResponseStatus = "processing"
+	RefundPending   PaymentIntentResponseStatus = "refund_pending"
+	Refunded        PaymentIntentResponseStatus = "refunded"
+	RequiresAction  PaymentIntentResponseStatus = "requires_action"
+	RequiresPayment PaymentIntentResponseStatus = "requires_payment"
+	Succeeded       PaymentIntentResponseStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the PaymentIntentResponseStatus enum.
+func (e PaymentIntentResponseStatus) Valid() bool {
+	switch e {
+	case Canceled:
+		return true
+	case Expired:
+		return true
+	case Failed:
+		return true
+	case Processing:
+		return true
+	case RefundPending:
+		return true
+	case Refunded:
+		return true
+	case RequiresAction:
+		return true
+	case RequiresPayment:
+		return true
+	case Succeeded:
 		return true
 	default:
 		return false
@@ -46,6 +105,38 @@ func (e ReadinessStatus) Valid() bool {
 	}
 }
 
+// Defines values for SolanaNetwork.
+const (
+	SolanaDevnet   SolanaNetwork = "solana-devnet"
+	SolanaLocalnet SolanaNetwork = "solana-localnet"
+)
+
+// Valid indicates whether the value is a known member of the SolanaNetwork enum.
+func (e SolanaNetwork) Valid() bool {
+	switch e {
+	case SolanaDevnet:
+		return true
+	case SolanaLocalnet:
+		return true
+	default:
+		return false
+	}
+}
+
+// BaseUnitAmount Unsigned 64-bit integer base units, represented as a decimal string.
+type BaseUnitAmount = string
+
+// CreatePaymentIntent defines model for CreatePaymentIntent.
+type CreatePaymentIntent struct {
+	// Amount Unsigned 64-bit integer base units, represented as a decimal string.
+	Amount      BaseUnitAmount `json:"amount"`
+	Asset       SolanaAddress  `json:"asset"`
+	Destination SolanaAddress  `json:"destination"`
+	ExpiresAt   time.Time      `json:"expires_at"`
+	Network     SolanaNetwork  `json:"network"`
+	Purpose     *string        `json:"purpose,omitempty"`
+}
+
 // Health defines model for Health.
 type Health struct {
 	Status HealthStatus `json:"status"`
@@ -53,6 +144,42 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// PaymentError defines model for PaymentError.
+type PaymentError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// PaymentIntent defines model for PaymentIntent.
+type PaymentIntent struct {
+	AgentId *RecordId `json:"agent_id,omitempty"`
+
+	// Amount Unsigned 64-bit integer base units, represented as a decimal string.
+	Amount         BaseUnitAmount           `json:"amount"`
+	Asset          SolanaAddress            `json:"asset"`
+	Destination    SolanaAddress            `json:"destination"`
+	ExpiresAt      time.Time                `json:"expires_at"`
+	IdempotencyKey string                   `json:"idempotency_key"`
+	IntentId       RecordId                 `json:"intent_id"`
+	Network        SolanaNetwork            `json:"network"`
+	OrganizationId RecordId                 `json:"organization_id"`
+	PaymentMode    PaymentIntentPaymentMode `json:"payment_mode"`
+	Purpose        *string                  `json:"purpose,omitempty"`
+	Revision       int                      `json:"revision"`
+}
+
+// PaymentIntentPaymentMode defines model for PaymentIntent.PaymentMode.
+type PaymentIntentPaymentMode string
+
+// PaymentIntentResponse defines model for PaymentIntentResponse.
+type PaymentIntentResponse struct {
+	Intent PaymentIntent               `json:"intent"`
+	Status PaymentIntentResponseStatus `json:"status"`
+}
+
+// PaymentIntentResponseStatus defines model for PaymentIntentResponse.Status.
+type PaymentIntentResponseStatus string
 
 // Readiness defines model for Readiness.
 type Readiness struct {
@@ -62,6 +189,36 @@ type Readiness struct {
 // ReadinessStatus defines model for Readiness.Status.
 type ReadinessStatus string
 
+// RecordId defines model for RecordId.
+type RecordId = string
+
+// SolanaAddress defines model for SolanaAddress.
+type SolanaAddress = string
+
+// SolanaNetwork defines model for SolanaNetwork.
+type SolanaNetwork string
+
+// Forbidden defines model for Forbidden.
+type Forbidden = PaymentError
+
+// IntentsUnavailable defines model for IntentsUnavailable.
+type IntentsUnavailable = PaymentError
+
+// InvalidRequest defines model for InvalidRequest.
+type InvalidRequest = PaymentError
+
+// Unauthorized defines model for Unauthorized.
+type Unauthorized = PaymentError
+
+// CreatePaymentIntentParams defines parameters for CreatePaymentIntent.
+type CreatePaymentIntentParams struct {
+	// IdempotencyKey Reuse the same key with the same body to replay a completed request.
+	IdempotencyKey string `json:"Idempotency-Key"`
+}
+
+// CreatePaymentIntentJSONRequestBody defines body for CreatePaymentIntent for application/json ContentType.
+type CreatePaymentIntentJSONRequestBody = CreatePaymentIntent
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// GetHealth Liveness check
@@ -70,6 +227,12 @@ type ServerInterface interface {
 	// GetReadiness Readiness check
 	// (GET /readyz)
 	GetReadiness(w http.ResponseWriter, r *http.Request)
+	// CreatePaymentIntent Create an immediate payment intent
+	// (POST /v1/payment-intents)
+	CreatePaymentIntent(w http.ResponseWriter, r *http.Request, params CreatePaymentIntentParams)
+	// GetPaymentIntent Read a payment intent
+	// (GET /v1/payment-intents/{intent_id})
+	GetPaymentIntent(w http.ResponseWriter, r *http.Request, intentId RecordId)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -85,6 +248,18 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 // GetReadiness Readiness check
 // (GET /readyz)
 func (_ Unimplemented) GetReadiness(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePaymentIntent Create an immediate payment intent
+// (POST /v1/payment-intents)
+func (_ Unimplemented) CreatePaymentIntent(w http.ResponseWriter, r *http.Request, params CreatePaymentIntentParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPaymentIntent Read a payment intent
+// (GET /v1/payment-intents/{intent_id})
+func (_ Unimplemented) GetPaymentIntent(w http.ResponseWriter, r *http.Request, intentId RecordId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -116,6 +291,77 @@ func (siw *ServerInterfaceWrapper) GetReadiness(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReadiness(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePaymentIntent operation middleware
+func (siw *ServerInterfaceWrapper) CreatePaymentIntent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreatePaymentIntentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePaymentIntent(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPaymentIntent operation middleware
+func (siw *ServerInterfaceWrapper) GetPaymentIntent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "intent_id" -------------
+	var intentId RecordId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "intent_id", chi.URLParam(r, "intent_id"), &intentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "intent_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPaymentIntent(w, r, intentId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -244,9 +490,23 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/readyz", wrapper.GetReadiness)
 	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/payment-intents", wrapper.CreatePaymentIntent)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/payment-intents/{intent_id}", wrapper.GetPaymentIntent)
+	})
 
 	return r
 }
+
+type ForbiddenJSONResponse PaymentError
+
+type IntentsUnavailableJSONResponse PaymentError
+
+type InvalidRequestJSONResponse PaymentError
+
+type UnauthorizedJSONResponse PaymentError
 
 type GetHealthRequestObject struct {
 }
@@ -304,6 +564,191 @@ func (response GetReadiness503JSONResponse) VisitGetReadinessResponse(w http.Res
 	return err
 }
 
+type CreatePaymentIntentRequestObject struct {
+	Params CreatePaymentIntentParams
+	Body   *CreatePaymentIntentJSONRequestBody
+}
+
+type CreatePaymentIntentResponseObject interface {
+	VisitCreatePaymentIntentResponse(w http.ResponseWriter) error
+}
+
+type CreatePaymentIntent201JSONResponse PaymentIntentResponse
+
+func (response CreatePaymentIntent201JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent400JSONResponse struct{ InvalidRequestJSONResponse }
+
+func (response CreatePaymentIntent400JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreatePaymentIntent401JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreatePaymentIntent403JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent409JSONResponse PaymentError
+
+func (response CreatePaymentIntent409JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent422JSONResponse PaymentError
+
+func (response CreatePaymentIntent422JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePaymentIntent501JSONResponse struct{ IntentsUnavailableJSONResponse }
+
+func (response CreatePaymentIntent501JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntentRequestObject struct {
+	IntentId RecordId `json:"intent_id"`
+}
+
+type GetPaymentIntentResponseObject interface {
+	VisitGetPaymentIntentResponse(w http.ResponseWriter) error
+}
+
+type GetPaymentIntent200JSONResponse PaymentIntentResponse
+
+func (response GetPaymentIntent200JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetPaymentIntent401JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetPaymentIntent403JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent404JSONResponse PaymentError
+
+func (response GetPaymentIntent404JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent501JSONResponse struct{ IntentsUnavailableJSONResponse }
+
+func (response GetPaymentIntent501JSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(501)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetHealth Liveness check
@@ -312,6 +757,12 @@ type StrictServerInterface interface {
 	// GetReadiness Readiness check
 	// (GET /readyz)
 	GetReadiness(ctx context.Context, request GetReadinessRequestObject) (GetReadinessResponseObject, error)
+	// CreatePaymentIntent Create an immediate payment intent
+	// (POST /v1/payment-intents)
+	CreatePaymentIntent(ctx context.Context, request CreatePaymentIntentRequestObject) (CreatePaymentIntentResponseObject, error)
+	// GetPaymentIntent Read a payment intent
+	// (GET /v1/payment-intents/{intent_id})
+	GetPaymentIntent(ctx context.Context, request GetPaymentIntentRequestObject) (GetPaymentIntentResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -394,6 +845,65 @@ func (sh *strictHandler) GetReadiness(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetReadinessResponseObject); ok {
 		if err := validResponse.VisitGetReadinessResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePaymentIntent operation middleware
+func (sh *strictHandler) CreatePaymentIntent(w http.ResponseWriter, r *http.Request, params CreatePaymentIntentParams) {
+	var request CreatePaymentIntentRequestObject
+
+	request.Params = params
+
+	var body CreatePaymentIntentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePaymentIntent(ctx, request.(CreatePaymentIntentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePaymentIntent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePaymentIntentResponseObject); ok {
+		if err := validResponse.VisitCreatePaymentIntentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPaymentIntent operation middleware
+func (sh *strictHandler) GetPaymentIntent(w http.ResponseWriter, r *http.Request, intentId RecordId) {
+	var request GetPaymentIntentRequestObject
+
+	request.IntentId = intentId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPaymentIntent(ctx, request.(GetPaymentIntentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPaymentIntent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPaymentIntentResponseObject); ok {
+		if err := validResponse.VisitGetPaymentIntentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
