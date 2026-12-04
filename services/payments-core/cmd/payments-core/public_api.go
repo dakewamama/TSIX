@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
@@ -13,6 +14,8 @@ import (
 type publicAPI struct {
 	health.Probes
 }
+
+const maxPaymentIntentBody = 8 << 10
 
 var intentsUnavailable = gen.IntentsUnavailableJSONResponse{
 	Code:    "payment_intents_unavailable",
@@ -28,13 +31,13 @@ func (publicAPI) GetPaymentIntent(context.Context, gen.GetPaymentIntentRequestOb
 }
 
 func registerPublicRoutes(router chi.Router, ping func(context.Context) error) {
-	invalidRequest := func(w http.ResponseWriter, _ *http.Request, _ error) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(gen.PaymentError{
-			Code:    "invalid_request",
-			Message: "The request could not be parsed.",
-		})
+	invalidRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writePaymentError(w, http.StatusRequestEntityTooLarge, "request_too_large", "The request body exceeds 8 KiB.")
+			return
+		}
+		writePaymentError(w, http.StatusBadRequest, "invalid_request", "The request could not be parsed.")
 	}
 	unexpectedError := func(w http.ResponseWriter, _ *http.Request, _ error) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -43,5 +46,28 @@ func registerPublicRoutes(router chi.Router, ping func(context.Context) error) {
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: unexpectedError,
 	})
-	gen.HandlerWithOptions(strict, gen.ChiServerOptions{BaseRouter: router, ErrorHandlerFunc: invalidRequest})
+	gen.HandlerWithOptions(strict, gen.ChiServerOptions{
+		BaseRouter:       router,
+		Middlewares:      []gen.MiddlewareFunc{limitPublicRequestBody},
+		ErrorHandlerFunc: invalidRequest,
+	})
+}
+
+func limitPublicRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			if r.ContentLength > maxPaymentIntentBody {
+				writePaymentError(w, http.StatusRequestEntityTooLarge, "request_too_large", "The request body exceeds 8 KiB.")
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxPaymentIntentBody)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writePaymentError(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(gen.PaymentError{Code: code, Message: message})
 }

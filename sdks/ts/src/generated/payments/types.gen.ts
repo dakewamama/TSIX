@@ -129,6 +129,10 @@ export type CreatePaymentIntentErrors = {
      */
     409: PaymentError;
     /**
+     * The payment intent request body exceeds 8 KiB.
+     */
+    413: PaymentError;
+    /**
      * The request terms are invalid or the same idempotency key was used with a different body.
      */
     422: PaymentError;

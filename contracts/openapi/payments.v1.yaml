@@ -93,6 +93,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentError"
+        "413":
+          description: The payment intent request body exceeds 8 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
         "422":
           description: The request terms are invalid or the same idempotency key was used with a different body.
           content:

@@ -643,6 +643,20 @@ func (response CreatePaymentIntent409JSONResponse) VisitCreatePaymentIntentRespo
 	return err
 }
 
+type CreatePaymentIntent413JSONResponse PaymentError
+
+func (response CreatePaymentIntent413JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePaymentIntent422JSONResponse PaymentError
 
 func (response CreatePaymentIntent422JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {

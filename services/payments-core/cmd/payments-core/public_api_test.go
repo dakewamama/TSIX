@@ -23,6 +23,8 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 		{"create unavailable", http.MethodPost, create, "request-1", `{"amount":"9007199254740993","asset":"So11111111111111111111111111111111111111112","network":"solana-devnet","destination":"11111111111111111111111111111111","expires_at":"2030-01-01T00:00:00Z"}`, "payment_intents_unavailable", 501},
 		{"missing idempotency key", http.MethodPost, create, "", "{}", "invalid_request", 400},
 		{"malformed JSON", http.MethodPost, create, "request-1", "{", "invalid_request", 400},
+		{"oversized body", http.MethodPost, create, "request-1", strings.Repeat(" ", maxPaymentIntentBody+1), "request_too_large", 413},
+		{"oversized stream", http.MethodPost, create, "request-1", strings.Repeat(" ", maxPaymentIntentBody+1), "request_too_large", 413},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
@@ -30,6 +32,9 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 				request.Header.Set("Idempotency-Key", tc.key)
 			}
 			request.Header.Set("Content-Type", "application/json")
+			if tc.name == "oversized stream" {
+				request.ContentLength = -1
+			}
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, request)
 			if response.Code != tc.status {
