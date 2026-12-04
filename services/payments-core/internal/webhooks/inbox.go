@@ -28,21 +28,16 @@ type Inbox struct {
 	key []byte
 }
 
-func OpenInbox(ctx context.Context, databaseURL, secret string) (*Inbox, error) {
+func OpenInbox(ctx context.Context, db *pgxpool.Pool, secret string) (*Inbox, error) {
 	encoded, ok := strings.CutPrefix(secret, "whsec_")
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if !ok || err != nil || len(key) < 24 {
 		return nil, errors.New("invalid Payments Core chain event secret")
 	}
-	if databaseURL == "" {
+	if db == nil {
 		return nil, errors.New("the Payments Core database is required for chain events")
 	}
-	db, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		return nil, errors.New("could not configure the Payments Core database")
-	}
 	if err := ensureInbox(ctx, db); err != nil {
-		db.Close()
 		return nil, errors.New("could not prepare the Payments Core event inbox")
 	}
 	return &Inbox{db: db, key: key}, nil
@@ -61,10 +56,6 @@ func ensureInbox(ctx context.Context, db *pgxpool.Pool) error {
 		return fmt.Errorf("apply inbox migration: %w", err)
 	}
 	return tx.Commit(ctx)
-}
-
-func (i *Inbox) Close() {
-	i.db.Close()
 }
 
 func (i *Inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: TSIX Payments API
   version: 0.1.0
-  description: Payment intents, routing, ramps, subscriptions, settlement and reconciliation. Endpoints land in PC-03.
+  description: Health and readiness probes for Payments Core.
   contact:
     name: TSIX Team 6
     url: https://github.com/dakewamama/TSIX
@@ -30,6 +30,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness check
+      description: Checks whether the configured database is available.
+      tags: [health]
+      responses:
+        "200":
+          description: The service is ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: A required dependency is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
 components:
   schemas:
     Health:
@@ -39,3 +58,10 @@ components:
         status:
           type: string
           enum: [ok]
+    Readiness:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, unavailable]
