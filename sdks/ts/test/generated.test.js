@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getAgentIdentity } from "@tsix/sdk/agent-control";
-import { getHealth } from "@tsix/sdk/payments";
+import { createPaymentIntent, getHealth, getPaymentIntent } from "@tsix/sdk/payments";
 import { signAgentRequest } from "../src/index.js";
 
 test("generated Agent Control operation supports signed Fetch requests", async () => {
@@ -32,4 +32,43 @@ test("generated Payments operation uses its own origin and route", async () => {
     },
   });
   assert.deepEqual(result.data, { status: "ok" });
+});
+
+test("generated payment intent operations preserve idempotency and amount", async () => {
+  const baseUrl = "https://payments.example";
+  const auth = "fixture-merchant";
+  const body = {
+    amount: "9007199254740993",
+    asset: "So11111111111111111111111111111111111111112",
+    network: "solana-devnet",
+    destination: "11111111111111111111111111111111",
+    expires_at: "2030-01-01T00:00:00Z",
+  };
+  const unavailable = { code: "payment_intents_unavailable", message: "Unavailable" };
+  const created = await createPaymentIntent({
+    baseUrl,
+    auth,
+    headers: { "Idempotency-Key": "request-1" },
+    body,
+    fetch: async (request) => {
+      assert.equal(request.url, baseUrl + "/v1/payment-intents");
+      assert.equal(request.method, "POST");
+      assert.equal(request.headers.get("Authorization"), "Bearer " + auth);
+      assert.equal(request.headers.get("Idempotency-Key"), "request-1");
+      assert.deepEqual(await request.json(), body);
+      return Response.json(unavailable, { status: 501 });
+    },
+  });
+  const read = await getPaymentIntent({
+    baseUrl,
+    auth,
+    path: { intent_id: "pi_fixture" },
+    fetch: async (request) => {
+      assert.equal(request.url, baseUrl + "/v1/payment-intents/pi_fixture");
+      assert.equal(request.headers.get("Authorization"), "Bearer " + auth);
+      return Response.json(unavailable, { status: 501 });
+    },
+  });
+  assert.deepEqual(created.error, unavailable);
+  assert.deepEqual(read.error, unavailable);
 });
