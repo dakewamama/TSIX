@@ -11,6 +11,7 @@ tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
 
 [programs.localnet]
 tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
+tsix_payments = "6gAuXVUMBZEojWvoeN38kfj4fpGXURkpktxkmXS8hobe"
 
 [provider]
 cluster = "localnet"
