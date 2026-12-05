@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { associatedTokenAccount, generateKeyPairSigner, runDirectBaseline } from "../../apps/capstone-cli/src/direct-baseline.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROGRAM = "tsix_agent_payments";
@@ -126,23 +127,24 @@ function recordEvidence(path, meta) {
 }
 
 async function main() {
+  const direct = process.argv.includes("--direct-baseline");
   const so = join(root, "target", "deploy", `${PROGRAM}.so`);
-  if (!existsSync(so)) throw new Error("target/deploy program missing; run `mise run build:program`");
+  if (!direct && !existsSync(so)) throw new Error("target/deploy program missing; run `mise run build:program`");
   const dir = mkdtempSync(join(tmpdir(), "tsix-e2e-"));
   const key = (name) => {
     const path = join(dir, `${name}.json`);
     must("solana-keygen", ["new", "--no-bip39-passphrase", "--silent", "--outfile", path]);
     return { path, address: must("solana-keygen", ["pubkey", path]) };
   };
-  const owner = key("owner");
+  const owner = direct ? await generateKeyPairSigner() : key("owner");
   const agent = key("agent");
   const rogue = key("unregistered-agent");
   const merchant = key("merchant");
-  const source = key("source").address;
-  const destination = key("destination").address;
+  const mint = testMint();
+  const source = direct ? await associatedTokenAccount(owner.address, mint) : key("source").address;
+  const destination = direct ? await associatedTokenAccount(merchant.address, mint) : key("destination").address;
   const agentHeld = key("agent-token-account").address;
   const otherMint = key("other-mint").address;
-  const mint = testMint();
 
   const accountFile = (name, pubkey, data) => {
     const path = join(dir, `${name}.account.json`);
@@ -153,14 +155,16 @@ async function main() {
     return ["--account", pubkey, path];
   };
 
+  const sourceData = tokenAccountData(mint, owner.address, FUNDED);
+  const destinationData = tokenAccountData(mint, merchant.address, 0n);
   const logPath = join(dir, "validator.out");
   const validator = spawn("solana-test-validator", [
     "--reset", "--quiet", "--ledger", join(dir, "ledger"),
     "--rpc-port", String(RPC_PORT), "--faucet-port", String(RPC_PORT + 2),
-    "--bpf-program", programId(), so,
+    ...(direct ? [] : ["--bpf-program", programId(), so]),
     ...accountFile("mint", mint, mintData(owner.address)),
-    ...accountFile("source", source, tokenAccountData(mint, owner.address, FUNDED)),
-    ...accountFile("destination", destination, tokenAccountData(mint, merchant.address, 0n)),
+    ...accountFile("source", source, sourceData),
+    ...accountFile("destination", destination, destinationData),
     ...accountFile("agent-held", agentHeld, tokenAccountData(mint, agent.address, FUNDED)),
     ...accountFile("other-mint", otherMint, mintData(owner.address)),
   ], { cwd: dir, stdio: ["ignore", openSync(logPath, "a"), openSync(logPath, "a")] });
@@ -169,10 +173,23 @@ async function main() {
 
   const meta = {};
   try {
-    await waitFor(async () => (await rpc("getHealth")) === "ok", "validator health");
+    await waitFor(async () => {
+      if (exited) return false;
+      const { value } = await rpc("getMultipleAccounts", [[source, destination], { encoding: "base64" }]);
+      return value[0]?.owner === TOKEN_PROGRAM && value[0].data[0] === sourceData.toString("base64")
+        && value[1]?.owner === TOKEN_PROGRAM && value[1].data[0] === destinationData.toString("base64");
+    }, "this run's validator fixtures");
     meta.version = (await rpc("getVersion"))["solana-core"];
     const sig = await rpc("requestAirdrop", [owner.address, 10_000_000_000]);
-    await waitFor(async () => (await rpc("getSignatureStatuses", [[sig]])).value[0]?.confirmationStatus === "confirmed", "airdrop");
+    await waitFor(async () => ["confirmed", "finalized"].includes(
+      (await rpc("getSignatureStatuses", [[sig]])).value[0]?.confirmationStatus), "airdrop");
+    if (direct) {
+      const result = await runDirectBaseline({
+        rpc, waitFor, owner, merchant: merchant.address, mint, source, destination, amount: AMOUNT, decimals: DECIMALS,
+      });
+      console.log(JSON.stringify({ validator: meta.version, ...result }, null, 2));
+      return;
+    }
     console.log(`validator ${URL}, program ${programId()}, mint ${mint}`);
     const cli = (args) => run(process.execPath, [join(root, "apps", "capstone-cli", "src", "cli.mjs"), ...args, "--url", URL, "--yes"]);
     const sigOf = (out) => /^Signature (\S+)/m.exec(out)?.[1] ?? /Signature (\S+)/.exec(out)?.[1] ?? "";
