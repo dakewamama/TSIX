@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger-sandbox-only
+      POSTGRES_DB: ledger
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ledger", "-d", "ledger"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  ledger:
+    image: ghcr.io/formancehq/ledger@sha256:cd4aed286a5e59e9a656a4bbd2db3f5f53f617be0423ed0ab6ac58dfcf46062a
+    command: ["serve"]
+    environment:
+      POSTGRES_URI: postgresql://ledger:ledger-sandbox-only@postgres/ledger?sslmode=disable
+      AUTO_UPGRADE: "true"
+    ports:
+      - "127.0.0.1:53068:3068"
+    depends_on:
+      postgres:
+        condition: service_healthy
