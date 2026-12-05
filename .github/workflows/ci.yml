@@ -129,7 +129,7 @@ jobs:
         # The program keypair is not committed, so CI skips the keypair/declare_id check.
         run: anchor build --ignore-keys --tools-version "$PLATFORM_TOOLS" --arch "$SBPF_ARCH"
       - name: Test program
-        run: cargo test -p tsix_agent_payments
+        run: cargo test -p tsix_agent_payments -p tsix_payments
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
