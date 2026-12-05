@@ -206,7 +206,7 @@ def test_payment_sdk_generates_keys_and_preserves_explicit_retries() -> None:
     assert seen[2] == seen[0]
 
 
-def test_payment_sdk_recovers_created_intent_after_response_timeout() -> None:
+def test_payment_sdk_retries_with_identical_bytes_after_response_timeout() -> None:
     example = Path(__file__).resolve().parents[3] / "contracts/events/examples/payment-intent.json"
     intent = json.loads(example.read_text(encoding="utf-8"))["data"]
     key = intent["idempotency_key"]
@@ -226,16 +226,19 @@ def test_payment_sdk_recovers_created_intent_after_response_timeout() -> None:
             raise httpx.ReadTimeout("create response was lost", request=request)
         return httpx.Response(201, json={"intent": intent, "status": "requires_payment"})
 
-    options = {
-        "base_url": "https://payments.example",
-        "token": "fixture-merchant",
-        "httpx_args": {"transport": httpx.MockTransport(send)},
-    }
-    with MerchantClient(**options) as client, pytest.raises(httpx.ReadTimeout):
+    with MerchantClient(
+        base_url="https://payments.example",
+        token="fixture-merchant",
+        httpx_args={"transport": httpx.MockTransport(send)},
+    ) as client, pytest.raises(httpx.ReadTimeout):
         create_intent(client=client, body=body, idempotency_key=key)
 
     async def retry() -> None:
-        async with MerchantClient(**options) as client:
+        async with MerchantClient(
+            base_url="https://payments.example",
+            token="fixture-merchant",
+            httpx_args={"transport": httpx.MockTransport(send)},
+        ) as client:
             result = await create_payment_intent_async(client=client, body=body, idempotency_key=key)
         assert result.status_code == HTTPStatus.CREATED
         assert isinstance(result.parsed, PaymentIntentResponse)

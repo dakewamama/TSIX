@@ -8,7 +8,7 @@ Run `mise run gen` to regenerate the Agent Control and Payments API clients unde
 
 Use `tsix.payments.create_payment_intent` or `create_payment_intent_async` with an authenticated Payments client. Each call with an omitted `idempotency_key` starts a new operation with a UUID. For a request that may need to be retried, persist a key before sending it and pass the same key and body after a timeout or other ambiguous result.
 
-You can retry with either helper and a new client. Use the same merchant credentials, key, and request body. If Payments Core completed the first request, the retry returns the original intent.
+You can retry with a new client using the same merchant credentials, key, and request body. The API contract specifies a replay of the original result after completion and a `409` while the first request is in progress. After a `409`, keep the key and retry the same body. A `422` with `idempotency_mismatch` means the key was used with a different body. The SDK test simulates the completed response. Devnet verification depends on [Payments Core #53](https://github.com/dakewamama/TSIX/issues/53).
 
 ## Token amounts
 
