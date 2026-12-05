@@ -21,6 +21,23 @@ type PaymentsIdempotencyRequest struct {
 	ResponseBody   []byte
 }
 
+type PaymentsLedgerEntry struct {
+	TransactionID int64
+	Position      int32
+	Account       string
+	Mint          string
+	Amount        pgtype.Numeric
+}
+
+type PaymentsLedgerTransaction struct {
+	ID         int64
+	MerchantID string
+	KeyMode    string
+	Reference  string
+	CreatedAt  pgtype.Timestamptz
+	Sealed     bool
+}
+
 type PaymentsMerchantsApiKey struct {
 	KeyID      string
 	MerchantID string
