@@ -62,17 +62,16 @@ func (s *Store) Run(ctx context.Context, scope Scope, body []byte, operation fun
 	}
 	defer tx.Rollback(ctx)
 	queries := s.queries.WithTx(tx)
-	record, err := queries.LockPaymentIdempotency(ctx, paymentsdb.LockPaymentIdempotencyParams(scope))
+	_, err = queries.LockOwnedPaymentIdempotency(ctx, paymentsdb.LockOwnedPaymentIdempotencyParams{
+		MerchantID: scope.MerchantID, KeyMode: scope.KeyMode, Operation: scope.Operation,
+		IdempotencyKey: scope.IdempotencyKey, LeaseID: lease,
+	})
 	if isLocked(err) || errors.Is(err, pgx.ErrNoRows) {
 		return Response{}, ErrInProgress
 	}
 	if err != nil {
 		return Response{}, fmt.Errorf("lock idempotency lease: %w", err)
 	}
-	if record.LeaseID != lease || !record.LeaseActive || record.StatusCode.Valid {
-		return Response{}, ErrInProgress
-	}
-
 	response, err := operation(tx)
 	if err != nil || response.Status < 200 || response.Status > 299 {
 		if rollbackErr := tx.Rollback(ctx); rollbackErr != nil {
@@ -99,6 +98,11 @@ func (s *Store) Run(ctx context.Context, scope Scope, body []byte, operation fun
 		return Response{}, fmt.Errorf("commit idempotent operation: %w", err)
 	}
 	return response, nil
+}
+
+func (s *Store) PruneExpired(ctx context.Context) error {
+	_, err := s.queries.PruneExpiredPaymentIdempotency(ctx)
+	return err
 }
 
 func (s *Store) reserve(ctx context.Context, scope Scope, hash []byte, lease string) (Response, error) {

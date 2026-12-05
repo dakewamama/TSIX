@@ -205,6 +205,64 @@ func verifyPaymentRetries(t *testing.T, ctx context.Context, pool *pgxpool.Pool)
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM fixture_payment_jobs").Scan(&jobs); err != nil || jobs != 6 {
 		t.Fatalf("committed jobs = %d, want 6: %v", jobs, err)
 	}
+	verifyLeaseAndPruning(t, ctx, pool, store, crashed)
+}
+
+func verifyLeaseAndPruning(t *testing.T, ctx context.Context, pool *pgxpool.Pool, store *idempotency.Store, scope idempotency.Scope) {
+	t.Helper()
+	if _, err := pool.Exec(ctx, `UPDATE payments_idempotency.requests
+		SET lease_id = 'current-worker', locked_at = now(), status_code = NULL, response_body = NULL
+		WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4`,
+		scope.MerchantID, scope.KeyMode, scope.Operation, scope.IdempotencyKey); err != nil {
+		t.Fatal(err)
+	}
+	params := paymentsdb.LockOwnedPaymentIdempotencyParams{
+		MerchantID: scope.MerchantID, KeyMode: scope.KeyMode, Operation: scope.Operation,
+		IdempotencyKey: scope.IdempotencyKey, LeaseID: "expired-worker",
+	}
+	stale, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stale.Rollback(ctx)
+	if _, err := paymentsdb.New(stale).LockOwnedPaymentIdempotency(ctx, params); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("stale worker could lock the replacement's reservation: %v", err)
+	}
+	params.LeaseID = "current-worker"
+	if _, err := paymentsdb.New(pool).LockOwnedPaymentIdempotency(ctx, params); err != nil {
+		t.Fatalf("replacement worker could not acquire its reservation: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE payments_idempotency.requests SET expires_at = now() - interval '1 second'
+		WHERE merchant_id = 'merchant-a' AND key_mode = 'test' AND idempotency_key IN ('retry', 'crashed')`); err != nil {
+		t.Fatal(err)
+	}
+	locked, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer locked.Rollback(ctx)
+	key := paymentsdb.LockPaymentIdempotencyParams(scope)
+	if _, err := paymentsdb.New(locked).LockPaymentIdempotency(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PruneExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	countRows := func(want int) {
+		t.Helper()
+		var count int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM payments_idempotency.requests").Scan(&count); err != nil || count != want {
+			t.Fatalf("pruning left %d rows, want %d: %v", count, want, err)
+		}
+	}
+	countRows(4)
+	if err := locked.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PruneExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	countRows(3)
 }
 
 func verifyMerchantKeys(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {

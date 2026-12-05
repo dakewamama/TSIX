@@ -70,8 +70,38 @@ func (q *Queries) InsertPaymentIdempotency(ctx context.Context, arg InsertPaymen
 	return result.RowsAffected(), nil
 }
 
+const lockOwnedPaymentIdempotency = `-- name: LockOwnedPaymentIdempotency :one
+SELECT lease_id
+FROM payments_idempotency.requests
+WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4
+  AND lease_id = $5 AND status_code IS NULL
+  AND locked_at > statement_timestamp() - interval '30 seconds'
+FOR UPDATE NOWAIT
+`
+
+type LockOwnedPaymentIdempotencyParams struct {
+	MerchantID     string
+	KeyMode        string
+	Operation      string
+	IdempotencyKey string
+	LeaseID        string
+}
+
+func (q *Queries) LockOwnedPaymentIdempotency(ctx context.Context, arg LockOwnedPaymentIdempotencyParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockOwnedPaymentIdempotency,
+		arg.MerchantID,
+		arg.KeyMode,
+		arg.Operation,
+		arg.IdempotencyKey,
+		arg.LeaseID,
+	)
+	var lease_id string
+	err := row.Scan(&lease_id)
+	return lease_id, err
+}
+
 const lockPaymentIdempotency = `-- name: LockPaymentIdempotency :one
-SELECT request_hash, lease_id, status_code, response_body,
+SELECT request_hash, status_code, response_body,
        expires_at > now() AS retained,
        locked_at > now() - interval '30 seconds' AS lease_active
 FROM payments_idempotency.requests
@@ -88,7 +118,6 @@ type LockPaymentIdempotencyParams struct {
 
 type LockPaymentIdempotencyRow struct {
 	RequestHash  []byte
-	LeaseID      string
 	StatusCode   pgtype.Int2
 	ResponseBody []byte
 	Retained     bool
@@ -105,7 +134,6 @@ func (q *Queries) LockPaymentIdempotency(ctx context.Context, arg LockPaymentIde
 	var i LockPaymentIdempotencyRow
 	err := row.Scan(
 		&i.RequestHash,
-		&i.LeaseID,
 		&i.StatusCode,
 		&i.ResponseBody,
 		&i.Retained,
@@ -114,8 +142,31 @@ func (q *Queries) LockPaymentIdempotency(ctx context.Context, arg LockPaymentIde
 	return i, err
 }
 
+const pruneExpiredPaymentIdempotency = `-- name: PruneExpiredPaymentIdempotency :execrows
+WITH expired AS (
+    SELECT merchant_id, key_mode, operation, idempotency_key
+    FROM payments_idempotency.requests
+    WHERE expires_at <= statement_timestamp()
+    ORDER BY expires_at
+    LIMIT 1000
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM payments_idempotency.requests AS requests
+USING expired
+WHERE (requests.merchant_id, requests.key_mode, requests.operation, requests.idempotency_key)
+    = (expired.merchant_id, expired.key_mode, expired.operation, expired.idempotency_key)
+`
+
+func (q *Queries) PruneExpiredPaymentIdempotency(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneExpiredPaymentIdempotency)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const readPaymentIdempotency = `-- name: ReadPaymentIdempotency :one
-SELECT request_hash, lease_id, status_code, response_body,
+SELECT request_hash, status_code, response_body,
        expires_at > now() AS retained,
        locked_at > now() - interval '30 seconds' AS lease_active
 FROM payments_idempotency.requests
@@ -131,7 +182,6 @@ type ReadPaymentIdempotencyParams struct {
 
 type ReadPaymentIdempotencyRow struct {
 	RequestHash  []byte
-	LeaseID      string
 	StatusCode   pgtype.Int2
 	ResponseBody []byte
 	Retained     bool
@@ -148,7 +198,6 @@ func (q *Queries) ReadPaymentIdempotency(ctx context.Context, arg ReadPaymentIde
 	var i ReadPaymentIdempotencyRow
 	err := row.Scan(
 		&i.RequestHash,
-		&i.LeaseID,
 		&i.StatusCode,
 		&i.ResponseBody,
 		&i.Retained,

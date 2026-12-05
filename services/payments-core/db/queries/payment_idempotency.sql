@@ -1,16 +1,24 @@
 -- name: ReadPaymentIdempotency :one
-SELECT request_hash, lease_id, status_code, response_body,
+SELECT request_hash, status_code, response_body,
        expires_at > now() AS retained,
        locked_at > now() - interval '30 seconds' AS lease_active
 FROM payments_idempotency.requests
 WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4;
 
 -- name: LockPaymentIdempotency :one
-SELECT request_hash, lease_id, status_code, response_body,
+SELECT request_hash, status_code, response_body,
        expires_at > now() AS retained,
        locked_at > now() - interval '30 seconds' AS lease_active
 FROM payments_idempotency.requests
 WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4
+FOR UPDATE NOWAIT;
+
+-- name: LockOwnedPaymentIdempotency :one
+SELECT lease_id
+FROM payments_idempotency.requests
+WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4
+  AND lease_id = $5 AND status_code IS NULL
+  AND locked_at > statement_timestamp() - interval '30 seconds'
 FOR UPDATE NOWAIT;
 
 -- name: InsertPaymentIdempotency :execrows
@@ -36,3 +44,17 @@ WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key 
 DELETE FROM payments_idempotency.requests
 WHERE merchant_id = $1 AND key_mode = $2 AND operation = $3 AND idempotency_key = $4
   AND lease_id = $5 AND status_code IS NULL;
+
+-- name: PruneExpiredPaymentIdempotency :execrows
+WITH expired AS (
+    SELECT merchant_id, key_mode, operation, idempotency_key
+    FROM payments_idempotency.requests
+    WHERE expires_at <= statement_timestamp()
+    ORDER BY expires_at
+    LIMIT 1000
+    FOR UPDATE SKIP LOCKED
+)
+DELETE FROM payments_idempotency.requests AS requests
+USING expired
+WHERE (requests.merchant_id, requests.key_mode, requests.operation, requests.idempotency_key)
+    = (expired.merchant_id, expired.key_mode, expired.operation, expired.idempotency_key);
