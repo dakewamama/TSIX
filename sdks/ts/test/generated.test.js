@@ -48,7 +48,7 @@ test("generated payment intent operations preserve idempotency and amount", asyn
   const created = await createPaymentIntent({
     baseUrl,
     auth,
-    headers: { "Idempotency-Key": "request-1" },
+    headers: { "idempotency-key": "request-1" },
     body,
     fetch: async (request) => {
       assert.equal(request.url, baseUrl + "/v1/payment_intents");
@@ -71,4 +71,28 @@ test("generated payment intent operations preserve idempotency and amount", asyn
   });
   assert.deepEqual(created.error, unavailable);
   assert.deepEqual(read.error, unavailable);
+});
+
+test("payment SDK creates a key by default and accepts it on retry", async () => {
+  const seen = [];
+  const options = {
+    baseUrl: "https://payments.example",
+    auth: "fixture-merchant",
+    body: {
+      amount: "42",
+      asset: "So11111111111111111111111111111111111111112",
+      network: "solana-devnet",
+      destination: "11111111111111111111111111111111",
+    },
+    fetch: async (request) => {
+      seen.push({ key: request.headers.get("Idempotency-Key"), body: await request.text() });
+      return Response.json({ code: "payment_intents_unavailable", message: "Unavailable" }, { status: 501 });
+    },
+  };
+  await createPaymentIntent(options);
+  await createPaymentIntent({ ...options, headers: { "Idempotency-Key": seen[0].key } });
+  await createPaymentIntent(options);
+  assert.match(seen[0].key, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(seen[1], seen[0]);
+  assert.notEqual(seen[2].key, seen[0].key);
 });

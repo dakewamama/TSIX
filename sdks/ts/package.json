@@ -11,8 +11,8 @@
       "default": "./dist/generated/agent-control/index.js"
     },
     "./payments": {
-      "types": "./dist/generated/payments/index.d.ts",
-      "default": "./dist/generated/payments/index.js"
+      "types": "./dist/payments.d.ts",
+      "default": "./dist/payments.js"
     }
   },
   "scripts": {

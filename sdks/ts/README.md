@@ -6,6 +6,10 @@ The SDK helpers run on Node.js 22 and use Web Crypto.
 
 Build with `pnpm --filter @tsix/sdk build`. Import operations from `@tsix/sdk/agent-control` and `@tsix/sdk/payments`. Pass a base URL for your environment, plus a Fetch implementation that signs requests when calling Agent Control's authenticated identity endpoint. Regenerate both clients from their OpenAPI contracts with `mise run gen`.
 
+## Payment intent creation
+
+`createPaymentIntent` generates a UUID when you omit the `Idempotency-Key` header. Each call with an omitted key starts a new operation. If a request may need to be retried, persist a key before sending it and pass it in `headers`. Reuse that key and the same body after a timeout or other ambiguous result.
+
 ## Token amounts
 
 Construct `new Money(amount, mint)` with a decimal string or bigint and a Base58 Solana mint. JSON serialization emits the base-unit amount as a decimal string.
