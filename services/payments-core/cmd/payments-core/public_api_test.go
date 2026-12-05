@@ -18,7 +18,7 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 	router := chi.NewRouter()
 	registerPublicRoutes(router, nil, "test", func(context.Context, string, string, string) (merchants.Principal, error) {
 		return merchants.Principal{}, nil
-	})
+	}, nil)
 	const create = "/v1/payment_intents"
 	for _, tc := range []struct {
 		name, method, path, key, body, code string
@@ -27,6 +27,7 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 		{"read unavailable", http.MethodGet, create + "/example", "", "", "payment_intents_unavailable", 501},
 		{"create unavailable", http.MethodPost, create, "request-1", `{"amount":"9007199254740993","asset":"So11111111111111111111111111111111111111112","network":"solana-devnet","destination":"11111111111111111111111111111111","expires_at":"2030-01-01T00:00:00Z"}`, "payment_intents_unavailable", 501},
 		{"missing idempotency key", http.MethodPost, create, "", "{}", "invalid_request", 400},
+		{"overlong idempotency key", http.MethodPost, create, strings.Repeat("x", 256), "{}", "invalid_request", 400},
 		{"malformed JSON", http.MethodPost, create, "request-1", "{", "invalid_request", 400},
 		{"oversized body", http.MethodPost, create, "request-1", strings.Repeat(" ", maxPaymentIntentBody+1), "request_too_large", 413},
 		{"oversized stream", http.MethodPost, create, "request-1", strings.Repeat(" ", maxPaymentIntentBody+1), "request_too_large", 413},
@@ -68,7 +69,7 @@ func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
 		default:
 			return merchants.Principal{}, errors.New("database down")
 		}
-	})
+	}, nil)
 	for _, tc := range []struct {
 		name    string
 		headers []string
@@ -108,7 +109,7 @@ func TestReadIntentRequiresReadScope(t *testing.T) {
 			return merchants.Principal{}, merchants.ErrForbidden
 		}
 		return merchants.Principal{MerchantID: "fixture"}, nil
-	})
+	}, nil)
 	for _, tc := range []struct {
 		token  string
 		status int
