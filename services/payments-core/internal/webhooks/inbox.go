@@ -28,7 +28,7 @@ type Inbox struct {
 	key     []byte
 }
 
-func OpenInbox(ctx context.Context, db *pgxpool.Pool, secret string) (*Inbox, error) {
+func OpenInbox(ctx context.Context, db *pgxpool.Pool, secret string, allowMigrations bool) (*Inbox, error) {
 	encoded, ok := strings.CutPrefix(secret, "whsec_")
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if !ok || err != nil || len(key) < 24 {
@@ -37,8 +37,8 @@ func OpenInbox(ctx context.Context, db *pgxpool.Pool, secret string) (*Inbox, er
 	if db == nil {
 		return nil, errors.New("the Payments Core database is required for chain events")
 	}
-	if err := migrations.Up(ctx, db); err != nil {
-		return nil, errors.New("could not prepare the Payments Core event inbox")
+	if err := migrations.PrepareRuntime(ctx, db, allowMigrations); err != nil {
+		return nil, errors.New("Payments Core event inbox requires a compatible database schema")
 	}
 	return &Inbox{queries: paymentsdb.New(db), key: key}, nil
 }
