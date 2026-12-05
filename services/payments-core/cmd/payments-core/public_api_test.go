@@ -105,6 +105,36 @@ func TestPaymentRetryResponsesUseAuthenticatedScopeAndExactBody(t *testing.T) {
 	}
 }
 
+type testPaymentTx struct{ pgx.Tx }
+
+func TestPaymentHandlerWithoutResponseCannotCommit(t *testing.T) {
+	run := func(_ context.Context, _ idempotency.Scope, _ []byte, handle func(pgx.Tx) (idempotency.Response, error)) (idempotency.Response, error) {
+		response, err := handle(testPaymentTx{})
+		if err == nil || response.Status != 0 {
+			t.Fatalf("empty handler response was accepted: %+v, %v", response, err)
+		}
+		return response, err
+	}
+	router := chi.NewRouter()
+	authorize := func(context.Context, string, string, string) (merchants.Principal, error) {
+		return merchants.Principal{MerchantID: "merchant-a", Mode: "test"}, nil
+	}
+	router.With(requireMerchant("test", authorize), limitPublicRequestBody, retryPaymentCreation(run)).
+		Post("/v1/payment_intents", func(_ http.ResponseWriter, request *http.Request) {
+			if _, ok := request.Context().Value(paymentTransactionKey{}).(testPaymentTx); !ok {
+				t.Fatal("handler did not receive the transaction that owns the reservation")
+			}
+		})
+	request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader("{}"))
+	request.Header.Set("Authorization", "Bearer fixture")
+	request.Header.Set("Idempotency-Key", "payment-1")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", response.Code)
+	}
+}
+
 func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
 	router := chi.NewRouter()
 	registerPublicRoutes(router, nil, "test", func(_ context.Context, mode, token, scope string) (merchants.Principal, error) {

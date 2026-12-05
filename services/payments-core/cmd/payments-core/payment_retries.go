@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
@@ -60,7 +62,9 @@ func retryPaymentCreation(run runPaymentOnce) func(http.Handler) http.Handler {
 				request.Body = io.NopCloser(bytes.NewReader(body))
 				buffer := &paymentResponseBuffer{headers: make(http.Header)}
 				next.ServeHTTP(buffer, request)
-				buffer.WriteHeader(http.StatusOK)
+				if buffer.status == 0 {
+					return idempotency.Response{}, errors.New("payment handler did not write a response")
+				}
 				return idempotency.Response{Status: buffer.status, Body: buffer.body.Bytes()}, nil
 			})
 			switch {
@@ -76,6 +80,24 @@ func retryPaymentCreation(run runPaymentOnce) func(http.Handler) http.Handler {
 				_, _ = w.Write(response.Body)
 			}
 		})
+	}
+}
+
+func prunePaymentRetries(ctx context.Context, store *idempotency.Store) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		pruneCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := store.PruneExpired(pruneCtx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("could not prune expired payment idempotency records", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
 }
 

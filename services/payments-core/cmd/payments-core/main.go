@@ -60,7 +60,18 @@ func run(ctx context.Context, args []string) error {
 	var retries runPaymentOnce
 	if db != nil {
 		keys = merchants.NewKeys(db)
-		retries = idempotency.NewStore(db).Run
+		store := idempotency.NewStore(db)
+		retries = store.Run
+		cleanupCtx, cancel := context.WithCancel(ctx)
+		cleanupDone := make(chan struct{})
+		go func() {
+			defer close(cleanupDone)
+			prunePaymentRetries(cleanupCtx, store)
+		}()
+		defer func() {
+			cancel()
+			<-cleanupDone
+		}()
 	}
 
 	mux := chi.NewRouter()
