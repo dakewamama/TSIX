@@ -1,6 +1,6 @@
 # 0014. Ledger: Postgres double-entry versus Formance
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-02
 - Deciders: Dake, Alex, Jeremy
 - Owner: Dake
@@ -26,7 +26,7 @@ Use the Postgres double-entry ledger for the MVP. [RS-07](../research/rs-07-form
 
 ## Consequences
 
-- PC-06 implements the selected ledger after the team accepts this decision.
+- PC-06 implements the selected ledger.
 - Revisit Formance if payment state can tolerate asynchronous posting and the team has tested outbox recovery and reconciliation.
 
 ## References

@@ -77,8 +77,12 @@ func run(ctx context.Context, args []string) error {
 	mux := chi.NewRouter()
 	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries)
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
+		migrationMode := os.Getenv("PAYMENTS_CORE_MIGRATION_MODE")
+		if migrationMode != "" && migrationMode != "auto" && migrationMode != "external" {
+			return errors.New("PAYMENTS_CORE_MIGRATION_MODE must be auto or external")
+		}
 		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
-		inbox, err := webhooks.OpenInbox(setup, db, secret)
+		inbox, err := webhooks.OpenInbox(setup, db, secret, migrationMode != "external")
 		cancel()
 		if err != nil {
 			return fmt.Errorf("chain event inbox startup failed: %w", err)
