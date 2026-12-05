@@ -6,7 +6,7 @@
   "description": "Capstone off-chain client (CP-09): register an agent and run a co-signed, previewed and verified payment.",
   "bin": { "tsix-capstone": "./src/cli.mjs" },
   "scripts": {
-    "lint": "node --check src/cli.mjs && node --check src/payment.mjs",
+    "lint": "node --check src/cli.mjs && node --check src/payment.mjs && node --check src/direct-baseline.mjs",
     "test": "node --test"
   },
   "dependencies": {
