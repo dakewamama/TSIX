@@ -1,7 +1,9 @@
+import asyncio
 import json
 from datetime import datetime
 from http import HTTPStatus
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 from attrs import NOTHING, fields
@@ -20,6 +22,8 @@ from tsix._generated.payments import AuthenticatedClient as MerchantClient
 from tsix._generated.payments.api.health import get_health, get_readiness
 from tsix._generated.payments.api.payment_intents import create_payment_intent, get_payment_intent
 from tsix._generated.payments.models import CreatePaymentIntent, PaymentIntent
+from tsix.payments import create_payment_intent as create_intent
+from tsix.payments import create_payment_intent_async
 
 
 def test_registry_and_signed_agent_lookup_use_separate_credentials() -> None:
@@ -162,3 +166,40 @@ def test_payment_intent_routes_send_bearer_auth_and_preserve_amount() -> None:
     for result in (created, read):
         assert result.status_code == HTTPStatus.NOT_IMPLEMENTED
         assert result.parsed and result.parsed.code == "payment_intents_unavailable"
+
+
+def test_payment_sdk_generates_keys_and_preserves_explicit_retries() -> None:
+    seen: list[tuple[str, bytes]] = []
+    body = CreatePaymentIntent.from_dict(
+        {
+            "amount": "42",
+            "asset": "So11111111111111111111111111111111111111112",
+            "network": "solana-devnet",
+            "destination": "11111111111111111111111111111111",
+            "expires_at": "2030-01-01T00:00:00Z",
+        }
+    )
+
+    def send(request: httpx.Request) -> httpx.Response:
+        seen.append((request.headers["Idempotency-Key"], request.content))
+        return httpx.Response(
+            501, json={"code": "payment_intents_unavailable", "message": "Unavailable"}
+        )
+
+    options = {
+        "base_url": "https://payments.example",
+        "token": "fixture-merchant",
+        "httpx_args": {"transport": httpx.MockTransport(send)},
+    }
+
+    async def send_async() -> None:
+        async with MerchantClient(**options) as client:
+            await create_payment_intent_async(client=client, body=body)
+            await create_payment_intent_async(client=client, body=body, idempotency_key=seen[0][0])
+
+    with MerchantClient(**options) as client:
+        create_intent(client=client, body=body)
+    asyncio.run(send_async())
+    assert UUID(seen[0][0]).version == UUID(seen[1][0]).version == 4
+    assert seen[0][0] != seen[1][0]
+    assert seen[2] == seen[0]
