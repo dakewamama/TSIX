@@ -33,6 +33,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	defer pool.Close()
 
+	if err := PrepareRuntime(ctx, pool, false); err == nil {
+		t.Fatal("external migration mode accepted an empty database")
+	}
 	var exists bool
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('public.payments_schema_migrations') IS NOT NULL").Scan(&exists); err != nil {
 		t.Fatal(err)
@@ -56,6 +59,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	verifyRuntimeCompatibility(t, ctx, pool)
 	var stored []byte
 	if err := pool.QueryRow(ctx, "SELECT body FROM payments_webhooks.chain_event_inbox WHERE delivery_id = 'fixture'").Scan(&stored); err != nil || !bytes.Equal(body, stored) {
 		t.Fatalf("legacy inbox entry changed: %v", err)
@@ -88,7 +92,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_idempotency.requests') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left idempotency table: %v", err)
 	}
-	if err := Up(ctx, pool); err != nil {
+	if err := PrepareRuntime(ctx, pool, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_webhooks.chain_event_inbox') IS NOT NULL").Scan(&exists); err != nil || !exists {
@@ -96,6 +100,52 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_idempotency.requests') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate idempotency table: %v", err)
+	}
+}
+
+func verifyRuntimeCompatibility(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
+	t.Helper()
+	var version int64
+	if err := pool.QueryRow(ctx, "SELECT version FROM public.payments_schema_migrations").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareRuntime(ctx, pool, false); err != nil {
+		t.Fatalf("external migration mode rejected the current schema: %v", err)
+	}
+	const older = minimumRuntimeVersion - 1
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET version = $1", older); err != nil {
+		t.Fatal(err)
+	}
+	if err := PrepareRuntime(ctx, pool, false); err == nil {
+		t.Fatal("external migration mode accepted an older schema")
+	}
+	var checked int64
+	if err := pool.QueryRow(ctx, "SELECT version FROM public.payments_schema_migrations").Scan(&checked); err != nil || checked != older {
+		t.Fatalf("external migration mode changed the older schema version: %d, %v", checked, err)
+	}
+	const newer = 10000
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET version = $1", newer); err != nil {
+		t.Fatal(err)
+	}
+	for _, allowMigrations := range []bool{true, false} {
+		if err := PrepareRuntime(ctx, pool, allowMigrations); err != nil {
+			t.Fatalf("startup rejected a clean additive newer schema: %v", err)
+		}
+	}
+	var stillNewer int64
+	if err := pool.QueryRow(ctx, "SELECT version FROM public.payments_schema_migrations").Scan(&stillNewer); err != nil || stillNewer != newer {
+		t.Fatalf("startup changed the newer schema version: %d, %v", stillNewer, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET dirty = true"); err != nil {
+		t.Fatal(err)
+	}
+	for _, allowMigrations := range []bool{true, false} {
+		if err := PrepareRuntime(ctx, pool, allowMigrations); err == nil {
+			t.Fatalf("startup accepted a dirty schema in migration mode %t", allowMigrations)
+		}
+	}
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET version = $1, dirty = false", version); err != nil {
+		t.Fatal(err)
 	}
 }
 

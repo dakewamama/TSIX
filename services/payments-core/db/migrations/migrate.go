@@ -11,12 +11,38 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	corepgx "github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
 //go:embed *.sql
 var files embed.FS
+
+const minimumRuntimeVersion = 4
+
+func PrepareRuntime(ctx context.Context, pool *pgxpool.Pool, allowMigrations bool) error {
+	var version int64
+	var dirty bool
+	err := pool.QueryRow(ctx, "SELECT version, dirty FROM public.payments_schema_migrations").Scan(&version, &dirty)
+	if err != nil {
+		var dbErr *pgconn.PgError
+		if !errors.Is(err, corepgx.ErrNoRows) && (!errors.As(err, &dbErr) || dbErr.Code != "42P01") {
+			return fmt.Errorf("read Payments Core schema version: %w", err)
+		}
+	}
+	if dirty {
+		return errors.New("Payments Core schema has an incomplete migration")
+	}
+	if version >= minimumRuntimeVersion {
+		return nil
+	}
+	if !allowMigrations {
+		return fmt.Errorf("Payments Core schema version %d is below the required version %d", version, minimumRuntimeVersion)
+	}
+	return Up(ctx, pool)
+}
 
 func Up(ctx context.Context, pool *pgxpool.Pool) error {
 	runner, err := open(ctx, pool)
