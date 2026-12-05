@@ -1,6 +1,6 @@
 # 0014. Ledger: Postgres double-entry versus Formance
 
-- Status: Proposed (decided by RS-07)
+- Status: Proposed
 - Date: 2026-12-02
 - Deciders: Dake, Alex, Jeremy
 - Owner: Dake
@@ -12,23 +12,22 @@ The spec says to compose existing accounting infrastructure before building. For
 
 ## Decision
 
-Pending RS-07. Candidate default if Formance is rejected:
+Use the Postgres double-entry ledger for the MVP. [RS-07](../research/rs-07-formance-ledger.md) verified that Formance reproduced the observed settlement and handled duplicate deliveries. It also showed that an application rollback leaves an already committed Formance posting in place. Keep each ledger posting, payment state transition and follow-up job in the same Payments Core database transaction.
+
 - Append-only `ledger_entries` with a deferred constraint trigger that checks entries sum to zero per transaction and mint; UPDATE and DELETE revoked.
 - Accounts: merchant_pending, merchant_available, payer_clearing, ramp_in_transit, fees, swap_slippage.
 - Confirmed events post to pending; finalized moves to available; reversals are new transactions.
 - The ledger mirrors funds held elsewhere and never holds funds.
 
-RS-07 must record repository, license, pinned version and runnable evidence (ADR 0025), and compare ledger entries with verified settlement.
-
 ## Alternatives considered
 
-- Formance: less code to own; adds a service and its own data store, and must prove it fits same-transaction job semantics.
-- Postgres ledger: full control and one data store; more code and tests to own.
+- Formance offers mature postings and idempotency. An integration would use asynchronous delivery and reconciliation between the application transaction and the ledger transaction.
+- A PostgreSQL ledger keeps the atomic boundary within the existing service and adds responsibility for ledger invariants and operational tooling.
 
 ## Consequences
 
-- PC-06 implements whichever option RS-07 selects.
-- This ADR moves to Accepted when RS-07 closes.
+- PC-06 implements the selected ledger after the team accepts this decision.
+- Revisit Formance if payment state can tolerate asynchronous posting and the team has tested outbox recovery and reconciliation.
 
 ## References
 
