@@ -12,3 +12,9 @@ Run with Java 11+ and [TLC v1.7.1](https://github.com/tlaplus/tlaplus/releases/t
 cd docs/formal
 java -cp <path-to-tla2tools.jar> tlc2.TLC -workers 1 -metadir <temporary-state-path> PaymentRetry
 ```
+
+## Ledger batch invariants
+
+The [ledger batch model](LedgerBatch.tla) considers two references and two mints. It checks that every committed batch balances separately for each mint and that committed entries remain fixed. The model includes a candidate whose total is zero across mints but whose individual mint totals are nonzero. An abandoned batch leaves committed history unchanged.
+
+Run the same TLC command with `LedgerBatch` as the module name. PostgreSQL tests exercise the actual migration, transaction rollback and integer amounts across the full unsigned 64-bit token range.

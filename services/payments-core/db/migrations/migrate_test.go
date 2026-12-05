@@ -73,6 +73,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	verifyMerchantKeys(t, ctx, pool)
 	verifyPaymentRetries(t, ctx, pool)
+	verifyLedger(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
 	if err != nil {
@@ -92,6 +93,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_idempotency.requests') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left idempotency table: %v", err)
 	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatalf("rollback left ledger entries table: %v", err)
+	}
 	if err := PrepareRuntime(ctx, pool, true); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +104,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_idempotency.requests') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate idempotency table: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		t.Fatalf("reapply did not recreate the ledger: %v", err)
 	}
 }
 
