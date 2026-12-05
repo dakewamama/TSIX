@@ -31,6 +31,7 @@ jobs:
       ts: ${{ steps.filter.outputs.ts }}
       python: ${{ steps.filter.outputs.python }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      ledger_spike: ${{ steps.filter.outputs.ledger_spike }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -77,6 +78,12 @@ jobs:
               - 'sdks/python/**'
               - 'pyproject.toml'
               - 'uv.lock'
+            ledger_spike:
+              - 'docs/research/rs-07-*'
+              - 'docs/adr/0014-ledger-postgres-vs-formance.md'
+              - 'deploy/devnet/capstone.json'
+              - 'services/chain-indexer/tests/fixtures/capstone-devnet-events.json'
+              - '.github/workflows/ci.yml'
             contracts:
               - 'contracts/**'
               - '.github/workflows/ci.yml'
@@ -317,9 +324,24 @@ jobs:
           echo "jinja2==2.4.1" > planted-vuln/requirements.txt
           if osv-scanner scan source --recursive planted-vuln; then echo "osv-scanner missed a vulnerable package"; exit 1; fi
 
+  ledger-spike:
+    needs: changes
+    if: needs.changes.outputs.ledger_spike == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: docker compose -p tsix-rs07-form -f docs/research/rs-07-formance.compose.yaml up -d --wait
+      - run: node --test docs/research/rs-07-ledger.test.mjs
+      - if: always()
+        run: docker compose -p tsix-rs07-form -f docs/research/rs-07-formance.compose.yaml down --volumes
+
   all-green:
     if: always()
-    needs: [changes, program, rust, go, ts, python, contracts, agents-check, gitleaks, dependency-audit, security-selftest]
+    needs: [changes, program, rust, go, ts, python, contracts, ledger-spike, agents-check, gitleaks, dependency-audit, security-selftest]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed or was cancelled
