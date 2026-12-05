@@ -46,6 +46,9 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clients/**'
               - 'tools/scripts/gen*.mjs'
+              - 'tools/scripts/e2e-localnet.mjs'
+              - 'apps/capstone-cli/**'
+              - '.github/workflows/ci.yml'
               - 'package.json'
               - 'pnpm-lock.yaml'
             rust:
@@ -132,6 +135,8 @@ jobs:
         run: |
           pnpm --filter "./clients/*/js" build
           node tools/scripts/e2e-localnet.mjs
+      - name: Verify the direct payment baseline
+        run: node tools/scripts/e2e-localnet.mjs --direct-baseline
 
   rust:
     needs: changes
