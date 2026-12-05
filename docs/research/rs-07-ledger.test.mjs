@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -8,7 +8,10 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const ledgerURL = "http://127.0.0.1:53068";
+const compose = [
+  "compose", "-p", "tsix-rs07-form", "-f",
+  fileURLToPath(new URL("./rs-07-formance.compose.yaml", import.meta.url)),
+];
 const rpcURL = "https://api.devnet.solana.com";
 const asset = "TESTUSD/6";
 const readJSON = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
@@ -72,9 +75,8 @@ async function readFinalizedSettlement() {
 }
 
 async function withRolledBackApplicationWrite(postSettlement) {
-  const compose = fileURLToPath(new URL("./rs-07-formance.compose.yaml", import.meta.url));
   const process = spawn("docker", [
-    "compose", "-p", "tsix-rs07-form", "-f", compose, "exec", "-T", "postgres",
+    ...compose, "exec", "-T", "postgres",
     "psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "ledger", "-d", "ledger",
   ], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true, timeout: 25_000 });
   const finished = once(process, "close");
@@ -96,6 +98,11 @@ async function withRolledBackApplicationWrite(postSettlement) {
 }
 
 test("Formance matches finalized settlement and records each lifecycle transition once", { timeout: 60_000 }, async (t) => {
+  const published = execFileSync("docker", [...compose, "port", "ledger", "3068"], {
+    encoding: "utf8", timeout: 5_000,
+  }).trim();
+  assert.match(published, /^127\.0\.0\.1:\d+$/, "expected a running loopback-only Compose service");
+  const ledgerURL = "http://" + published;
   const info = await send(ledgerURL + "/_info").catch(async () => {
     await delay(500);
     return send(ledgerURL + "/_info");
@@ -140,9 +147,18 @@ test("Formance matches finalized settlement and records each lifecycle transitio
   const finalized = request("finalized", [posting("merchant:pending", "merchant:available")]);
   const settled = await withRolledBackApplicationWrite(() => post(finalized));
   assert.equal(settled.status, 200, JSON.stringify(settled.json));
+  const readPosting = async (id, expected) => {
+    const response = await send(root + "/transactions/" + id);
+    assert.equal(response.status, 200);
+    assert.equal(response.json.data.reference, expected.reference);
+    assert.deepEqual(response.json.data.postings, expected.postings);
+    assert.deepEqual(response.json.data.metadata, expected.metadata);
+  };
+  await readPosting(settled.json.data.id, finalized);
   const settlementRetry = await post(finalized);
   assert.equal(settlementRetry.status, 200);
   assert.equal(settlementRetry.json.data.id, settled.json.data.id);
+  await readPosting(hold.json.data.id, confirmed);
   const balances = {
     world: await balance("world"),
     clearing: await balance("payer:clearing"),

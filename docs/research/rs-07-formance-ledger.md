@@ -28,7 +28,7 @@ The test matched the [deployed capstone program](../capstone/devnet.md), the sig
 | Staged confirmation | 1,000,000 in merchant pending. No available account yet. |
 | Posted finality | Merchant pending 0, available 1,000,000, payer clearing 0, external source -1,000,000. |
 | Repeated delivery | The same idempotency key returned the existing postings. Another key with the same confirmation reference returned 409. Two transaction records remained. |
-| Application rollback after finality POST | The local test row count dropped from one to zero. Formance still showed the committed finality posting and the retry returned its existing transaction ID. |
+| Application rollback after finality POST | The local test row count dropped from one to zero. The test read and verified the committed Formance posting before a retry returned its existing transaction ID. |
 
 The confirmation stage was reconstructed from the finalized sample to exercise the ledger lifecycle. The vendor asset code `TESTUSD/6` is a fixture alias. Each ledger posting carries the network and mint in metadata. No production asset naming scheme or SDK implementation was evaluated.
 
