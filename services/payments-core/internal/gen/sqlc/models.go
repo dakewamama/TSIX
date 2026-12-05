@@ -8,6 +8,19 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type PaymentsIdempotencyRequest struct {
+	MerchantID     string
+	KeyMode        string
+	Operation      string
+	IdempotencyKey string
+	RequestHash    []byte
+	LeaseID        string
+	LockedAt       pgtype.Timestamptz
+	ExpiresAt      pgtype.Timestamptz
+	StatusCode     pgtype.Int2
+	ResponseBody   []byte
+}
+
 type PaymentsMerchantsApiKey struct {
 	KeyID      string
 	MerchantID string
