@@ -48,6 +48,7 @@ jobs:
               - 'clients/**'
               - 'tools/scripts/gen*.mjs'
               - 'tools/scripts/e2e-localnet.mjs'
+              - 'tools/scripts/e2e-settlement-localnet.mjs'
               - 'apps/capstone-cli/**'
               - '.github/workflows/ci.yml'
               - 'package.json'
@@ -144,6 +145,8 @@ jobs:
           node tools/scripts/e2e-localnet.mjs
       - name: Verify the direct payment baseline
         run: node tools/scripts/e2e-localnet.mjs --direct-baseline
+      - name: Verify one-time program settlement
+        run: node tools/scripts/e2e-settlement-localnet.mjs
 
   rust:
     needs: changes
