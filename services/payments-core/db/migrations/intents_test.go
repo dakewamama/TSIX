@@ -11,6 +11,7 @@ import (
 	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/ledger"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -52,6 +53,7 @@ func verifyStoredIntents(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 	sig := pgtype.Text{String: strings.Repeat("A", 88), Valid: true}
 	conf := paymentsdb.RecordPaymentConfirmationParams{
 		IntentID: id, MerchantID: key.MerchantID, KeyMode: key.KeyMode, ExpectedVersion: 1, Signature: sig,
+		ExecutedAt: pgtype.Timestamptz{Time: created.CreatedAt.Time.Add(time.Second), Valid: true},
 	}
 	final := paymentsdb.RecordPaymentFinalityParams{
 		IntentID: id, MerchantID: key.MerchantID, KeyMode: key.KeyMode, ExpectedVersion: 1, Signature: sig,
@@ -89,6 +91,7 @@ func verifyStoredIntents(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 	assertAbsent(err)
 	expire := paymentsdb.ExpireStoredPaymentIntentParams{
 		IntentID: id, MerchantID: key.MerchantID, KeyMode: key.KeyMode, ExpectedVersion: 2,
+		VerifiedUnpaidThrough: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}
 	_, err = queries.ExpireStoredPaymentIntent(ctx, expire)
 	assertAbsent(err)
@@ -105,12 +108,13 @@ func verifyStoredIntents(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 		MerchantID: key.MerchantID, Mode: key.KeyMode, Value: "intent-fixture:finalized",
 	}, []ledger.Entry{
 		{Account: "merchant_pending", Mint: args.Asset, Amount: "-" + units},
-		{Account: "merchant_available", Mint: args.Asset, Amount: units},
+		{Account: "merchant_available", Mint: args.Asset, Amount: "1"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := finalityTx.Rollback(ctx); err != nil {
-		t.Fatal(err)
+	var balanceErr *pgconn.PgError
+	if err := finalityTx.Commit(ctx); !errors.As(err, &balanceErr) || balanceErr.Code != "23514" {
+		t.Fatalf("expected deferred ledger constraint to reject finality: %v", err)
 	}
 	recovered, err := queries.GetStoredPaymentIntent(ctx, key)
 	if err != nil || recovered.Status != "processing" || recovered.Version != 2 {
@@ -141,6 +145,14 @@ func verifyStoredIntents(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 		args.IntentID); err != nil {
 		t.Fatal(err)
 	}
+	conf.IntentID = args.IntentID
+	conf.ExecutedAt.Time = time.Now()
+	_, err = queries.RecordPaymentConfirmation(ctx, conf)
+	assertAbsent(err)
+	expire.VerifiedUnpaidThrough.Time = time.Now().Add(-2 * time.Hour)
+	_, err = queries.ExpireStoredPaymentIntent(ctx, expire)
+	assertAbsent(err)
+	expire.VerifiedUnpaidThrough.Time = time.Now()
 	expired, err := queries.ExpireStoredPaymentIntent(ctx, expire)
 	if err != nil || expired.Status != "expired" || expired.Version != 2 {
 		t.Fatalf("elapsed unpaid intent did not expire: %+v, %v", expired, err)

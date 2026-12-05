@@ -10,10 +10,12 @@ FROM payments_intents.intents
 WHERE intent_id = $1 AND merchant_id = $2 AND key_mode = $3;
 
 -- name: RecordPaymentConfirmation :one
+-- The caller supplies the verified execution time, which can precede delivery.
 UPDATE payments_intents.intents
 SET status = 'processing', settlement_signature = sqlc.arg(signature), version = version + 1
 WHERE intent_id = sqlc.arg(intent_id) AND merchant_id = sqlc.arg(merchant_id) AND key_mode = sqlc.arg(key_mode)
   AND status = 'requires_payment' AND version = sqlc.arg(expected_version)
+  AND sqlc.arg(executed_at)::timestamptz < expires_at
 RETURNING *;
 
 -- name: RecordPaymentFinality :one
@@ -24,8 +26,10 @@ WHERE intent_id = sqlc.arg(intent_id) AND merchant_id = sqlc.arg(merchant_id) AN
 RETURNING *;
 
 -- name: ExpireStoredPaymentIntent :one
+-- Callers must verify the intent is still unpaid through this finalized chain time.
 UPDATE payments_intents.intents
 SET status = 'expired', version = version + 1
 WHERE intent_id = sqlc.arg(intent_id) AND merchant_id = sqlc.arg(merchant_id) AND key_mode = sqlc.arg(key_mode)
   AND status = 'requires_payment' AND version = sqlc.arg(expected_version) AND expires_at <= statement_timestamp()
+  AND expires_at <= sqlc.arg(verified_unpaid_through)::timestamptz
 RETURNING *;

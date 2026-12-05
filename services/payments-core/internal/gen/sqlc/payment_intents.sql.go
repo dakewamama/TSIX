@@ -69,22 +69,26 @@ UPDATE payments_intents.intents
 SET status = 'expired', version = version + 1
 WHERE intent_id = $1 AND merchant_id = $2 AND key_mode = $3
   AND status = 'requires_payment' AND version = $4 AND expires_at <= statement_timestamp()
+  AND expires_at <= $5::timestamptz
 RETURNING intent_id, merchant_id, key_mode, amount, asset, network, destination, purpose, idempotency_key, created_at, expires_at, status, version, settlement_signature
 `
 
 type ExpireStoredPaymentIntentParams struct {
-	IntentID        pgtype.UUID
-	MerchantID      string
-	KeyMode         string
-	ExpectedVersion int64
+	IntentID              pgtype.UUID
+	MerchantID            string
+	KeyMode               string
+	ExpectedVersion       int64
+	VerifiedUnpaidThrough pgtype.Timestamptz
 }
 
+// Callers must verify the intent is still unpaid through this finalized chain time.
 func (q *Queries) ExpireStoredPaymentIntent(ctx context.Context, arg ExpireStoredPaymentIntentParams) (PaymentsIntentsIntent, error) {
 	row := q.db.QueryRow(ctx, expireStoredPaymentIntent,
 		arg.IntentID,
 		arg.MerchantID,
 		arg.KeyMode,
 		arg.ExpectedVersion,
+		arg.VerifiedUnpaidThrough,
 	)
 	var i PaymentsIntentsIntent
 	err := row.Scan(
@@ -145,6 +149,7 @@ UPDATE payments_intents.intents
 SET status = 'processing', settlement_signature = $1, version = version + 1
 WHERE intent_id = $2 AND merchant_id = $3 AND key_mode = $4
   AND status = 'requires_payment' AND version = $5
+  AND $6::timestamptz < expires_at
 RETURNING intent_id, merchant_id, key_mode, amount, asset, network, destination, purpose, idempotency_key, created_at, expires_at, status, version, settlement_signature
 `
 
@@ -154,8 +159,10 @@ type RecordPaymentConfirmationParams struct {
 	MerchantID      string
 	KeyMode         string
 	ExpectedVersion int64
+	ExecutedAt      pgtype.Timestamptz
 }
 
+// The caller supplies the verified execution time, which can precede delivery.
 func (q *Queries) RecordPaymentConfirmation(ctx context.Context, arg RecordPaymentConfirmationParams) (PaymentsIntentsIntent, error) {
 	row := q.db.QueryRow(ctx, recordPaymentConfirmation,
 		arg.Signature,
@@ -163,6 +170,7 @@ func (q *Queries) RecordPaymentConfirmation(ctx context.Context, arg RecordPayme
 		arg.MerchantID,
 		arg.KeyMode,
 		arg.ExpectedVersion,
+		arg.ExecutedAt,
 	)
 	var i PaymentsIntentsIntent
 	err := row.Scan(
