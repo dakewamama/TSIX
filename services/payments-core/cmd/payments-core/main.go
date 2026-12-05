@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
@@ -56,12 +57,25 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("PAYMENTS_CORE_KEY_MODE must be test or live")
 	}
 	var keys merchants.Keys
+	var retries runPaymentOnce
 	if db != nil {
 		keys = merchants.NewKeys(db)
+		store := idempotency.NewStore(db)
+		retries = store.Run
+		cleanupCtx, cancel := context.WithCancel(ctx)
+		cleanupDone := make(chan struct{})
+		go func() {
+			defer close(cleanupDone)
+			prunePaymentRetries(cleanupCtx, store)
+		}()
+		defer func() {
+			cancel()
+			<-cleanupDone
+		}()
 	}
 
 	mux := chi.NewRouter()
-	registerPublicRoutes(mux, ping, mode, keys.Authorize)
+	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries)
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		setup, cancel := context.WithTimeout(ctx, 10*time.Second)
 		inbox, err := webhooks.OpenInbox(setup, db, secret)

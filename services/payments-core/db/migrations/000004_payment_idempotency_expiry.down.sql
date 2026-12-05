@@ -1,0 +1,1 @@
+DROP INDEX payments_idempotency.payment_idempotency_expiry;
