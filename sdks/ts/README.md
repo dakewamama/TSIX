@@ -8,7 +8,7 @@ Build with `pnpm --filter @tsix/sdk build`. Import operations from `@tsix/sdk/ag
 
 ## Payment intent creation
 
-`createPaymentIntent` generates a UUID when you omit the `Idempotency-Key` header. Each call with an omitted key starts a new operation. If a request may need to be retried, persist a key before sending it and pass it in `headers`. Reuse that key and the same body after a timeout or other ambiguous result.
+`createPaymentIntent` generates a UUID when you omit the `Idempotency-Key` header. Each call with an omitted key starts a new operation. If a request may need to be retried, persist a key before sending it and pass it in `headers`. Reuse that key and the same body after a timeout or other ambiguous result. Supply the header once. The SDK rejects duplicate spellings that differ only in case before sending the request.
 
 ## Token amounts
 
