@@ -11,3 +11,16 @@ The default `auto` mode preserves automatic migration for a fresh local inbox. A
 Deploy the first rollback-compatible Payments Core binary before applying the ledger migration. Retain that binary as the rollback target. For an additive later release, roll back the service binary while keeping the newer schema and its data. Use external migration mode and the same runtime role. Check readiness and a signed inbox delivery before resuming traffic.
 
 The older pre-bridge binary still invokes its embedded migrations on inbox startup and cannot serve as the rollback target once the schema is newer. A schema rollback is a separate operation. The ledger down migration removes accounting history.
+
+## Provision ledger access
+
+After migration 5, grant the runtime role the privileges used to post and replay ledger batches. Run these grants as the migration owner, replacing `payments_core_runtime` with the deployed runtime role.
+
+```sql
+GRANT USAGE ON SCHEMA payments_ledger TO payments_core_runtime;
+GRANT SELECT, INSERT ON payments_ledger.transactions, payments_ledger.entries TO payments_core_runtime;
+GRANT UPDATE (sealed) ON payments_ledger.transactions TO payments_core_runtime;
+GRANT USAGE ON SEQUENCE payments_ledger.transactions_id_seq TO payments_core_runtime;
+```
+
+Keep the runtime role outside the migration owner's role memberships. The seal update is limited to the `sealed` column and the trigger permits only the initial seal. Runtime tests exercise posting, replay, and refusal of data mutations and trigger changes.
