@@ -74,6 +74,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyMerchantKeys(t, ctx, pool)
 	verifyPaymentRetries(t, ctx, pool)
 	verifyLedger(t, ctx, pool)
+	verifyStoredIntents(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
 	if err != nil {
@@ -96,6 +97,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left ledger entries table: %v", err)
 	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_intents.intents') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatalf("rollback left payment intents table: %v", err)
+	}
 	if err := PrepareRuntime(ctx, pool, true); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +111,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate the ledger: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_intents.intents') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		t.Fatalf("reapply did not recreate payment intents: %v", err)
 	}
 }
 
