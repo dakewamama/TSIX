@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestPaymentIntentContractRoutes(t *testing.T) {
@@ -50,6 +52,54 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 			var body gen.PaymentError
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || body.Code != tc.code {
 				t.Fatalf("response %q did not contain code %s: %v", response.Body.String(), tc.code, err)
+			}
+		})
+	}
+}
+
+func TestPaymentRetryResponsesUseAuthenticatedScopeAndExactBody(t *testing.T) {
+	const body = " { \"amount\": \"42\" }\n"
+	for _, tc := range []struct {
+		name     string
+		err      error
+		status   int
+		response string
+	}{
+		{"replay", nil, 201, "{\"id\":\"pi_cached\"}"},
+		{"pending", idempotency.ErrInProgress, 409, "idempotency_in_progress"},
+		{"mismatch", idempotency.ErrMismatch, 422, "idempotency_mismatch"},
+		{"unavailable", errors.New("database unavailable"), 503, "idempotency_unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := chi.NewRouter()
+			authorize := func(context.Context, string, string, string) (merchants.Principal, error) {
+				return merchants.Principal{MerchantID: "merchant-a", Mode: "live"}, nil
+			}
+			run := func(_ context.Context, scope idempotency.Scope, payload []byte, _ func(pgx.Tx) (idempotency.Response, error)) (idempotency.Response, error) {
+				want := idempotency.Scope{MerchantID: "merchant-a", KeyMode: "live", Operation: "create_payment_intent", IdempotencyKey: "payment-1"}
+				if scope != want || string(payload) != body {
+					t.Fatalf("wrong retry scope or body: %+v %q", scope, payload)
+				}
+				return idempotency.Response{Status: 201, Body: []byte(tc.response)}, tc.err
+			}
+			registerPublicRoutes(router, nil, "live", authorize, run)
+			request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer fixture")
+			request.Header.Set("Idempotency-Key", "payment-1")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != tc.status || response.Header().Get("Content-Type") != "application/json" {
+				t.Fatalf("wrong response: %d %v", response.Code, response.Header())
+			}
+			if tc.err == nil {
+				if response.Body.String() != tc.response {
+					t.Fatalf("replay changed body: %q", response.Body.String())
+				}
+				return
+			}
+			var failure gen.PaymentError
+			if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil || failure.Code != tc.response {
+				t.Fatalf("wrong payment error: %q (%v)", response.Body.String(), err)
 			}
 		})
 	}

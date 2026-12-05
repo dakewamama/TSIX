@@ -9,7 +9,6 @@ import (
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
-	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
 )
@@ -35,7 +34,7 @@ func (publicAPI) GetPaymentIntent(context.Context, gen.GetPaymentIntentRequestOb
 
 type authorizeMerchant func(context.Context, string, string, string) (merchants.Principal, error)
 
-func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries *idempotency.Store) {
+func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries runPaymentOnce) {
 	invalidRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {

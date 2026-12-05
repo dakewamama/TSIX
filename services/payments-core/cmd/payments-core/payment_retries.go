@@ -17,7 +17,9 @@ import (
 
 type paymentTransactionKey struct{}
 
-func retryPaymentCreation(store *idempotency.Store) func(http.Handler) http.Handler {
+type runPaymentOnce func(context.Context, idempotency.Scope, []byte, func(pgx.Tx) (idempotency.Response, error)) (idempotency.Response, error)
+
+func retryPaymentCreation(run runPaymentOnce) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost || chi.RouteContext(r.Context()).RoutePattern() != "/v1/payment_intents" {
@@ -29,7 +31,7 @@ func retryPaymentCreation(store *idempotency.Store) func(http.Handler) http.Hand
 				writePaymentError(w, http.StatusBadRequest, "invalid_request", "Idempotency-Key must contain 1 to 255 characters.")
 				return
 			}
-			if store == nil {
+			if run == nil {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -53,7 +55,7 @@ func retryPaymentCreation(store *idempotency.Store) func(http.Handler) http.Hand
 				MerchantID: principal.MerchantID, KeyMode: principal.Mode,
 				Operation: "create_payment_intent", IdempotencyKey: key,
 			}
-			response, err := store.Run(r.Context(), scope, body, func(tx pgx.Tx) (idempotency.Response, error) {
+			response, err := run(r.Context(), scope, body, func(tx pgx.Tx) (idempotency.Response, error) {
 				request := r.WithContext(context.WithValue(r.Context(), paymentTransactionKey{}, tx))
 				request.Body = io.NopCloser(bytes.NewReader(body))
 				buffer := &paymentResponseBuffer{headers: make(http.Header)}

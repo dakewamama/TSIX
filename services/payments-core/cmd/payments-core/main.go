@@ -57,10 +57,10 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("PAYMENTS_CORE_KEY_MODE must be test or live")
 	}
 	var keys merchants.Keys
-	var retries *idempotency.Store
+	var retries runPaymentOnce
 	if db != nil {
 		keys = merchants.NewKeys(db)
-		retries = idempotency.NewStore(db)
+		retries = idempotency.NewStore(db).Run
 	}
 
 	mux := chi.NewRouter()
