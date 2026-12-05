@@ -164,4 +164,55 @@ func verifyLedger(t *testing.T, ctx context.Context, pool *pgxpool.Pool) {
 	if !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("rolled back batch survived: %v", err)
 	}
+	verifyLedgerRuntimeRole(t, ctx, pool, entriesFor("1"))
+}
+
+func verifyLedgerRuntimeRole(t *testing.T, ctx context.Context, pool *pgxpool.Pool, entries []ledger.Entry) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
+		CREATE ROLE payments_ledger_fixture_runtime NOLOGIN;
+		GRANT USAGE ON SCHEMA payments_ledger TO payments_ledger_fixture_runtime;
+		GRANT SELECT, INSERT ON payments_ledger.transactions, payments_ledger.entries TO payments_ledger_fixture_runtime;
+		GRANT UPDATE (sealed) ON payments_ledger.transactions TO payments_ledger_fixture_runtime;
+		GRANT USAGE ON SEQUENCE payments_ledger.transactions_id_seq TO payments_ledger_fixture_runtime;
+		SET LOCAL ROLE payments_ledger_fixture_runtime;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ledger.Reference{MerchantID: "merchant-a", Mode: "test", Value: "restricted-runtime"}
+	id, err := ledger.Post(ctx, tx, ref, entries)
+	if err != nil {
+		t.Fatalf("restricted runtime cannot post: %v", err)
+	}
+	if replay, err := ledger.Post(ctx, tx, ref, entries); err != nil || replay != id {
+		t.Fatalf("restricted runtime cannot replay: %d, %v", replay, err)
+	}
+	if _, err := tx.Exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE"); err != nil {
+		t.Fatalf("restricted runtime cannot validate the sealed batch: %v", err)
+	}
+	for _, statement := range []string{
+		"UPDATE payments_ledger.entries SET amount = 1",
+		"DELETE FROM payments_ledger.entries",
+		"TRUNCATE payments_ledger.entries",
+		"ALTER TABLE payments_ledger.entries DISABLE TRIGGER USER",
+	} {
+		attempt, err := tx.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, writeErr := attempt.Exec(ctx, statement)
+		if err := attempt.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var dbErr *pgconn.PgError
+		if !errors.As(writeErr, &dbErr) || dbErr.Code != "42501" {
+			t.Fatalf("restricted runtime mutation returned %v: %s", writeErr, statement)
+		}
+	}
 }
