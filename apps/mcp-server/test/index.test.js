@@ -1,20 +1,41 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { execFile } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const entry = fileURLToPath(new URL("../src/stdio.js", import.meta.url));
 const fixtureToken = "payment-read-test-fixture";
 
+test("stdio rejects an insecure remote Payments URL before starting", async () => {
+  await assert.rejects(promisify(execFile)(process.execPath, [entry], {
+    env: { TSIX_PAYMENTS_BASE_URL: "http://payments.example", TSIX_PAYMENTS_READ_TOKEN: fixtureToken },
+    timeout: 5_000,
+  }), (error) => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stdout, "");
+    assert.match(error.stderr, /Set TSIX_PAYMENTS_BASE_URL/);
+    assert.ok(!error.stderr.includes(fixtureToken));
+    return true;
+  });
+});
+
 for (const era of ["legacy", "modern"]) {
   test(`stdio exposes read-only payment status to a ${era} client`, { timeout: 15_000 }, async (t) => {
     const requests = [];
+    const slowRequest = new EventEmitter();
     const payments = createServer((request, response) => {
       requests.push([request.method, request.url, request.headers.authorization]);
       response.setHeader("Content-Type", "application/json");
+      if (request.url === "/v1/payment_intents/pi_slow") {
+        response.once("close", () => slowRequest.emit("closed"));
+        slowRequest.emit("started");
+        return;
+      }
       if (request.url === "/v1/payment_intents/pi_waiting") {
         response.end(JSON.stringify({
           intent: { intent_id: "pi_waiting", organization_id: "org_private" },
@@ -46,7 +67,7 @@ for (const era of ["legacy", "modern"]) {
       ["get_payment_status", true],
     ]);
 
-    const call = (intent_id) => client.callTool({ name: "get_payment_status", arguments: { intent_id } });
+    const call = (intent_id, options) => client.callTool({ name: "get_payment_status", arguments: { intent_id } }, options);
     const status = await call("pi_waiting");
     assert.ok(!status.isError, JSON.stringify({ status, paths: requests.map(([, path]) => path) }));
     assert.deepEqual(status.structuredContent, { intent_id: "pi_waiting", status: "requires_payment" });
@@ -62,5 +83,13 @@ for (const era of ["legacy", "modern"]) {
       ["GET", "/v1/payment_intents/pi_waiting", `Bearer ${fixtureToken}`],
       ["GET", "/v1/payment_intents/pi_unavailable", `Bearer ${fixtureToken}`],
     ]);
+
+    const cancel = new AbortController();
+    const started = once(slowRequest, "started");
+    const pending = assert.rejects(call("pi_slow", { signal: cancel.signal }));
+    await started;
+    const closed = once(slowRequest, "closed", { signal: AbortSignal.timeout(3_000) });
+    cancel.abort();
+    await Promise.all([pending, closed]);
   });
 }

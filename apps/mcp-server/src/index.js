@@ -1,11 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { getPaymentIntent } from "@tsix/sdk/payments";
-import { z } from "zod/v4";
+import { z } from "zod";
 
 export const SERVER_NAME = "tsix-mcp";
 
 const intentId = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
-const paymentStatus = z.string().max(32).regex(/^[a-z_]+$/);
+const paymentStatus = z.enum([
+  "requires_payment", "processing", "requires_action", "succeeded", "expired",
+  "canceled", "failed", "refund_pending", "refunded",
+]);
 const paymentResponse = z.object({ intent: z.object({ intent_id: intentId }), status: paymentStatus });
 
 const paymentErrors = new Map([
@@ -22,12 +25,12 @@ export function createServer({ baseUrl, token }) {
     inputSchema: z.strictObject({ intent_id: intentId }),
     outputSchema: z.object({ intent_id: intentId, status: paymentStatus }),
     annotations: { readOnlyHint: true, openWorldHint: true },
-  }, async ({ intent_id }) => {
+  }, async ({ intent_id }, { mcpReq }) => {
     const { data, response } = await getPaymentIntent({
       auth: token,
       baseUrl,
       path: { intent_id },
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.any([mcpReq.signal, AbortSignal.timeout(5_000)]),
       fetch: (request) => fetch(request, { redirect: "error" }),
     }).catch(() => ({}));
     const parsed = paymentResponse.safeParse(data);
