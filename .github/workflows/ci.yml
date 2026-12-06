@@ -21,6 +21,9 @@ env:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       program: ${{ steps.filter.outputs.program }}
       rust: ${{ steps.filter.outputs.rust }}
@@ -28,6 +31,7 @@ jobs:
       ts: ${{ steps.filter.outputs.ts }}
       python: ${{ steps.filter.outputs.python }}
       contracts: ${{ steps.filter.outputs.contracts }}
+      ledger_spike: ${{ steps.filter.outputs.ledger_spike }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -43,6 +47,9 @@ jobs:
               - 'rust-toolchain.toml'
               - 'clients/**'
               - 'tools/scripts/gen*.mjs'
+              - 'tools/scripts/e2e-localnet.mjs'
+              - 'apps/capstone-cli/**'
+              - '.github/workflows/ci.yml'
               - 'package.json'
               - 'pnpm-lock.yaml'
             rust:
@@ -55,7 +62,9 @@ jobs:
               - 'rust-toolchain.toml'
             go:
               - 'services/payments-core/**'
-              - 'go.work'
+              - 'go.work*'
+              - 'tools/scripts/gen*.mjs'
+              - '.github/workflows/ci.yml'
             ts:
               - 'apps/**'
               - 'sdks/ts/**'
@@ -69,8 +78,30 @@ jobs:
               - 'sdks/python/**'
               - 'pyproject.toml'
               - 'uv.lock'
+            ledger_spike:
+              - 'docs/research/rs-07-*'
+              - 'docs/adr/0014-ledger-postgres-vs-formance.md'
+              - 'deploy/devnet/capstone.json'
+              - 'services/chain-indexer/tests/fixtures/capstone-devnet-events.json'
+              - '.github/workflows/ci.yml'
             contracts:
               - 'contracts/**'
+              - '.github/workflows/ci.yml'
+              - 'tools/scripts/gen*.mjs'
+              - 'services/payments-core/internal/gen/payments.gen.go'
+              - 'services/payments-core/oapi-codegen.yaml'
+              - 'services/payments-core/go.*'
+              - 'sdks/ts/generate.mjs'
+              - 'sdks/ts/package.json'
+              - 'sdks/ts/src/generated/**'
+              - 'sdks/python/pyproject.toml'
+              - 'sdks/python/src/tsix/_generated/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'go.work*'
+              - 'pyproject.toml'
+              - 'uv.lock'
 
   program:
     needs: changes
@@ -106,11 +137,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Generated clients match the IDL
-        run: node tools/scripts/gen-check.mjs
+        run: node tools/scripts/gen-check.mjs --program-only
       - name: End to end on a local validator
         run: |
           pnpm --filter "./clients/*/js" build
           node tools/scripts/e2e-localnet.mjs
+      - name: Verify the direct payment baseline
+        run: node tools/scripts/e2e-localnet.mjs --direct-baseline
 
   rust:
     needs: changes
@@ -153,6 +186,20 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tsix
+          POSTGRES_PASSWORD: tsix-local-only
+          POSTGRES_DB: payments_migration_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U tsix -d payments_migration_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     defaults:
       run:
         working-directory: services/payments-core
@@ -161,9 +208,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/payments-core/go.mod
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - name: Generated SQL matches the migrations and queries
+        working-directory: .
+        run: node tools/scripts/gen-check.mjs --sql-only
       - run: go vet ./...
       - run: test -z "$(gofmt -l .)"
       - run: go test -race ./...
+        env:
+          PAYMENTS_MIGRATION_TEST_DATABASE_URL: postgres://tsix:tsix-local-only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/payments_migration_test
 
   ts:
     needs: changes
@@ -200,10 +255,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/payments-core/go.mod
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        with:
+          version: "0.10.6"
+      - run: pnpm install --frozen-lockfile
       - run: npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml
+      - name: Generated OpenAPI code matches its contracts
+        run: node tools/scripts/gen-check.mjs --openapi-only
 
   agents-check:
     runs-on: ubuntu-latest
@@ -258,9 +324,24 @@ jobs:
           echo "jinja2==2.4.1" > planted-vuln/requirements.txt
           if osv-scanner scan source --recursive planted-vuln; then echo "osv-scanner missed a vulnerable package"; exit 1; fi
 
+  ledger-spike:
+    needs: changes
+    if: needs.changes.outputs.ledger_spike == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: docker compose -p tsix-rs07-form -f docs/research/rs-07-formance.compose.yaml up -d --wait
+      - run: node --test docs/research/rs-07-ledger.test.mjs
+      - if: always()
+        run: docker compose -p tsix-rs07-form -f docs/research/rs-07-formance.compose.yaml down --volumes
+
   all-green:
     if: always()
-    needs: [changes, program, rust, go, ts, python, contracts, agents-check, gitleaks, dependency-audit, security-selftest]
+    needs: [changes, program, rust, go, ts, python, contracts, ledger-spike, agents-check, gitleaks, dependency-audit, security-selftest]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any required job failed or was cancelled

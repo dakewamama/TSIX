@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dakewamama/TSIX/services/payments-core/db/migrations"
+	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -24,47 +24,23 @@ const maxEventBody = 64 << 10
 var deliveryID = regexp.MustCompile(`^[a-f0-9]{64}-(confirmed|finalized)$`)
 
 type Inbox struct {
-	db  *pgxpool.Pool
-	key []byte
+	queries *paymentsdb.Queries
+	key     []byte
 }
 
-func OpenInbox(ctx context.Context, databaseURL, secret string) (*Inbox, error) {
+func OpenInbox(ctx context.Context, db *pgxpool.Pool, secret string, allowMigrations bool) (*Inbox, error) {
 	encoded, ok := strings.CutPrefix(secret, "whsec_")
 	key, err := base64.StdEncoding.DecodeString(encoded)
 	if !ok || err != nil || len(key) < 24 {
 		return nil, errors.New("invalid Payments Core chain event secret")
 	}
-	if databaseURL == "" {
+	if db == nil {
 		return nil, errors.New("the Payments Core database is required for chain events")
 	}
-	db, err := pgxpool.New(ctx, databaseURL)
-	if err != nil {
-		return nil, errors.New("could not configure the Payments Core database")
+	if err := migrations.PrepareRuntime(ctx, db, allowMigrations); err != nil {
+		return nil, errors.New("Payments Core event inbox requires a compatible database schema")
 	}
-	if err := ensureInbox(ctx, db); err != nil {
-		db.Close()
-		return nil, errors.New("could not prepare the Payments Core event inbox")
-	}
-	return &Inbox{db: db, key: key}, nil
-}
-
-func ensureInbox(ctx context.Context, db *pgxpool.Pool) error {
-	tx, err := db.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin inbox migration: %w", err)
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(74246191)"); err != nil {
-		return fmt.Errorf("lock inbox migration: %w", err)
-	}
-	if _, err := tx.Exec(ctx, migrations.ChainEventInbox); err != nil {
-		return fmt.Errorf("apply inbox migration: %w", err)
-	}
-	return tx.Commit(ctx)
-}
-
-func (i *Inbox) Close() {
-	i.db.Close()
+	return &Inbox{queries: paymentsdb.New(db), key: key}, nil
 }
 
 func (i *Inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -95,17 +71,19 @@ func (i *Inbox) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		return
 	}
-	tag, err := i.db.Exec(r.Context(),
-		"INSERT INTO payments_webhooks.chain_event_inbox (delivery_id, body) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-		id, body)
+	rows, err := i.queries.InsertChainDelivery(r.Context(), paymentsdb.InsertChainDeliveryParams{
+		DeliveryID: id,
+		Body:       body,
+	})
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		var matches bool
-		err = i.db.QueryRow(r.Context(),
-			"SELECT body = $2 FROM payments_webhooks.chain_event_inbox WHERE delivery_id = $1", id, body).Scan(&matches)
+	if rows == 0 {
+		matches, err := i.queries.ChainDeliveryMatches(r.Context(), paymentsdb.ChainDeliveryMatchesParams{
+			DeliveryID: id,
+			Body:       body,
+		})
 		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return

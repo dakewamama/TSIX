@@ -20,7 +20,7 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0011](0011-go-payments-core.md) | Go for payments-core | Accepted | Dake | PC-01 |
 | [0012](0012-rust-agent-control-indexer.md) | Rust for agent-control and chain-indexer | Accepted | Alex | AC-01 |
 | [0013](0013-river-outbox-no-broker.md) | River jobs and transactional outbox instead of a message broker | Accepted | Dake | PC-07 |
-| [0014](0014-ledger-postgres-vs-formance.md) | Ledger: Postgres double-entry versus Formance | Proposed (decided by RS-07) | Dake | RS-07 |
+| [0014](0014-ledger-postgres-vs-formance.md) | Ledger: Postgres double-entry versus Formance | Accepted | Dake | RS-07 |
 | [0015](0015-agent-enforcement-swig-vs-vault.md) | Agent spending enforcement: Swig versus custom tsix_agent_vault | Proposed (decided by RS-01) | Jeremy | RS-01 |
 | [0016](0016-recurring-subscriptions-vs-custom.md) | Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority | Proposed (decided by RS-02) | Jeremy | RS-02 |
 | [0017](0017-routing-hyperswitch-vs-go.md) | Routing: Hyperswitch versus the Go routing engine | Proposed (decided by RS-06) | Dake | RS-06 |
@@ -42,3 +42,7 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0033](0033-indexer-signed-delivery.md) | Durable chain event delivery | Proposed | Alex | IX-02 |
 | [0034](0034-chain-event-consumer-inboxes.md) | Chain event consumer inboxes | Proposed | Alex | IX-02 |
 | [0035](0035-turnkey-rust-client.md) | Turnkey Rust client for Agent Control | Proposed | Alex | AC-06 |
+| [0036](0036-openapi-generation-toolchain.md) | Pin the OpenAPI generation toolchain | Proposed | Alex | F-08, PC-03, AP-02, AP-03 |
+| [0037](0037-payments-versioned-sql.md) | Version Payments Core migrations and queries | Proposed | Alex | PC-02 |
+| [0038](0038-payment-intent-http-contract.md) | Payment intent HTTP contract | Proposed | Alex | PC-03 |
+| [0039](0039-payments-merchant-api-keys.md) | Merchant API keys for Payments Core | Proposed | Alex | PC-04 |

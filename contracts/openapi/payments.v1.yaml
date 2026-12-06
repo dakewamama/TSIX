@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: TSIX Payments API
   version: 0.1.0
-  description: Payment intents, routing, ramps, subscriptions, settlement and reconciliation. Endpoints land in PC-03.
+  description: Payments Core health probes and payment intent operations.
   contact:
     name: TSIX Team 6
     url: https://github.com/dakewamama/TSIX
@@ -16,6 +16,8 @@ security: []
 tags:
   - name: health
     description: Service health
+  - name: payment-intents
+    description: Create and read payment intents.
 paths:
   /healthz:
     get:
@@ -30,7 +32,155 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Health"
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Readiness check
+      description: Checks whether the configured database is available.
+      tags: [health]
+      responses:
+        "200":
+          description: The service is ready.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+        "503":
+          description: A required dependency is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Readiness"
+  /v1/payment_intents:
+    post:
+      operationId: createPaymentIntent
+      summary: Create an immediate payment intent
+      description: Requires intents:write. The organization and agent, when applicable, come from the authenticated caller.
+      tags: [payment-intents]
+      security:
+        - MerchantKey: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Reuse the same key with the same body to replay a completed request.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentIntent"
+      responses:
+        "201":
+          description: Created payment intent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentResponse"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: A request with this idempotency key is still in progress.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "413":
+          description: The payment intent request body exceeds 8 KiB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "422":
+          description: The request terms are invalid or the same idempotency key was used with a different body.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "501":
+          $ref: "#/components/responses/IntentsUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/payment_intents/{intent_id}:
+    get:
+      operationId: getPaymentIntent
+      summary: Read a payment intent
+      description: Requires intents:read. Returns the latest revision and lifecycle status for the authenticated organization.
+      tags: [payment-intents]
+      security:
+        - MerchantKey: []
+      parameters:
+        - name: intent_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/RecordId"
+      responses:
+        "200":
+          description: The current payment intent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentIntentResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: The intent could not be found for the authenticated organization.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "501":
+          $ref: "#/components/responses/IntentsUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
 components:
+  securitySchemes:
+    MerchantKey:
+      type: http
+      scheme: bearer
+      description: Payments Core merchant API key.
+  responses:
+    InvalidRequest:
+      description: The request could not be parsed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    Unauthorized:
+      description: The API key is missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    Forbidden:
+      description: The API key does not permit the operation.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    IntentsUnavailable:
+      description: Payment intent operations are unavailable in this deployment.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    AuthenticationUnavailable:
+      description: Merchant authentication is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
   schemas:
     Health:
       type: object
@@ -39,3 +189,97 @@ components:
         status:
           type: string
           enum: [ok]
+    Readiness:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ready, unavailable]
+    RecordId:
+      type: string
+      minLength: 1
+      maxLength: 128
+    BaseUnitAmount:
+      type: string
+      pattern: "^(0|[1-9][0-9]{0,19})$"
+      description: Unsigned 64-bit integer base units, represented as a decimal string.
+    SolanaAddress:
+      type: string
+      pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+    SolanaNetwork:
+      type: string
+      enum: [solana-devnet, solana-localnet]
+    CreatePaymentIntent:
+      type: object
+      additionalProperties: false
+      required: [amount, asset, network, destination, expires_at]
+      properties:
+        amount:
+          $ref: "#/components/schemas/BaseUnitAmount"
+        asset:
+          $ref: "#/components/schemas/SolanaAddress"
+        network:
+          $ref: "#/components/schemas/SolanaNetwork"
+        destination:
+          $ref: "#/components/schemas/SolanaAddress"
+        purpose:
+          type: string
+          maxLength: 500
+        expires_at:
+          type: string
+          format: date-time
+    PaymentIntent:
+      type: object
+      additionalProperties: false
+      required: [intent_id, revision, organization_id, amount, asset, network, destination, expires_at, idempotency_key, payment_mode]
+      properties:
+        intent_id:
+          $ref: "#/components/schemas/RecordId"
+        revision:
+          type: integer
+          minimum: 1
+        organization_id:
+          $ref: "#/components/schemas/RecordId"
+        amount:
+          $ref: "#/components/schemas/BaseUnitAmount"
+        asset:
+          $ref: "#/components/schemas/SolanaAddress"
+        network:
+          $ref: "#/components/schemas/SolanaNetwork"
+        destination:
+          $ref: "#/components/schemas/SolanaAddress"
+        purpose:
+          type: string
+          maxLength: 500
+        expires_at:
+          type: string
+          format: date-time
+        idempotency_key:
+          type: string
+          minLength: 1
+          maxLength: 255
+        payment_mode:
+          type: string
+          enum: [immediate, metered_session]
+        agent_id:
+          $ref: "#/components/schemas/RecordId"
+    PaymentIntentResponse:
+      type: object
+      additionalProperties: false
+      required: [intent, status]
+      properties:
+        intent:
+          $ref: "#/components/schemas/PaymentIntent"
+        status:
+          type: string
+          enum: [requires_payment, processing, requires_action, succeeded, expired, canceled, failed, refund_pending, refunded]
+    PaymentError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

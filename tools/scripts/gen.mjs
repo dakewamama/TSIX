@@ -1,7 +1,4 @@
 // Regenerates every client from contracts/ and program IDLs.
-// Generators are wired in as their issues land (CP-08 Codama, PC-03 oapi-codegen,
-// AP-02 hey-api, AP-03 openapi-python-client). Unwired targets print the plan.
-//
 // clients/ is fully generated, manifests included: edit the templates here, never the output.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,12 +17,6 @@ const programs = [
     js: { dir: "clients/agent-payments/js", name: "@tsix/agent-payments-client" },
     rust: { dir: "clients/agent-payments/rust", name: "tsix-agent-payments-client" },
   },
-];
-
-const pending = [
-  { source: "contracts/openapi/payments.v1.yaml", output: "services/payments-core/internal/gen", tool: "oapi-codegen", issue: "PC-03" },
-  { source: "contracts/openapi/*.v1.yaml", output: "sdks/ts/src/generated", tool: "@hey-api/openapi-ts", issue: "AP-02" },
-  { source: "contracts/openapi/*.v1.yaml", output: "sdks/python/src/tsix/_generated", tool: "openapi-python-client", issue: "AP-03" },
 ];
 
 function write(path, content) {
@@ -229,14 +220,41 @@ async function renderCodama(p) {
   console.log(`[gen] Codama: ${p.idl} -> ${p.js.dir}, ${p.rust.dir}`);
 }
 
-for (const p of programs) {
-  if (!existsSync(join(root, p.idl))) {
-    console.error(`[gen] ${p.idl} is missing. Run \`mise run build:program\` first.`);
-    process.exit(1);
-  }
-  await renderCodama(p);
+const modes = process.argv.slice(2).filter((argument) => argument !== "--");
+if (modes.length > 1 || modes.some((mode) => !["--program-only", "--openapi-only", "--sql-only"].includes(mode))) {
+  console.error("Usage: node tools/scripts/gen.mjs [--program-only | --openapi-only | --sql-only]");
+  process.exit(1);
 }
 
-for (const t of pending) {
-  console.log(`[gen] ${t.tool}: ${t.source} -> ${t.output} (not wired yet, ${t.issue})`);
+if (!modes.length || modes.includes("--program-only")) {
+  for (const p of programs) {
+    if (!existsSync(join(root, p.idl))) {
+      console.error(`[gen] ${p.idl} is missing. Run \`mise run build:program\` first.`);
+      process.exit(1);
+    }
+    await renderCodama(p);
+  }
+}
+
+if (!modes.length || modes.includes("--openapi-only")) {
+  const go = spawnSync("go", [
+    "run", "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2",
+    "-config", "services/payments-core/oapi-codegen.yaml", "contracts/openapi/payments.v1.yaml",
+  ], {
+    cwd: root,
+    env: process.platform === "win32" ? { ...process.env, CGO_ENABLED: "0" } : process.env,
+    stdio: "inherit",
+  });
+  if (go.error) throw go.error;
+  if (go.status !== 0) throw new Error("[gen] Payments Core server generation failed");
+
+  const { generateTypeScriptClients } = await import("../../sdks/ts/generate.mjs");
+  const { generatePythonClients } = await import("./gen-python.mjs");
+  await generateTypeScriptClients(root);
+  generatePythonClients(root);
+}
+
+if (!modes.length || modes.includes("--sql-only")) {
+  const { generatePaymentsQueries } = await import("./gen-sql.mjs");
+  generatePaymentsQueries(root);
 }

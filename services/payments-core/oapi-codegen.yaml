@@ -1,0 +1,6 @@
+package: gen
+generate:
+  models: true
+  chi-server: true
+  strict-server: true
+output: services/payments-core/internal/gen/payments.gen.go
