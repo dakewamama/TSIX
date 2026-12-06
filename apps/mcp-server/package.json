@@ -3,9 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TSIX MCP server (AP-04). Placeholder until the MCP SDK is adopted.",
+  "description": "TSIX MCP server for read-only payment tools over stdio.",
   "scripts": {
-    "lint": "node --check src/index.js",
+    "lint": "node --check src/index.js && node --check src/stdio.js",
+    "start": "node src/stdio.js",
     "test": "node --test"
   },
   "dependencies": {
