@@ -14,4 +14,17 @@ An independent read of the published devnet transactions used `getTransaction` w
 
 The earlier harness could report a refusal after a successful transaction or an unrelated error. The updated harness requires signed simulation, the expected error at the Swig instruction index, and Swig as the first failed program in the logs. Refusal attempts do not broadcast. [Regression tests](../../tools/scripts/test/swig-refusal.test.mjs)
 
-The finalized reads verify the transfer and revoke transactions. The two refusals remain historical preflight observations until a fresh run passes the stricter harness. A later refusal applies after revocation is processed. A revocation cannot cancel an earlier transfer that already landed.
+## Isolated replay
+
+On 2026-12-07, the updated harness passed against Surfpool `1.6.1` on loopback with a read-only devnet datasource. The harness generated an ephemeral payer. The validator ran with automatic deployments disabled. The four RS-01 package pins ran from a temporary directory with TSIX's existing `ws` `8.23.1` peer.
+
+| Check | Result |
+|---|---|
+| Role 1 authorized spend | The merchant received `40000000` base units. |
+| Role 1 over-limit spend | Swig refused the `70000000`-unit attempt with `3011`. The merchant balance stayed at `40000000`. |
+| Program and destination limits | Swig refused each with `3006`. |
+| Recurring limit | Swig returned `InsufficientFunds` while the wallet held enough tokens. The next window accepted the spend. |
+| Session expiry | Swig refused the expired session with `3014`. |
+| Role 1 after revocation | The root revocation succeeded. Swig refused the next signed attempt under role 1 with `12`. |
+
+The six refusal cases passed signed simulation. The accepted payment and revocation ran on the isolated validator. A later refusal applies after revocation is processed. A revocation cannot cancel an earlier transfer that already landed.
