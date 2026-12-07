@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { assertProgramRefusal } from "./rs-01-refusal.mjs";
 
 const DECIMALS = 6;
 const RPC_PORT = 18999;
@@ -51,6 +52,7 @@ const {
   createSolanaRpcSubscriptions,
   createTransactionMessage,
   generateKeyPairSigner,
+  getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
   pipe,
   sendAndConfirmTransactionFactory,
@@ -104,7 +106,7 @@ async function waitFor(fn, label, timeoutMs = 60_000) {
   throw new Error(`Timed out waiting for ${label}`);
 }
 
-async function sendIxs(rpc, sendAndConfirm, payer, ixs, extraSigners = []) {
+async function signIxs(rpc, payer, ixs, extraSigners = []) {
   const { value: latestBlockhash } = await rpc.getLatestBlockhash().send();
   const txMessage = pipe(
     createTransactionMessage({ version: 0 }),
@@ -116,8 +118,13 @@ async function sendIxs(rpc, sendAndConfirm, payer, ixs, extraSigners = []) {
   const keyPairs = [payer.keyPair, ...extraSigners.map((s) => s.keyPair)];
   const signedTx = await signTransaction(keyPairs, compiled);
   assertIsFullySignedTransaction(signedTx);
+  return { ...signedTx, lifetimeConstraint: latestBlockhash };
+}
+
+async function sendIxs(rpc, sendAndConfirm, payer, ixs, extraSigners = []) {
+  const signedTx = await signIxs(rpc, payer, ixs, extraSigners);
   const sig = getSignatureFromTransaction(signedTx);
-  await sendAndConfirm({ ...signedTx, lifetimeConstraint: latestBlockhash }, { commitment: "confirmed" });
+  await sendAndConfirm(signedTx, { commitment: "confirmed" });
   return sig;
 }
 
@@ -131,15 +138,16 @@ function extractError(err) {
   return parts.join(" | ");
 }
 
-async function expectRefused(label, fn) {
-  try {
-    const sig = await fn();
-    throw new Error(`${label}: expected refusal, but succeeded with ${sig}`);
-  } catch (err) {
-    const msg = extractError(err);
-    console.log(`REFUSED [PASS] ${label}: ${msg}`);
-    return msg;
-  }
+async function expectRefused(label, error, rpc, payer, ixs, extraSigners) {
+  const program = SWIG_PROGRAM_ADDRESS;
+  const instructionIndex = ixs.findIndex((instruction) => instruction.programAddress === program);
+  assert.notEqual(instructionIndex, -1, `${label}: no Swig instruction`);
+  const signedTx = await signIxs(rpc, payer, ixs, extraSigners);
+  const { value } = await rpc.simulateTransaction(getBase64EncodedWireTransaction(signedTx), {
+    commitment: "confirmed", encoding: "base64", sigVerify: true,
+  }).send();
+  assertProgramRefusal(value, { program, instructionIndex, error });
+  console.log(`REFUSED [PASS] ${label}: ${error}`);
 }
 
 async function tokenBalance(rpc, ata) {
@@ -309,26 +317,24 @@ async function runSuite(rpcUrl, payerKeypairPath) {
     amount: 70_000_000n,
     decimals: DECIMALS,
   });
-  await expectRefused("token_limit_exceeded", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role1.id, [transfer70Ix], false, { payer: root.address }),
-      [agentSpend],
-    ),
+  await expectRefused(
+    "token_limit_exceeded",
+    3011,
+    rpc,
+    root,
+    await getSignInstructions(swig, role1.id, [transfer70Ix], false, { payer: root.address }),
+    [agentSpend],
   );
   assert.equal(await tokenBalance(rpc, merchantAAta), 40_000_000n);
 
   const solIx = getTransferSolInstruction({ source: walletAddress, destination: merchantA.address, amount: 1_000_000n });
-  await expectRefused("program_allowlist_refuses_system_program", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role1.id, [solIx], false, { payer: root.address }),
-      [agentSpend],
-    ),
+  await expectRefused(
+    "program_allowlist_refuses_system_program",
+    3006,
+    rpc,
+    root,
+    await getSignInstructions(swig, role1.id, [solIx], false, { payer: root.address }),
+    [agentSpend],
   );
 
   // 2. TokenRecurringLimit (50_000_000 per 8 slots)
@@ -376,14 +382,14 @@ async function runSuite(rpcUrl, payerKeypairPath) {
     amount: 20_000_000n,
     decimals: DECIMALS,
   });
-  await expectRefused("recurring_window_exhausted", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role2.id, [rec20Ix], false, { payer: root.address }),
-      [agentRecurring],
-    ),
+  assert.ok((await tokenBalance(rpc, swigAta)) >= 20_000_000n, "The wallet must be able to fund the attempted spend");
+  await expectRefused(
+    "recurring_window_exhausted",
+    "InsufficientFunds",
+    rpc,
+    root,
+    await getSignInstructions(swig, role2.id, [rec20Ix], false, { payer: root.address }),
+    [agentRecurring],
   );
 
   const slotBeforeWait = await rpc.getSlot({ commitment: "confirmed" }).send();
@@ -446,14 +452,13 @@ async function runSuite(rpcUrl, payerKeypairPath) {
     amount: 10_000_000n,
     decimals: DECIMALS,
   });
-  await expectRefused("destination_limit_refuses_merchantB", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role3.id, [destDisallowedIx], false, { payer: root.address }),
-      [agentDest],
-    ),
+  await expectRefused(
+    "destination_limit_refuses_merchantB",
+    3006,
+    rpc,
+    root,
+    await getSignInstructions(swig, role3.id, [destDisallowedIx], false, { payer: root.address }),
+    [agentDest],
   );
 
   // 4. Delegated execution via Ed25519Session
@@ -506,14 +511,13 @@ async function runSuite(rpcUrl, payerKeypairPath) {
     async () => (await rpc.getSlot({ commitment: "confirmed" }).send()) > sessStartSlot + 9n,
     "session expiry",
   );
-  await expectRefused("session_expired_refused", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role4.id, [sessionIx], false, { payer: root.address }),
-      [sessionKey],
-    ),
+  await expectRefused(
+    "session_expired_refused",
+    3014,
+    rpc,
+    root,
+    await getSignInstructions(swig, role4.id, [sessionIx], false, { payer: root.address }),
+    [sessionKey],
   );
 
   // 5. Authorization lock probe (verifies ManageAuthorizationLocks gating on devnet bytecode)
@@ -554,14 +558,13 @@ async function runSuite(rpcUrl, payerKeypairPath) {
     amount: 1_000_000n,
     decimals: DECIMALS,
   });
-  await expectRefused("revoked_role_refused_on_next_tx", async () =>
-    sendIxs(
-      rpc,
-      sendAndConfirm,
-      root,
-      await getSignInstructions(swig, role1.id, [postRevokeIx], false, { payer: root.address }),
-      [agentSpend],
-    ),
+  await expectRefused(
+    "revoked_role_refused_on_next_tx",
+    12,
+    rpc,
+    root,
+    await getSignInstructions(swig, role1.id, [postRevokeIx], false, { payer: root.address }),
+    [agentSpend],
   );
 
   console.log("ALL CHECKS PASSED");
