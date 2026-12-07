@@ -47,6 +47,8 @@ Note on `@swig-wallet/kit@3.0.0` dependency range: its `package.json` declares `
 
 ## Observed test evidence
 
+The refusal rows record the original preflight observations. The original harness could count an unexpected outcome as a refusal. The updated harness requires matching simulation errors and Swig program logs. See [RS-09](rs-09-delegated-payment.md) for independent checks of the finalized payment and revocation.
+
 Executed via `node docs/research/rs-01-swig.mjs --sdk-dir /tmp/swig-rs01-devnet --url devnet --payer /tmp/swig-rs01-devnet/funder.json` on Solana devnet (`https://api.devnet.solana.com`) against `swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`:
 
 - Swig account: [`2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM`](https://explorer.solana.com/address/2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM?cluster=devnet)
