@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
@@ -58,7 +59,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	var keys merchants.Keys
 	var retries runPaymentOnce
+	var getIntent getStoredPaymentIntent
 	if db != nil {
+		getIntent = paymentsdb.New(db).GetStoredPaymentIntent
 		keys = merchants.NewKeys(db)
 		store := idempotency.NewStore(db)
 		retries = store.Run
@@ -75,7 +78,7 @@ func run(ctx context.Context, args []string) error {
 	}
 
 	mux := chi.NewRouter()
-	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries)
+	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries, getIntent)
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		migrationMode := os.Getenv("PAYMENTS_CORE_MIGRATION_MODE")
 		if migrationMode != "" && migrationMode != "auto" && migrationMode != "external" {

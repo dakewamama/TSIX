@@ -18,7 +18,7 @@ func TestHandlerReturnsOK(t *testing.T) {
 	registerPublicRoutes(handler, func(context.Context) error {
 		t.Fatal("liveness must not ping the database")
 		return nil
-	}, "test", nil, nil)
+	}, "test", nil, nil, nil)
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 
 	if rec.Code != http.StatusOK {
@@ -51,7 +51,7 @@ func TestReadinessHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler := chi.NewRouter()
-			registerPublicRoutes(handler, tc.ping, "test", nil, nil)
+			registerPublicRoutes(handler, tc.ping, "test", nil, nil, nil)
 			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
 			if rec.Code != tc.code || strings.TrimSpace(rec.Body.String()) != tc.body {
 				t.Fatalf("got response %d %q, want %d %q", rec.Code, rec.Body.String(), tc.code, tc.body)
