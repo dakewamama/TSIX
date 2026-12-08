@@ -10,7 +10,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step | Date (WAT) | Commit | Scope | Verification Status |
 |---|---|---|---|---|
 | Step 0 | 2026-12-08 00:53:42 - 00:58:17 WAT | `ad21200` | Repo recon, branch lock, hook setup, toolchain audit | PASS (paused for ownership and toolchain sync) |
-| Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | pending (this commit) | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
+| Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | `f73b54d` | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
+| Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | pending (this commit) | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
 
 ---
 
@@ -104,3 +105,62 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
    - Result: PASS (`Build completed successfully (10 jobs).`, 0 errors, 0 warnings).
 2. `grep -rnE 'sorry|admit|axiom' docs/formal/spending_authority/SpendingAuthority docs/formal/spending_authority/SpendingAuthority.lean`
    - Result: PASS (`zero sorry/admit/axiom`).
+
+---
+
+## Step 2: Global Invariants, Zero-Sorry Proofs, and Axiom Verdict Gate
+
+- **Start time**: `2026-12-08 13:54:58 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-08 14:13:08 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Pre-proof hardenings applied**:
+  - Added `Error.invalidInitialState` and `Error.invalidMint` to `SpendingAuthority/Errors.lean`.
+  - Added `mint : Pubkey` parameter and `mint == policy.mint` enforcement to `deposit`, `directPay`, `settleSession`, and `withdrawUnreserved` (matching `grantAgent`), proving wrong-mint rejection inside Lean.
+  - Enforced empty initial state (`vaultBalance == 0`, `grants == []`, `sessions == []`, `receipts == []`) in `initializePolicy`, and `policy.isSome` with `checkedAdd` in `strayDeposit`.
+  - Derived `LawfulBEq` automatically via `DecidableEq` on all model structs and enums, and wrote transition guards with explicit `match` and `if ... then ... else ...` branches for direct kernel reduction.
+
+### Files Created and Modified
+
+- Modified `docs/formal/spending_authority/SpendingAuthority/Errors.lean`
+- Modified `docs/formal/spending_authority/SpendingAuthority/State.lean`
+- Modified `docs/formal/spending_authority/SpendingAuthority/Transitions.lean`
+- Modified `docs/formal/spending_authority/SpendingAuthority.lean`
+- Created `docs/formal/spending_authority/SpendingAuthority/Invariants.lean`
+- Created `docs/formal/spending_authority/SpendingAuthority/Proofs.lean`
+- Created `docs/formal/spending_authority/SpendingAuthority/Verdict.lean`
+
+### Top-Level Theorems Verified (25 Total)
+
+1. `initialState_wellFormed`
+2. `initializePolicy_preserves_wellFormed`
+3. `deposit_preserves_wellFormed`
+4. `grantAgent_preserves_wellFormed`
+5. `directPay_preserves_wellFormed`
+6. `reserveSession_preserves_wellFormed`
+7. `settleSession_preserves_wellFormed`
+8. `revokeAgent_preserves_wellFormed`
+9. `closeSession_preserves_wellFormed`
+10. `withdrawUnreserved_preserves_wellFormed`
+11. `strayDeposit_preserves_wellFormed`
+12. `step_preserves_wellFormed`
+13. `trace_preserves_wellFormed`
+14. `directPay_replay_impossible`
+15. `reserveSession_replay_impossible`
+16. `revoked_grant_blocks_directPay`
+17. `revoked_grant_directPay_returns_grantInactive`
+18. `revoked_grant_blocks_reserveSession`
+19. `revoked_grant_reserveSession_returns_grantInactive`
+20. `revoked_grant_allows_settle_and_close`
+21. `terminal_session_immutable`
+22. `strayDeposit_preserves_caps`
+23. `withdrawUnreserved_preserves_solvency`
+24. `non_legacy_spl_rejected`
+25. `wrong_mint_rejected`
+
+### Commands Run and Results
+
+1. `lake clean && time lake build` (in `docs/formal/spending_authority`)
+   - Result: PASS (`Build completed successfully (16 jobs).`, `real 0m9.759s`, 0 errors, 0 warnings).
+2. `grep -rnE '\bsorry\b|\badmit\b|^\s*axiom\b' docs/formal/spending_authority/SpendingAuthority docs/formal/spending_authority/SpendingAuthority.lean`
+   - Result: PASS (0 matches).
+3. `lake env lean SpendingAuthority/Verdict.lean` axiom gate
+   - Result: PASS (all 25 theorems depend only on standard Lean kernel axioms `propext`, `Classical.choice`, `Quot.sound`, or none; 0 `sorryAx`, 0 custom axioms).

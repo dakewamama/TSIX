@@ -14,9 +14,8 @@ def POLICY_VERSION : Nat := 1
 
 /-- Checked unsigned 64-bit addition returning arithmeticOverflow if the sum exceeds U64_MAX. -/
 def checkedAdd (a b : Nat) : Except Error Nat :=
-  let s := a + b
-  if s <= U64_MAX then
-    .ok s
+  if a + b <= U64_MAX then
+    .ok (a + b)
   else
     .error .arithmeticOverflow
 
@@ -32,38 +31,38 @@ inductive TokenProgram where
   | legacySpl
   | token2022
   | other (id : Pubkey)
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Lifecycle state of a spending session. Settled and Closed are terminal. -/
 inductive SessionStatus where
   | Open
   | Settled
   | Closed
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Canonical PDA seed tuple for Policy: ["policy", owner, policy_id]. -/
 structure PolicyKey where
   owner : Pubkey
   policyId : PolicyId
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Canonical PDA seed tuple for Grant: ["grant", policy, agent]. -/
 structure GrantKey where
   policy : PolicyKey
   agent : Pubkey
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Canonical PDA seed tuple for Session: ["session", grant, session_id]. -/
 structure SessionKey where
   grant : GrantKey
   sessionId : SessionId
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Canonical PDA seed tuple for PaymentReceipt: ["receipt", grant, payment_id]. -/
 structure ReceiptKey where
   grant : GrantKey
   paymentId : PaymentId
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 /-- Organization-level shared spending policy account. -/
 structure Policy where
@@ -76,7 +75,7 @@ structure Policy where
   reserved : Nat
   version : Nat
   bump : Nat
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Policy.key (p : Policy) : PolicyKey :=
   { owner := p.owner, policyId := p.policyId }
@@ -91,7 +90,7 @@ structure Grant where
   reserved : Nat
   active : Bool
   bump : Nat
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Grant.key (g : Grant) : GrantKey :=
   { policy := g.policy, agent := g.agent }
@@ -105,7 +104,7 @@ structure Session where
   expiresAt : Timestamp
   status : SessionStatus
   bump : Nat
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def Session.key (sess : Session) : SessionKey :=
   { grant := sess.grant, sessionId := sess.sessionId }
@@ -117,7 +116,7 @@ structure PaymentReceipt where
   recipientTokenAccount : Pubkey
   amount : Nat
   bump : Nat
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def PaymentReceipt.key (r : PaymentReceipt) : ReceiptKey :=
   { grant := r.grant, paymentId := r.paymentId }
@@ -130,7 +129,7 @@ structure WorldState where
   grants : List Grant
   sessions : List Session
   receipts : List PaymentReceipt
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 def WorldState.empty : WorldState :=
   { policy := none

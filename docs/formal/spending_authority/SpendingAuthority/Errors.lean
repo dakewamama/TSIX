@@ -5,7 +5,9 @@ namespace SpendingAuthority
 inductive Error where
   | policyAlreadyInitialized
   | policyNotInitialized
+  | invalidInitialState
   | unsupportedTokenProgram
+  | invalidMint
   | invalidLimit
   | invalidAmount
   | invalidBump
@@ -26,6 +28,6 @@ inductive Error where
   | grantLimitExceeded
   | insufficientUnreservedLiquidity
   | arithmeticOverflow
-  deriving Repr, DecidableEq, BEq
+  deriving Repr, DecidableEq
 
 end SpendingAuthority

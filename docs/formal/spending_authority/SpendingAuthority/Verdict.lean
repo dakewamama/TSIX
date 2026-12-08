@@ -1,0 +1,29 @@
+import SpendingAuthority.Proofs
+
+open SpendingAuthority
+
+#print axioms initialState_wellFormed
+#print axioms initializePolicy_preserves_wellFormed
+#print axioms deposit_preserves_wellFormed
+#print axioms grantAgent_preserves_wellFormed
+#print axioms directPay_preserves_wellFormed
+#print axioms reserveSession_preserves_wellFormed
+#print axioms settleSession_preserves_wellFormed
+#print axioms revokeAgent_preserves_wellFormed
+#print axioms closeSession_preserves_wellFormed
+#print axioms withdrawUnreserved_preserves_wellFormed
+#print axioms strayDeposit_preserves_wellFormed
+#print axioms step_preserves_wellFormed
+#print axioms trace_preserves_wellFormed
+#print axioms directPay_replay_impossible
+#print axioms reserveSession_replay_impossible
+#print axioms revoked_grant_blocks_directPay
+#print axioms revoked_grant_directPay_returns_grantInactive
+#print axioms revoked_grant_blocks_reserveSession
+#print axioms revoked_grant_reserveSession_returns_grantInactive
+#print axioms revoked_grant_allows_settle_and_close
+#print axioms terminal_session_immutable
+#print axioms strayDeposit_preserves_caps
+#print axioms withdrawUnreserved_preserves_solvency
+#print axioms non_legacy_spl_rejected
+#print axioms wrong_mint_rejected
