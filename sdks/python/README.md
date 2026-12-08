@@ -19,3 +19,15 @@ Pass the uppercase HTTP method, exact percent-encoded path and query, raw body b
 ## Webhook deliveries
 
 Pass the raw delivery bytes, original header mapping and endpoint's `whsec_` secret to `verify_webhook` before parsing the body. Use the authenticated `webhook-id` to deduplicate accepted deliveries. Verification accepts Standard Webhooks v1 HMAC-SHA256 signatures and timestamps within five minutes of the receiver clock.
+
+## OpenAI Agents SDK tools
+
+Install the `tsix[openai-agents]` extra and pass an authenticated Payments client to `tsix.openai_agents.payment_tools`. The default list holds the read-only `get_payment_status` tool. Pass a `PaymentRequestPolicy` to add `create_payment_request`. The policy fixes the destination, network, expiry and the allowed mints with a maximum base-unit amount for each. The model supplies only the amount, an allowed mint, an optional purpose and an explicit `idempotency_key`. A retry with the same key and arguments sends the original body again. The tools validate every argument before a request and return fixed messages instead of upstream error details.
+
+The example agent in `examples/openai_agents_payments.py` runs from the repository root:
+
+1. Set `TSIX_PAYMENTS_BASE_URL` to an HTTPS or loopback HTTP Payments endpoint and `TSIX_PAYMENTS_TOKEN` to a merchant key. Status reads need the `intents:read` scope.
+2. To allow payment requests, also set `TSIX_PAYMENT_DESTINATION`, `TSIX_PAYMENT_MINT` and `TSIX_PAYMENT_MAX_AMOUNT`. The key then also needs `intents:write`.
+3. Set `OPENAI_API_KEY` and run `uv run --all-packages python sdks/python/examples/openai_agents_payments.py "What is the status of pi_123?"`.
+
+The example disables Agents SDK tracing so payment data is not exported. Importing the example or building its agent does not need an OpenAI key.
