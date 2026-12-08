@@ -15,7 +15,7 @@ Agents reach TSIX through MCP. The current MCP specification (2026-07-28) is sta
 - `apps/mcp-server` uses `@modelcontextprotocol/server` 2.4.0 and Zod 4.6.7 for tool schemas. Stdio protocol tests use `@modelcontextprotocol/client` 2.4.0. The hosted transport will use Hono.
 - Transports: stdio for local clients, stateless Streamable HTTP for hosted use.
 - HTTP auth: OAuth 2.1 resource server, tokens scoped to one agent and to scopes such as `payments:read` and `payments:execute`.
-- The server holds no signing keys. The first stdio tool reads payment status with a merchant key scoped to `intents:read`. Hosted tools will use agent-scoped credentials.
+- The server holds no signing keys. It forwards to agent-control and payments-core with the agent's credentials.
 - Tools: get_budget, list_policies, create_payment_request, inspect_payment, pay, get_payment_status, get_approval_status, list_transactions. No tool edits policy or accepts arbitrary transactions. `pay` returns an approval handoff when approval is required.
 
 ## Alternatives considered
@@ -32,5 +32,6 @@ Agents reach TSIX through MCP. The current MCP specification (2026-07-28) is sta
 ## References
 
 - docs/architecture/system-design.md section 6
+- [0043](0043-mcp-stdio-read-credential.md) amends the credential rule for the stdio read tool
 - [MCP TypeScript SDK 2.4.0](https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.4.0)
 - [SDK stdio transport](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.4.0/docs/serving/stdio.md)
