@@ -1,4 +1,5 @@
 import SpendingAuthority.Proofs
+import SpendingAuthority.Witness
 
 open SpendingAuthority
 
@@ -27,3 +28,4 @@ open SpendingAuthority
 #print axioms withdrawUnreserved_preserves_solvency
 #print axioms non_legacy_spl_rejected
 #print axioms wrong_mint_rejected
+#print axioms lifecycle_trace_non_vacuous

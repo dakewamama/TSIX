@@ -11,7 +11,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 |---|---|---|---|---|
 | Step 0 | 2026-12-08 00:53:42 - 00:58:17 WAT | `ad21200` | Repo recon, branch lock, hook setup, toolchain audit | PASS (paused for ownership and toolchain sync) |
 | Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | `f73b54d` | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
-| Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | pending (this commit) | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
+| Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | `5443d91` | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
+| Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | pending (this commit) | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
 
 ---
 
@@ -164,3 +165,36 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
    - Result: PASS (0 matches).
 3. `lake env lean SpendingAuthority/Verdict.lean` axiom gate
    - Result: PASS (all 25 theorems depend only on standard Lean kernel axioms `propext`, `Classical.choice`, `Quot.sound`, or none; 0 `sorryAx`, 0 custom axioms).
+
+---
+
+## Step 3: Non-Vacuity Witness, Proof Ledger, TCB Boundary, and Traceability
+
+- **Start time**: `2026-12-08 14:20:48 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-08 14:27:44 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Deliverables added**:
+  - `SpendingAuthority/Witness.lean` proving `lifecycle_trace_non_vacuous` over a concrete 12-step sequence exercising all 10 transitions (`initializePolicy`, `deposit`, `grantAgent`, `directPay`, `reserveSession`, `revokeAgent`, `settleSession` partial capture after revoke, `grantAgent` agent2, `reserveSession` s2, `closeSession` s2 at exact expiry by bystander, `strayDeposit`, `withdrawUnreserved`), reaching `vaultBalance = 300`, `spent = 330`, `reserved = 0`, `WellFormed finalState`.
+  - Updated `SpendingAuthority/Verdict.lean` and `SpendingAuthority.lean` to include `lifecycle_trace_non_vacuous` in the `#print axioms` gate (26/26 theorems).
+  - `INVARIANTS.md` specifying `WellFormed`, the Trusted Computing Base (TCB), and explicit "What Is Not Promised" boundaries.
+  - `PROOFS.md` indexing all 26 theorems with modules, plain English statements, reported axioms, and ADR 0015 consumption guidance.
+  - `properties.json` mapping `REQ-01` through `REQ-49` plus `RT-07` (50 entries) to verification layers, exact Lean theorem names, and planned Rust targets.
+  - `check_ledger.mjs` cross-checking `properties.json` coverage, layer honesty, `Proofs.lean`/`Witness.lean` declarations, and `Verdict.lean` axiom checks.
+
+### Files Created and Modified
+
+- Created `docs/formal/spending_authority/SpendingAuthority/Witness.lean`
+- Modified `docs/formal/spending_authority/SpendingAuthority/Verdict.lean`
+- Modified `docs/formal/spending_authority/SpendingAuthority.lean`
+- Created `docs/formal/spending_authority/INVARIANTS.md`
+- Created `docs/formal/spending_authority/PROOFS.md`
+- Created `docs/formal/spending_authority/properties.json`
+- Created `docs/formal/spending_authority/check_ledger.mjs`
+
+### Commands Run and Results
+
+1. `lake build` (in `docs/formal/spending_authority`)
+   - Result: PASS (`Build completed successfully (18 jobs).`, 0 errors, 0 warnings).
+2. `lake env lean SpendingAuthority/Verdict.lean` axiom gate
+   - Result: PASS (26/26 theorems checked, 0 `sorryAx`, 0 custom axioms, 0 `trustCompiler`/`ofReduceBool`).
+3. `node check_ledger.mjs` (in `docs/formal/spending_authority`)
+   - Result: PASS (`50/50 entries verified`: `lean_proven: 45`, `solana_wrapper_tcb (total): 20`, `solana_wrapper_tcb (only): 5`, `lean_proven + solana_wrapper_tcb (joint): 15`, `rust_engine_unit: 44`, `rust_stateful_fuzz: 28`, `unique Lean theorems referenced: 26/26`).

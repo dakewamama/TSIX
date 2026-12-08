@@ -1,0 +1,407 @@
+{
+  "schema_version": 1,
+  "protocol": "Shared Stablecoin Spending Authority",
+  "lean_toolchain": "leanprover/lean4:v4.36.0",
+  "properties": [
+    {
+      "id": "REQ-01",
+      "instruction": "IX-01",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["initializePolicy_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_01_initialize_policy_unique_and_non_reinitializable",
+      "notes": "Owner creates policy once per (owner, policy_id); duplicate initialization fails with policyAlreadyInitialized."
+    },
+    {
+      "id": "REQ-02",
+      "instruction": "IX-01",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["initializePolicy_preserves_wellFormed", "step_preserves_wellFormed"],
+      "rust_target": "req_02_policy_lifetime_limit_positive_and_immutable",
+      "notes": "Policy lifetime_limit must satisfy 0 < lifetime_limit <= u64::MAX and never mutates after creation."
+    },
+    {
+      "id": "REQ-03",
+      "instruction": "IX-01",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["initialState_wellFormed", "initializePolicy_preserves_wellFormed"],
+      "rust_target": "req_03_policy_initial_counters_zero_and_version_one",
+      "notes": "Policy initializes from empty state with spent = 0, reserved = 0, version = 1, and vaultBalance = 0."
+    },
+    {
+      "id": "REQ-04",
+      "instruction": "IX-01",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["non_legacy_spl_rejected", "initializePolicy_preserves_wellFormed"],
+      "rust_target": "req_04_initialize_policy_rejects_token_2022",
+      "notes": "Policy initialization accepts legacy SPL Token only and rejects Token-2022 and unknown token programs."
+    },
+    {
+      "id": "REQ-05",
+      "instruction": "IX-01",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["wrong_mint_rejected", "initializePolicy_preserves_wellFormed"],
+      "rust_target": "req_05_policy_mint_bound_across_all_token_ops",
+      "notes": "Policy mint is fixed at initialization and enforced across deposit, grantAgent, directPay, settleSession, and withdrawUnreserved."
+    },
+    {
+      "id": "REQ-06",
+      "instruction": "IX-02",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["deposit_preserves_wellFormed"],
+      "rust_target": "req_06_deposit_requires_policy_owner",
+      "notes": "Only policy.owner may invoke deposit; non-owner callers fail with unauthorized."
+    },
+    {
+      "id": "REQ-07",
+      "instruction": "IX-02",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["deposit_preserves_wellFormed"],
+      "rust_target": "req_07_deposit_rejects_zero_and_u64_overflow",
+      "notes": "Deposit rejects amount == 0 with invalidAmount and rejects vaultBalance + amount > u64::MAX with arithmeticOverflow."
+    },
+    {
+      "id": "REQ-08",
+      "instruction": "IX-02",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_08_deposit_enforces_legacy_spl_and_policy_mint",
+      "notes": "Deposit rejects non-legacy token programs and mints not equal to policy.mint."
+    },
+    {
+      "id": "REQ-09",
+      "instruction": "IX-02",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["deposit_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_09_deposit_credits_vault_without_mutating_caps",
+      "notes": "Deposit increments vaultBalance by amount while leaving policy.lifetimeLimit, spent, reserved, and grants unchanged."
+    },
+    {
+      "id": "REQ-10",
+      "instruction": "IX-03",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["grantAgent_preserves_wellFormed"],
+      "rust_target": "req_10_grant_agent_requires_policy_owner",
+      "notes": "Only policy.owner may create a grant; non-owner callers fail with unauthorized."
+    },
+    {
+      "id": "REQ-11",
+      "instruction": "IX-03",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["grantAgent_preserves_wellFormed"],
+      "rust_target": "req_11_grant_agent_rejects_duplicate_agent",
+      "notes": "At most one grant per (policy, agent) is permitted; duplicates fail with grantAlreadyExists."
+    },
+    {
+      "id": "REQ-12",
+      "instruction": "IX-03",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["grantAgent_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_12_grant_limit_positive_and_starts_active",
+      "notes": "Grant requires 0 < grant_limit <= u64::MAX and initializes with spent = 0, reserved = 0, active = true."
+    },
+    {
+      "id": "REQ-13",
+      "instruction": "IX-03",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["grantAgent_preserves_wellFormed", "non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_13_grant_pins_valid_non_vault_recipient",
+      "notes": "Grant pins recipient_token_account under legacy SPL and policy.mint and rejects recipient == policy.vault."
+    },
+    {
+      "id": "REQ-14",
+      "instruction": "IX-03",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["grantAgent_preserves_wellFormed", "step_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_14_oversubscribed_grants_share_org_cap",
+      "notes": "Sum of grant limits may exceed policy.lifetime_limit while total spent + reserved stays bounded by policy.lifetime_limit."
+    },
+    {
+      "id": "REQ-15",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["directPay_preserves_wellFormed"],
+      "rust_target": "req_15_direct_pay_requires_grant_agent_signer",
+      "notes": "Direct pay rejects mismatched callers with unauthorized and missing grants with grantNotFound."
+    },
+    {
+      "id": "REQ-16",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["revoked_grant_blocks_directPay", "revoked_grant_directPay_returns_grantInactive"],
+      "rust_target": "req_16_direct_pay_checks_grant_active_before_receipt_replay",
+      "notes": "Revoked grant fails directPay with grantInactive checked strictly before receipt uniqueness lookup."
+    },
+    {
+      "id": "REQ-17",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["directPay_preserves_wellFormed", "non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_17_direct_pay_enforces_pinned_recipient_mint_and_spl",
+      "notes": "Direct pay rejects any destination not equal to grant.recipient_token_account, wrong mint, or non-legacy SPL."
+    },
+    {
+      "id": "REQ-18",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["directPay_preserves_wellFormed", "directPay_replay_impossible"],
+      "rust_target": "req_18_direct_pay_positive_amount_and_receipt_replay_lock",
+      "notes": "Direct pay rejects zero amount and permanently records (grant, payment_id) receipt preventing replay."
+    },
+    {
+      "id": "REQ-19",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["directPay_preserves_wellFormed"],
+      "rust_target": "req_19_direct_pay_enforces_org_lifetime_cap",
+      "notes": "Direct pay rejects amount exceeding policy.lifetime_limit - (policy.spent + policy.reserved) with orgLimitExceeded."
+    },
+    {
+      "id": "REQ-20",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["directPay_preserves_wellFormed"],
+      "rust_target": "req_20_direct_pay_enforces_grant_lifetime_cap",
+      "notes": "Direct pay rejects amount exceeding grant.lifetime_limit - (grant.spent + grant.reserved) with grantLimitExceeded."
+    },
+    {
+      "id": "REQ-21",
+      "instruction": "IX-04",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["directPay_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_21_direct_pay_enforces_unreserved_liquidity_and_updates_accounting",
+      "notes": "Direct pay requires amount <= vault_balance - policy.reserved, debits vault_balance, and increments policy.spent and grant.spent."
+    },
+    {
+      "id": "REQ-22",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["reserveSession_preserves_wellFormed"],
+      "rust_target": "req_22_reserve_session_requires_grant_agent_signer",
+      "notes": "Reserve session rejects mismatched callers with unauthorized and missing grants with grantNotFound."
+    },
+    {
+      "id": "REQ-23",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["revoked_grant_blocks_reserveSession", "revoked_grant_reserveSession_returns_grantInactive"],
+      "rust_target": "req_23_reserve_session_checks_grant_active_before_session_replay",
+      "notes": "Revoked grant fails reserveSession with grantInactive checked strictly before session id uniqueness lookup."
+    },
+    {
+      "id": "REQ-24",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["reserveSession_preserves_wellFormed"],
+      "rust_target": "req_24_reserve_session_requires_positive_max_and_future_expiry",
+      "notes": "Reserve session requires 0 < maximum <= u64::MAX and strict future timestamp expires_at > now."
+    },
+    {
+      "id": "REQ-25",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["reserveSession_preserves_wellFormed", "reserveSession_replay_impossible"],
+      "rust_target": "req_25_reserve_session_enforces_unique_session_id",
+      "notes": "Reserve session permanently locks (grant, session_id) across Open, Settled, and Closed sessions."
+    },
+    {
+      "id": "REQ-26",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["reserveSession_preserves_wellFormed"],
+      "rust_target": "req_26_reserve_session_enforces_org_grant_and_liquidity_caps",
+      "notes": "Reserve session enforces org remaining capacity, grant remaining capacity, and unreserved vault liquidity."
+    },
+    {
+      "id": "REQ-27",
+      "instruction": "IX-05",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["reserveSession_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_27_reserve_session_opens_session_and_increments_reserved",
+      "notes": "Reserve session creates an Open session with settled_amount = 0 and increments policy.reserved and grant.reserved without moving tokens."
+    },
+    {
+      "id": "REQ-28",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["settleSession_preserves_wellFormed", "non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_28_settle_session_requires_agent_pinned_recipient_mint_and_spl",
+      "notes": "Settle session requires grant.agent caller, pinned recipient_token_account, policy.mint, and legacy SPL."
+    },
+    {
+      "id": "REQ-29",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["settleSession_preserves_wellFormed", "terminal_session_immutable"],
+      "rust_target": "req_29_settle_session_rejects_settled_and_closed_sessions",
+      "notes": "Settle session requires status == Open and rejects terminal Settled or Closed sessions with sessionNotOpen."
+    },
+    {
+      "id": "REQ-30",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["settleSession_preserves_wellFormed", "revoked_grant_allows_settle_and_close"],
+      "rust_target": "req_30_settle_session_requires_strict_pre_expiry_now_lt_expires_at",
+      "notes": "Settle session requires now < session.expires_at; calls at or after expires_at fail with sessionExpired."
+    },
+    {
+      "id": "REQ-31",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["settleSession_preserves_wellFormed"],
+      "rust_target": "req_31_settle_session_enforces_positive_amount_le_maximum",
+      "notes": "Settle session rejects amount == 0 with invalidAmount and amount > session.maximum with exceedsSessionMaximum."
+    },
+    {
+      "id": "REQ-32",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["settleSession_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_32_settle_session_transfers_and_releases_remainder",
+      "notes": "Settle session debits vault by amount, adds amount to spent, subtracts full maximum from reserved, and sets status = Settled."
+    },
+    {
+      "id": "REQ-33",
+      "instruction": "IX-06",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["revoked_grant_allows_settle_and_close", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_33_settle_session_succeeds_after_grant_revocation",
+      "notes": "Revoking a grant does not block settling previously opened unexpired sessions."
+    },
+    {
+      "id": "REQ-34",
+      "instruction": "IX-07",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["revokeAgent_preserves_wellFormed"],
+      "rust_target": "req_34_revoke_agent_requires_policy_owner_and_existing_grant",
+      "notes": "Only policy.owner may revoke a grant; non-owner fails with unauthorized and unknown agent fails with grantNotFound."
+    },
+    {
+      "id": "REQ-35",
+      "instruction": "IX-07",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["revokeAgent_preserves_wellFormed", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_35_revoke_agent_idempotent_and_preserves_open_sessions",
+      "notes": "Revoke agent sets grant.active = false idempotently without modifying spent, reserved, or existing Open sessions."
+    },
+    {
+      "id": "REQ-36",
+      "instruction": "IX-08",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["closeSession_preserves_wellFormed", "terminal_session_immutable"],
+      "rust_target": "req_36_close_session_rejects_terminal_sessions_before_auth",
+      "notes": "Close session checks status == Open before caller or expiry checks and rejects terminal sessions with sessionNotOpen."
+    },
+    {
+      "id": "REQ-37",
+      "instruction": "IX-08",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["closeSession_preserves_wellFormed", "revoked_grant_allows_settle_and_close", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_37_close_session_owner_anytime_or_permissionless_at_expiry",
+      "notes": "Owner may close an Open session at any time; any other caller may close only when now >= session.expires_at."
+    },
+    {
+      "id": "REQ-38",
+      "instruction": "IX-08",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["closeSession_preserves_wellFormed", "revoked_grant_allows_settle_and_close", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_38_close_session_releases_reservation_even_if_revoked",
+      "notes": "Close session subtracts session.maximum from policy.reserved and grant.reserved, keeps spent and vault unchanged, sets Closed, and works after grant revocation."
+    },
+    {
+      "id": "REQ-39",
+      "instruction": "IX-09",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["withdrawUnreserved_preserves_wellFormed", "non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_39_withdraw_unreserved_requires_owner_mint_and_legacy_spl",
+      "notes": "Only policy.owner may withdraw, and only under legacy SPL Token and matching policy.mint."
+    },
+    {
+      "id": "REQ-40",
+      "instruction": "IX-09",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["withdrawUnreserved_preserves_wellFormed", "withdrawUnreserved_preserves_solvency"],
+      "rust_target": "req_40_withdraw_unreserved_bounded_by_unreserved_vault_balance",
+      "notes": "Withdraw rejects amount == 0 with invalidAmount and rejects amount > vault_balance - policy.reserved with insufficientUnreservedLiquidity."
+    },
+    {
+      "id": "REQ-41",
+      "instruction": "IX-09",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["withdrawUnreserved_preserves_wellFormed", "withdrawUnreserved_preserves_solvency", "lifecycle_trace_non_vacuous"],
+      "rust_target": "req_41_withdraw_unreserved_preserves_solvency_and_accounting",
+      "notes": "Withdraw debits vault_balance by amount while leaving policy.spent, policy.reserved, and all grants/sessions unchanged."
+    },
+    {
+      "id": "REQ-42",
+      "instruction": "GLOBAL",
+      "verification_layers": ["lean_proven", "rust_stateful_fuzz"],
+      "lean_theorems": ["initialState_wellFormed", "step_preserves_wellFormed", "trace_preserves_wellFormed"],
+      "rust_target": "req_42_stateful_fuzz_preserves_all_six_global_invariants",
+      "notes": "All six global invariant families hold inductively across arbitrary valid instruction traces."
+    },
+    {
+      "id": "REQ-43",
+      "instruction": "GLOBAL",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["step_preserves_wellFormed", "trace_preserves_wellFormed"],
+      "rust_target": "req_43_checked_u64_arithmetic_u64_max_boundaries",
+      "notes": "All integer arithmetic uses checked u64 operations returning arithmeticOverflow with no wrapping or panics."
+    },
+    {
+      "id": "REQ-44",
+      "instruction": "GLOBAL",
+      "verification_layers": ["solana_wrapper_tcb"],
+      "lean_theorems": [],
+      "rust_target": "req_44_adapter_pda_seed_and_bump_validation",
+      "notes": "Cryptographic PDA derivation (policy, grant, session, receipt seeds) and canonical bump validation belong to the Solana wrapper TCB."
+    },
+    {
+      "id": "REQ-45",
+      "instruction": "GLOBAL",
+      "verification_layers": ["solana_wrapper_tcb"],
+      "lean_theorems": [],
+      "rust_target": "req_45_adapter_signer_owner_and_discriminator_checks",
+      "notes": "Ed25519 signature verification, account owner checks, and Anchor 8-byte discriminators belong to the Solana runtime and Anchor TCB."
+    },
+    {
+      "id": "REQ-46",
+      "instruction": "GLOBAL",
+      "verification_layers": ["solana_wrapper_tcb"],
+      "lean_theorems": [],
+      "rust_target": "req_46_wrapper_cpi_transfer_atomicity_and_rollback",
+      "notes": "Atomic rollback of PDA mutations on SPL Token CPI transfer_checked failure is provided by the Solana runtime TCB."
+    },
+    {
+      "id": "REQ-47",
+      "instruction": "GLOBAL",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "solana_wrapper_tcb"],
+      "lean_theorems": ["non_legacy_spl_rejected", "wrong_mint_rejected"],
+      "rust_target": "req_47_adapter_legacy_spl_token_program_and_vault_ata_binding",
+      "notes": "Protocol logic rejects non-legacy SPL and wrong mints in Lean and Rust; on-chain ATA ownership and program ID checks reside in the wrapper TCB."
+    },
+    {
+      "id": "REQ-48",
+      "instruction": "GLOBAL",
+      "verification_layers": ["solana_wrapper_tcb"],
+      "lean_theorems": [],
+      "rust_target": "req_48_wrapper_rent_exempt_init_space_and_no_receipt_close",
+      "notes": "Rent-exempt lamport allocation, InitSpace sizing, and preserving replay-lock accounts on-chain belong to the Solana wrapper TCB."
+    },
+    {
+      "id": "REQ-49",
+      "instruction": "GLOBAL",
+      "verification_layers": ["solana_wrapper_tcb"],
+      "lean_theorems": [],
+      "rust_target": "req_49_wrapper_clock_sysvar_and_event_emission",
+      "notes": "Sourcing unix timestamps from the Solana Clock sysvar and emitting instruction events belong to the Solana wrapper TCB."
+    },
+    {
+      "id": "RT-07",
+      "instruction": "ENV",
+      "verification_layers": ["lean_proven", "rust_engine_unit", "rust_stateful_fuzz"],
+      "lean_theorems": ["strayDeposit_preserves_wellFormed", "strayDeposit_preserves_caps", "lifecycle_trace_non_vacuous"],
+      "rust_target": "rt_07_stray_deposit_resilience_and_cap_isolation",
+      "notes": "External stray SPL transfers into policy.vault increase vault_balance without altering lifetime_limit, spent, reserved, or grants."
+    }
+  ]
+}
