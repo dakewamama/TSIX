@@ -15,6 +15,12 @@ def test_rejects_floats_and_decimals() -> None:
         parse_base_units("30.5")
 
 
+@pytest.mark.parametrize("amount", ["١٢٣", "²", ""])
+def test_rejects_non_ascii_digit_strings(amount: str) -> None:
+    with pytest.raises(TypeError):
+        parse_base_units(amount)
+
+
 MINT = "So11111111111111111111111111111111111111112"
 
 
