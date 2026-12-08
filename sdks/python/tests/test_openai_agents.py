@@ -206,6 +206,20 @@ def test_create_payment_request_retries_send_the_same_body() -> None:
     assert seen[0].headers["Idempotency-Key"] == seen[1].headers["Idempotency-Key"] == KEY
 
 
+def test_retry_with_an_empty_purpose_resends_the_same_request() -> None:
+    seen = []
+
+    def send(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(201, json={"intent": intent("pi_fixture", amount="10"), "status": "requires_payment"})
+
+    tool = tools_for(send, policy())["create_payment_request"]
+    arguments = {"amount": "10", "mint": MINT, "idempotency_key": KEY, "purpose": ""}
+    first, second = invoke(tool, arguments), invoke(tool, arguments)
+    assert json.loads(first)["intent_id"] == json.loads(second)["intent_id"] == "pi_fixture"
+    assert seen[0].content == seen[1].content
+
+
 @pytest.mark.parametrize(
     ("response", "expected"),
     [

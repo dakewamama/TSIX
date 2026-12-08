@@ -136,7 +136,7 @@ def payment_tools(
             return "The amount exceeds the limit for this mint."
         previous = sent.get(idempotency_key)
         if previous is not None:
-            same = (previous.amount, previous.asset, previous.purpose or None) == (amount, mint, purpose)
+            same = (previous.amount, previous.asset, previous.purpose or None) == (amount, mint, purpose or None)
             if not same:
                 return "This idempotency_key was already used with different arguments."
             body = previous
