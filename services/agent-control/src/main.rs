@@ -1,6 +1,14 @@
 mod audit;
 mod chain_events;
 mod identity;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "no endpoint calls the inspector until its contract lands"
+    )
+)]
+mod inspection;
 mod request_auth;
 
 use std::{env, io, path::Path};
