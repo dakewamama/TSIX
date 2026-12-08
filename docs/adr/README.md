@@ -47,3 +47,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0039](0039-payments-merchant-api-keys.md) | Merchant API keys for Payments Core | Proposed | Alex | PC-04 |
 | [0040](0040-direct-payment-intent-rail.md) | Program settlement for one-time payment intents | Proposed | Jeremy | PP-01 |
 | [0042](0042-openai-agents-sdk-adapter.md) | OpenAI Agents SDK adapter for the Python SDK | Accepted | Alex | AP-08 |
+| [0043](0043-mcp-stdio-read-credential.md) | MCP stdio read tool uses a merchant read key | Accepted | Alex | AP-04 |
