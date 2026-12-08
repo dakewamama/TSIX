@@ -42,9 +42,11 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 
 | Task | Does |
 |---|---|
-| `mise run setup` | Install toolchains and dependencies, install git hooks (`git config core.hooksPath .claude/hooks/git`) |
+| `mise run setup` | Check the external toolchains (Anchor, Solana), install dependencies, install git hooks (`git config core.hooksPath .claude/hooks/git`). Run `mise install` first for the pinned toolchains |
 | `mise run lint` / `mise run fmt` | Lint or format every package |
 | `mise run test` | All tests |
+| `mise run test:rust` / `test:go` / `test:ts` / `test:python` / `test:scripts` | Tests for one language or for `tools/scripts` |
+| `mise run audit:verify` | Verify the Agent Control audit chain for one organization |
 | `mise run build:program` / `mise run test:program` | Anchor build / LiteSVM tests |
 | `mise run fuzz` | REQ-18 fuzz invariant |
 | `mise run e2e:localnet` / `mise run demo` | Program plus CLI end to end on a throwaway validator (no wallet; on Windows run inside WSL) / same, recording `docs/capstone/demo-localnet.md` |
