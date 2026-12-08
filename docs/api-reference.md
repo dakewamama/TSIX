@@ -191,7 +191,7 @@ curl --request POST http://localhost:8080/v1/payment_intents \
   "asset": "YOUR_ASSET_MINT",
   "network": "solana-localnet",
   "destination": "YOUR_DESTINATION_WALLET",
-  "expires_at": "2027-01-01T12:00:00Z"
+  "expires_at": "YOUR_FUTURE_RFC3339_EXPIRATION"
 }'
 ```
 
