@@ -23,7 +23,7 @@ Use the same TLC command with `PaymentIntent` as the module name. The model abst
 
 The [ledger batch model](LedgerBatch.tla) considers two references and two mints. It checks that every committed batch balances separately for each mint and that committed entries remain fixed. The model includes a candidate whose total is zero across mints but whose individual mint totals are nonzero. An abandoned batch leaves committed history unchanged.
 
-Run the same TLC command with `LedgerBatch` as the module name. PostgreSQL tests exercise the actual migration, transaction rollback and integer amounts across the full unsigned 64-bit token range.
+Run the same TLC command with `LedgerBatch` as the module name. PostgreSQL tests exercise the actual migration, transaction rollback and integer amounts across the full unsigned 64-bit token range. The seeded property test in `services/payments-core/db/migrations/ledger_property_test.go` mirrors `BalancedByMint` and `HistoryStaysFixed` against the migrated schema: random batches over two mints commit exactly when every mint nets to zero, committed rows never change, rejected batches leave no rows, and each mint nets to zero across all history. A failure prints its seed, and `PAYMENTS_LEDGER_PROPERTY_SEED` replays it.
 
 ## Policy mirror freshness
 
