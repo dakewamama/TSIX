@@ -176,7 +176,7 @@ function programFromLookupTable(compiled) {
 
 const cases = [
   fixture('allow_legacy_transfer_checked', 'legacy', [transferChecked()], { budget: true }),
-  fixture('allow_v0_token_2022_transfer', 0, [transfer({ program: TOKEN_2022 })], { budget: true }),
+  fixture('allow_v0_token_2022_transfer_checked', 0, [transferChecked({ program: TOKEN_2022 })], { budget: true }),
   fixture('deny_unknown_program', 'legacy', [
     transferChecked(),
     { programAddress: MEMO, accounts: [], data: new TextEncoder().encode('memo') },
@@ -193,7 +193,8 @@ const cases = [
   fixture('deny_destination_mismatch', 'legacy', [transferChecked({ destination: OTHER_DESTINATION })]),
   fixture('deny_source_mismatch', 'legacy', [transferChecked({ source: OTHER_SOURCE })]),
   fixture('deny_authority_not_payer', 'legacy', [transferChecked({ authority: OTHER_AUTHORITY })]),
-  fixture('deny_multiple_transfers', 'legacy', [transferChecked(), transfer({ amount: 1n })]),
+  fixture('deny_multiple_transfers', 'legacy', [transferChecked(), transferChecked({ amount: 1n })]),
+  fixture('deny_plain_transfer', 'legacy', [transfer()], { budget: true }),
   fixture('deny_no_transfer', 'legacy', [], { budget: true }),
   fixture('deny_unsupported_token_instruction', 'legacy', [
     {
@@ -203,7 +204,7 @@ const cases = [
     },
   ]),
   fixture('deny_malformed_transfer_data', 'legacy', [
-    { ...transfer(), data: transferData.encode({ discriminator: 3, amount: AMOUNT }).slice(0, 8) },
+    { ...transferChecked(), data: transferChecked().data.slice(0, 9) },
   ]),
   fixture('deny_mint_not_allowed', 'legacy', [transferChecked()], {
     policy: { mints: [{ mint: OTHER_MINT, per_payment_limit: '10000000' }] },

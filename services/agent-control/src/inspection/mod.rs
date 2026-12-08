@@ -52,24 +52,17 @@ pub struct PolicySnapshot {
     pub mints: Vec<MintLimit>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TransferKind {
-    Transfer,
-    TransferChecked,
-}
-
-/// The single token transfer an allowed transaction performs. `mint` and `decimals` are present
-/// only for `TransferChecked`; a plain `Transfer` does not name its mint.
+/// The single `TransferChecked` an allowed transaction performs. The token program rejects the
+/// instruction unless `mint` is the source account's mint and `decimals` are the mint's decimals.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TokenTransfer {
     pub token_program: Address,
-    pub kind: TransferKind,
     pub source: Address,
-    pub mint: Option<Address>,
+    pub mint: Address,
     pub destination: Address,
     pub authority: Address,
     pub amount: u64,
-    pub decimals: Option<u8>,
+    pub decimals: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,6 +80,9 @@ pub enum DenyReason {
     UnsupportedTokenInstruction {
         instruction: usize,
         discriminator: Option<u8>,
+    },
+    UncheckedTransfer {
+        instruction: usize,
     },
     MalformedInstruction {
         instruction: usize,
@@ -150,7 +146,7 @@ fn check(
         _ => return Err(DenyReason::MultipleTransfers),
     };
     match_intent(&transfer, intent)?;
-    check_policy(&transfer, intent, policy)?;
+    check_policy(&transfer, policy)?;
     Ok(transfer)
 }
 
@@ -176,20 +172,20 @@ fn decode_token_transfer(
     message: &Message,
 ) -> Result<TokenTransfer, DenyReason> {
     let data = &instruction.data;
-    let (kind, account_count, data_len) = match data.first() {
-        Some(&TOKEN_TRANSFER) => (TransferKind::Transfer, 3, 9),
-        Some(&TOKEN_TRANSFER_CHECKED) => (TransferKind::TransferChecked, 4, 10),
+    match data.first() {
+        Some(&TOKEN_TRANSFER_CHECKED) => {}
+        Some(&TOKEN_TRANSFER) => return Err(DenyReason::UncheckedTransfer { instruction: index }),
         other => {
             return Err(DenyReason::UnsupportedTokenInstruction {
                 instruction: index,
                 discriminator: other.copied(),
             })
         }
-    };
-    if data.len() != data_len || instruction.accounts.len() != account_count {
+    }
+    if data.len() != 10 || instruction.accounts.len() != 4 {
         return Err(DenyReason::MalformedInstruction { instruction: index });
     }
-    let mut accounts = Vec::with_capacity(account_count);
+    let mut accounts = Vec::with_capacity(4);
     for account_index in &instruction.accounts {
         match message.account(*account_index) {
             Some(AccountRef::Static(address)) => accounts.push(address),
@@ -199,27 +195,14 @@ fn decode_token_transfer(
     let mut amount = [0u8; 8];
     amount.copy_from_slice(&data[1..9]);
     let amount = u64::from_le_bytes(amount);
-    Ok(match kind {
-        TransferKind::Transfer => TokenTransfer {
-            token_program,
-            kind,
-            source: accounts[0],
-            mint: None,
-            destination: accounts[1],
-            authority: accounts[2],
-            amount,
-            decimals: None,
-        },
-        TransferKind::TransferChecked => TokenTransfer {
-            token_program,
-            kind,
-            source: accounts[0],
-            mint: Some(accounts[1]),
-            destination: accounts[2],
-            authority: accounts[3],
-            amount,
-            decimals: Some(data[9]),
-        },
+    Ok(TokenTransfer {
+        token_program,
+        source: accounts[0],
+        mint: accounts[1],
+        destination: accounts[2],
+        authority: accounts[3],
+        amount,
+        decimals: data[9],
     })
 }
 
@@ -233,13 +216,10 @@ fn match_intent(transfer: &TokenTransfer, intent: &PaymentIntent) -> Result<(), 
     if transfer.authority != intent.payer {
         return Err(DenyReason::AuthorityMismatch);
     }
-    if transfer.mint.is_some_and(|mint| mint != intent.mint) {
+    if transfer.mint != intent.mint {
         return Err(DenyReason::MintMismatch);
     }
-    if transfer
-        .decimals
-        .is_some_and(|decimals| decimals != intent.decimals)
-    {
+    if transfer.decimals != intent.decimals {
         return Err(DenyReason::DecimalsMismatch);
     }
     if transfer.amount != intent.amount {
@@ -248,15 +228,11 @@ fn match_intent(transfer: &TokenTransfer, intent: &PaymentIntent) -> Result<(), 
     Ok(())
 }
 
-fn check_policy(
-    transfer: &TokenTransfer,
-    intent: &PaymentIntent,
-    policy: &PolicySnapshot,
-) -> Result<(), DenyReason> {
+fn check_policy(transfer: &TokenTransfer, policy: &PolicySnapshot) -> Result<(), DenyReason> {
     let limit = policy
         .mints
         .iter()
-        .find(|entry| entry.mint == intent.mint)
+        .find(|entry| entry.mint == transfer.mint)
         .ok_or(DenyReason::MintNotAllowed)?;
     if transfer.amount > limit.per_payment_limit {
         return Err(DenyReason::AmountAboveLimit);

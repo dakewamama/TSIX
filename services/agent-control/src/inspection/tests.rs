@@ -115,7 +115,7 @@ fn program_ids_match_their_base58_names() {
 #[test]
 fn decoder_reproduces_every_field_written_by_kit() {
     let all = cases();
-    assert_eq!(all.len(), 17);
+    assert_eq!(all.len(), 18);
     for case in all {
         let decoded = decode_transaction(&case.wire)
             .unwrap_or_else(|e| panic!("{}: decode failed: {e:?}", case.name));
@@ -202,13 +202,12 @@ fn decoder_reproduces_every_field_written_by_kit() {
 fn allowed_checked() -> TokenTransfer {
     TokenTransfer {
         token_program: TOKEN_PROGRAM,
-        kind: TransferKind::TransferChecked,
         source: SOURCE,
-        mint: Some(MINT),
+        mint: MINT,
         destination: DESTINATION,
         authority: PAYER,
         amount: AMOUNT,
-        decimals: Some(6),
+        decimals: 6,
     }
 }
 
@@ -221,16 +220,10 @@ fn verdict_table() {
             Verdict::Allow(allowed_checked()),
         ),
         (
-            "allow_v0_token_2022_transfer",
+            "allow_v0_token_2022_transfer_checked",
             Verdict::Allow(TokenTransfer {
                 token_program: TOKEN_2022_PROGRAM,
-                kind: TransferKind::Transfer,
-                source: SOURCE,
-                mint: None,
-                destination: DESTINATION,
-                authority: PAYER,
-                amount: AMOUNT,
-                decimals: None,
+                ..allowed_checked()
             }),
         ),
         (
@@ -276,6 +269,10 @@ fn verdict_table() {
             "deny_multiple_transfers",
             Verdict::Deny(DenyReason::MultipleTransfers),
         ),
+        (
+            "deny_plain_transfer",
+            Verdict::Deny(DenyReason::UncheckedTransfer { instruction: 0 }),
+        ),
         ("deny_no_transfer", Verdict::Deny(DenyReason::NoTransfer)),
         (
             "deny_unsupported_token_instruction",
@@ -320,7 +317,7 @@ fn wire_framing_errors_are_undecodable() {
     let mut extra_signature = allow.wire.clone();
     extra_signature[0] = 2;
     extra_signature.splice(1..1, [0u8; 64]);
-    let mut v1 = case("allow_v0_token_2022_transfer").wire;
+    let mut v1 = case("allow_v0_token_2022_transfer_checked").wire;
     let prefix = 1 + 64;
     assert_eq!(v1[prefix], 0x80);
     v1[prefix] = 0x81;
@@ -367,10 +364,8 @@ fn assert_safe(verdict: &Verdict, intent: &PaymentIntent, context: &str) {
             transfer.token_program == TOKEN_PROGRAM || transfer.token_program == TOKEN_2022_PROGRAM,
             "{context}"
         );
-        if transfer.kind == TransferKind::TransferChecked {
-            assert_eq!(transfer.mint, Some(intent.mint), "{context}");
-            assert_eq!(transfer.decimals, Some(intent.decimals), "{context}");
-        }
+        assert_eq!(transfer.mint, intent.mint, "{context}");
+        assert_eq!(transfer.decimals, intent.decimals, "{context}");
     }
 }
 
@@ -378,7 +373,7 @@ fn assert_safe(verdict: &Verdict, intent: &PaymentIntent, context: &str) {
 fn every_single_byte_mutation_and_truncation_is_safe() {
     for name in [
         "allow_legacy_transfer_checked",
-        "allow_v0_token_2022_transfer",
+        "allow_v0_token_2022_transfer_checked",
     ] {
         let case = case(name);
         for len in 0..case.wire.len() {
