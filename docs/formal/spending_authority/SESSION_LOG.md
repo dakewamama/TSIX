@@ -9,7 +9,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 
 | Step | Date (WAT) | Commit | Scope | Verification Status |
 |---|---|---|---|---|
-| Step 0 | 2026-12-08 00:53:42 - 00:58:17 WAT | (this commit) | Repo recon, branch lock, hook setup, toolchain audit | PASS (paused for ownership and toolchain sync) |
+| Step 0 | 2026-12-08 00:53:42 - 00:58:17 WAT | `ad21200` | Repo recon, branch lock, hook setup, toolchain audit | PASS (paused for ownership and toolchain sync) |
+| Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | pending (this commit) | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
 
 ---
 
@@ -71,3 +72,35 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 1. Confirm keeping `programs/tsix_agent_payments` completely untouched and scoping our work to `docs/formal/spending_authority/` (Lean 4 model, proofs, spec ledger) + `crates/spending_engine/` (pure Rust accounting kernel + stateful fuzzer), with Commit 6 producing a non-destructive Anchor thin-wrapper integration proposal/adapter rather than mutating `programs/tsix_agent_payments`.
 2. Confirm Lean 4 target version: `leanprover/lean4:v4.36.0` (installed locally, zero external Mathlib dependencies so `lake build` is fast and offline-reproducible).
 3. Confirm Commit 6 toolchain scope given `anchor-cli 0.32.1` (vs. repo's `1.2.2`) and missing `solana-cli 3.1.14` / `mise` on this host: either deliver Commit 6 as a pure-Rust `spending_engine` Anchor-wrapper adapter module + thin-wrapper diff proposal tested natively via `cargo test`, or install Agave 3.1.14 + Anchor 1.2.2 first.
+
+---
+
+## Step 1: Lean 4 Scaffold and Pure State Model
+
+- **Start time**: `2026-12-08 01:04:30 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-08 01:06:55 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Locked decisions applied**:
+  - `programs/tsix_agent_payments` left untouched.
+  - Pure Lean 4.36.0 (`leanprover/lean4:v4.36.0`, Lake 5.0.0) with zero external Mathlib dependencies.
+  - Finite maps (`grants`, `sessions`, `receipts`) modeled as `List` with canonical PDA key structs (`PolicyKey`, `GrantKey`, `SessionKey`, `ReceiptKey`) for direct `foldl` conservation proofs in Commit 2.
+  - Amounts and limits modeled as `Nat` with checked `u64` arithmetic helpers (`checkedAdd`, `checkedSub`, `U64_MAX := 2 ^ 64 - 1`).
+  - Timestamps modeled as `Int` (`Timestamp`) with exact boundary checks (`reserveSession`: `expiresAt > now`, `settleSession`: `now < expiresAt`, `closeSession`: `caller == policy.owner || now >= sess.expiresAt`).
+  - Revocation semantics: `revokeAgent` sets `grant.active := false` without altering open sessions or reserved counters; `directPay` and `reserveSession` check `grant.active` before receipt or session id uniqueness; `settleSession` and `closeSession` remain callable on `Open` sessions after grant revocation.
+
+### Files Created
+
+- `docs/formal/spending_authority/.gitignore`
+- `docs/formal/spending_authority/lean-toolchain`
+- `docs/formal/spending_authority/lakefile.toml`
+- `docs/formal/spending_authority/lake-manifest.json`
+- `docs/formal/spending_authority/SpendingAuthority.lean`
+- `docs/formal/spending_authority/SpendingAuthority/Errors.lean`
+- `docs/formal/spending_authority/SpendingAuthority/State.lean`
+- `docs/formal/spending_authority/SpendingAuthority/Transitions.lean`
+
+### Commands Run and Results
+
+1. `lake build` (in `docs/formal/spending_authority`)
+   - Result: PASS (`Build completed successfully (10 jobs).`, 0 errors, 0 warnings).
+2. `grep -rnE 'sorry|admit|axiom' docs/formal/spending_authority/SpendingAuthority docs/formal/spending_authority/SpendingAuthority.lean`
+   - Result: PASS (`zero sorry/admit/axiom`).

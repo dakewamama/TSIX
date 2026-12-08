@@ -1,0 +1,6 @@
+name = "spending_authority"
+version = "0.1.0"
+defaultTargets = ["SpendingAuthority"]
+
+[[lean_lib]]
+name = "SpendingAuthority"
