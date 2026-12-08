@@ -24,3 +24,11 @@ Use the same TLC command with `PaymentIntent` as the module name. The model abst
 The [ledger batch model](LedgerBatch.tla) considers two references and two mints. It checks that every committed batch balances separately for each mint and that committed entries remain fixed. The model includes a candidate whose total is zero across mints but whose individual mint totals are nonzero. An abandoned batch leaves committed history unchanged.
 
 Run the same TLC command with `LedgerBatch` as the module name. PostgreSQL tests exercise the actual migration, transaction rollback and integer amounts across the full unsigned 64-bit token range.
+
+## Policy mirror freshness
+
+The [policy mirror model](PolicyMirror.tla) for [issue #74](https://github.com/dakewamama/TSIX/issues/74) uses one account, four finalized slots and an inclusive one-slot cache lag. This lag is a model bound. The current observation comes from a separate finalized-slot source, so a stalled delivery stream cannot advance its own watermark. Reordered or duplicate deliveries can prompt reads of finalized end-of-slot snapshots. Individual events provide neither whole-account state nor evidence of delivery completeness.
+
+A cached snapshot can serve a precheck within the lag bound. A missing or stale snapshot triggers an RPC fallback. At completion, the RPC snapshot must meet the latest observed watermark and be at least as recent as the cache. Failure or an older result returns unavailable. A finalized account closure is a valid snapshot that the caller can use to deny a request. The on-chain program still enforces authorization at execution time.
+
+Run the same TLC command with `PolicyMirror` as the module name. TLC checks snapshot accuracy, the freshness of returned reads, and monotonic mirror and watermark slots. Under weak fairness, a stopped chain's last snapshot and watermark eventually reach the mirror, and every fallback terminates. The model assumes finalized history is immutable and RPC snapshots are accurate. Runtime RPC behavior, database persistence, account scoping and convergence within a production slot budget require implementation tests.
