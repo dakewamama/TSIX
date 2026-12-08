@@ -221,6 +221,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn malformed_agent_registrations_return_bad_request() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1/agents")
+            .unwrap();
+        let (addr, server) = serve(db, Some(HeaderValue::from_static("local-registry-test"))).await;
+        let auth = "Authorization: Bearer local-registry-test\r\n";
+        let json =
+            "Authorization: Bearer local-registry-test\r\nContent-Type: application/json\r\n";
+        for (headers, body) in [
+            (json, r#"{"wallet":"a","request_key":"b","extra":1}"#),
+            (json, r#"{"wallet":"a"}"#),
+            (json, "{"),
+            (auth, r#"{"wallet":"a","request_key":"b"}"#),
+        ] {
+            let response = exchange(
+                addr,
+                "PUT",
+                "/v1/organizations/org/agents/agent",
+                headers,
+                body,
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 400 "), "{body}: {response}");
+        }
+        server.abort();
+    }
+
+    #[tokio::test]
     #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
     async fn registry_and_signed_requests_use_persistent_replay_protection() {
         use ed25519_dalek::{Signer, SigningKey};
