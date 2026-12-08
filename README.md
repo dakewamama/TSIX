@@ -61,6 +61,7 @@ mise run test:program # capstone program tests
 
 ## Documentation
 
+- [Public API reference](docs/api-reference.md)
 - [System design](docs/architecture/system-design.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)
