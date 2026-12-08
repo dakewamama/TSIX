@@ -32,3 +32,11 @@ The [policy mirror model](PolicyMirror.tla) for [issue #74](https://github.com/d
 A cached snapshot can serve a precheck within the lag bound. A missing or stale snapshot triggers an RPC fallback. At completion, the RPC snapshot must meet the latest observed watermark and be at least as recent as the cache. Failure or an older result returns unavailable. A finalized account closure is a valid snapshot that the caller can use to deny a request. The on-chain program still enforces authorization at execution time.
 
 Run the same TLC command with `PolicyMirror` as the module name. TLC checks snapshot accuracy, the freshness of returned reads, and monotonic mirror and watermark slots. Under weak fairness, a stopped chain's last snapshot and watermark eventually reach the mirror, and every fallback terminates. The model assumes finalized history is immutable and RPC snapshots are accurate. Runtime RPC behavior, database persistence, account scoping and convergence within a production slot budget require implementation tests.
+
+## Settlement reconciliation
+
+The [reconciliation model](Reconciliation.tla) covers the timeout and replay rules for [RS-11](https://github.com/dakewamama/TSIX/issues/43). A timeout exposes an unresolved outcome. A second provider is eligible only after authoritative evidence rules out settlement on the first. A repeated notification can carry the same settlement evidence in a different delivery envelope.
+
+Run the same TLC command with `Reconciliation` as the module name. TLC checks one intent with two provider attempts and two possible delivery IDs per outcome. The evidence key represents a verified result for the attempt. The model assumes terminal evidence is truthful and irreversible. Once evidence exists, observation eventually runs. An ambiguous outcome can otherwise remain unresolved indefinitely. Recording evidence, updating the attempt, and posting settlement happen atomically.
+
+Payments Core currently stores signed notifications by delivery ID. Its PostgreSQL ledger can replay the same scoped reference and entries. The service still needs to apply verified settlement evidence to intent state and the ledger in one transaction, then expose the reconciliation result. The sandbox experiment in RS-11 remains open until it verifies that path.
