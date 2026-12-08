@@ -19,6 +19,7 @@ const {
   getCompiledTransactionMessageEncoder,
   getStructEncoder,
   getTransactionEncoder,
+  getU32Encoder,
   getU64Encoder,
   getU8Encoder,
   pipe,
@@ -34,6 +35,7 @@ const KIT_VERSION = JSON.parse(
 const TOKEN = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 const TOKEN_2022 = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 const MEMO = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr';
+const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 
 const filled = (byte) => new Uint8Array(32).fill(byte);
 const address = (byte) => getAddressDecoder().decode(filled(byte));
@@ -59,6 +61,13 @@ const transferCheckedData = getStructEncoder([
   ['amount', getU64Encoder()],
   ['decimals', getU8Encoder()],
 ]);
+
+const u32Data = getStructEncoder([['discriminator', getU8Encoder()], ['value', getU32Encoder()]]);
+const u64Data = getStructEncoder([['discriminator', getU8Encoder()], ['value', getU64Encoder()]]);
+const budgetInstruction = (data) => ({ programAddress: COMPUTE_BUDGET, accounts: [], data });
+const requestHeapFrame = (bytes) => budgetInstruction(u32Data.encode({ discriminator: 1, value: bytes }));
+const unitLimit = (units) => budgetInstruction(u32Data.encode({ discriminator: 2, value: units }));
+const unitPrice = (microLamports) => budgetInstruction(u64Data.encode({ discriminator: 3, value: microLamports }));
 
 const writable = (a) => ({ address: a, role: AccountRole.WRITABLE });
 const readonly = (a) => ({ address: a, role: AccountRole.READONLY });
@@ -88,10 +97,10 @@ function transferChecked({
   };
 }
 
-function message(version, instructions, budget) {
+function message(version, instructions, budget, feePayer = PAYER) {
   const built = pipe(
     createTransactionMessage({ version }),
-    (m) => setTransactionMessageFeePayer(PAYER, m),
+    (m) => setTransactionMessageFeePayer(feePayer, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash({ blockhash: BLOCKHASH, lastValidBlockHeight: 0n }, m),
     (m) => appendTransactionMessageInstructions(instructions, m),
   );
@@ -147,10 +156,12 @@ const intent = {
   amount: AMOUNT.toString(),
   decimals: DECIMALS,
 };
-const policy = { mints: [{ mint: MINT, per_payment_limit: '10000000' }] };
+const MAX_PRIORITY_FEE = '1000';
+const policy = { mints: [{ mint: MINT, per_payment_limit: '10000000' }], max_priority_fee_lamports: MAX_PRIORITY_FEE };
+const feeCap = (lamports) => ({ ...policy, max_priority_fee_lamports: lamports });
 
 function fixture(name, version, instructions, options = {}) {
-  let built = message(version, instructions, options.budget);
+  let built = message(version, instructions, options.budget, options.feePayer);
   if (options.lookupTable) {
     built = compressTransactionMessageUsingAddressLookupTables(built, { [LOOKUP_TABLE]: options.lookupTable });
   }
@@ -207,11 +218,28 @@ const cases = [
     { ...transferChecked(), data: transferChecked().data.slice(0, 9) },
   ]),
   fixture('deny_mint_not_allowed', 'legacy', [transferChecked()], {
-    policy: { mints: [{ mint: OTHER_MINT, per_payment_limit: '10000000' }] },
+    policy: { ...policy, mints: [{ mint: OTHER_MINT, per_payment_limit: '10000000' }] },
   }),
   fixture('deny_amount_above_limit', 'legacy', [transferChecked()], {
-    policy: { mints: [{ mint: MINT, per_payment_limit: (AMOUNT - 1n).toString() }] },
+    policy: { ...policy, mints: [{ mint: MINT, per_payment_limit: (AMOUNT - 1n).toString() }] },
   }),
+  fixture('deny_wrong_fee_payer', 'legacy', [transferChecked()], { budget: true, feePayer: OTHER_AUTHORITY }),
+  fixture('deny_duplicate_compute_unit_price', 'legacy', [
+    unitLimit(40_000),
+    unitPrice(1_000n),
+    unitPrice(1n),
+    transferChecked(),
+  ]),
+  fixture('deny_request_heap_frame', 'legacy', [requestHeapFrame(64 * 1024), transferChecked()]),
+  fixture('allow_priority_fee_at_cap', 'legacy', [transferChecked()], { budget: true, policy: feeCap('40') }),
+  fixture('deny_priority_fee_above_cap', 'legacy', [transferChecked()], { budget: true, policy: feeCap('39') }),
+  fixture('allow_default_limit_fee_at_cap', 'legacy', [unitPrice(1_000n), transferChecked()], { policy: feeCap('400') }),
+  fixture('deny_default_limit_fee_above_cap', 'legacy', [unitPrice(1_000n), transferChecked()], { policy: feeCap('399') }),
+  fixture('deny_compute_unit_price_overflow', 'legacy', [
+    unitLimit(0xffff_ffff),
+    unitPrice(0xffff_ffff_ffff_ffffn),
+    transferChecked(),
+  ]),
 ];
 
 const out = new URL('./fixtures.json', import.meta.url);

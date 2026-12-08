@@ -29,6 +29,17 @@ pub const TOKEN_2022_PROGRAM: Address = Address([
 const TOKEN_TRANSFER: u8 = 3;
 const TOKEN_TRANSFER_CHECKED: u8 = 12;
 
+const SET_COMPUTE_UNIT_LIMIT: u8 = 2;
+const SET_COMPUTE_UNIT_PRICE: u8 = 3;
+
+/// Compute units the runtime grants each instruction when the transaction sets no limit, and the
+/// per-transaction ceiling. Agave `compute-budget` crate: `DEFAULT_INSTRUCTION_COMPUTE_UNIT_LIMIT`
+/// and `MAX_COMPUTE_UNIT_LIMIT`. Builtins such as ComputeBudget get less than the default since
+/// SIMD-0170, so charging every instruction the default overestimates the fee, never underestimates.
+pub const DEFAULT_INSTRUCTION_COMPUTE_UNIT_LIMIT: u64 = 200_000;
+pub const MAX_COMPUTE_UNIT_LIMIT: u64 = 1_400_000;
+const MICRO_LAMPORTS_PER_LAMPORT: u128 = 1_000_000;
+
 /// The payment the agent says it is making. Every field must match the transaction exactly.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaymentIntent {
@@ -50,6 +61,8 @@ pub struct MintLimit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolicySnapshot {
     pub mints: Vec<MintLimit>,
+    /// Highest priority fee, in lamports, the fee payer may be charged.
+    pub max_priority_fee_lamports: u64,
 }
 
 /// The single `TransferChecked` an allowed transaction performs. The token program rejects the
@@ -84,6 +97,15 @@ pub enum DenyReason {
     UncheckedTransfer {
         instruction: usize,
     },
+    UnsupportedComputeBudgetInstruction {
+        instruction: usize,
+        discriminator: Option<u8>,
+    },
+    DuplicateComputeBudgetInstruction {
+        instruction: usize,
+    },
+    PriorityFeeAboveCap,
+    FeePayerMismatch,
     MalformedInstruction {
         instruction: usize,
     },
@@ -122,6 +144,10 @@ fn check(
     intent: &PaymentIntent,
     policy: &PolicySnapshot,
 ) -> Result<TokenTransfer, DenyReason> {
+    if message.account_keys.first() != Some(&intent.payer) {
+        return Err(DenyReason::FeePayerMismatch);
+    }
+    let mut budget = ComputeBudget::default();
     let mut transfers = Vec::new();
     for (index, instruction) in message.instructions.iter().enumerate() {
         let program = match message.account(instruction.program_id_index) {
@@ -129,7 +155,7 @@ fn check(
             _ => return Err(DenyReason::ProgramFromLookupTable { instruction: index }),
         };
         if program == COMPUTE_BUDGET_PROGRAM {
-            check_compute_budget(index, instruction)?;
+            budget.apply(index, instruction)?;
         } else if program == TOKEN_PROGRAM || program == TOKEN_2022_PROGRAM {
             transfers.push(decode_token_transfer(index, program, instruction, message)?);
         } else {
@@ -138,6 +164,11 @@ fn check(
                 program,
             });
         }
+    }
+
+    match budget.priority_fee_lamports(message.instructions.len()) {
+        Some(fee) if fee <= policy.max_priority_fee_lamports => {}
+        _ => return Err(DenyReason::PriorityFeeAboveCap),
     }
 
     let transfer = match transfers.len() {
@@ -150,19 +181,62 @@ fn check(
     Ok(transfer)
 }
 
-fn check_compute_budget(index: usize, instruction: &CompiledInstruction) -> Result<(), DenyReason> {
-    let expected_len = match instruction.data.first() {
-        Some(1 | 2 | 4) => 5,
-        Some(3) => 9,
-        _ => 0,
-    };
-    if expected_len == 0
-        || instruction.data.len() != expected_len
-        || !instruction.accounts.is_empty()
-    {
-        return Err(DenyReason::MalformedInstruction { instruction: index });
+/// The compute unit limit and price a transaction requests. Heap frame and loaded-accounts size
+/// requests are denied: a single token transfer needs neither.
+#[derive(Default)]
+struct ComputeBudget {
+    unit_limit: Option<u32>,
+    unit_price_micro_lamports: Option<u64>,
+}
+
+impl ComputeBudget {
+    fn apply(&mut self, index: usize, instruction: &CompiledInstruction) -> Result<(), DenyReason> {
+        let data = &instruction.data;
+        let (slot_taken, data_len) = match data.first() {
+            Some(&SET_COMPUTE_UNIT_LIMIT) => (self.unit_limit.is_some(), 5),
+            Some(&SET_COMPUTE_UNIT_PRICE) => (self.unit_price_micro_lamports.is_some(), 9),
+            other => {
+                return Err(DenyReason::UnsupportedComputeBudgetInstruction {
+                    instruction: index,
+                    discriminator: other.copied(),
+                })
+            }
+        };
+        if data.len() != data_len || !instruction.accounts.is_empty() {
+            return Err(DenyReason::MalformedInstruction { instruction: index });
+        }
+        if slot_taken {
+            return Err(DenyReason::DuplicateComputeBudgetInstruction { instruction: index });
+        }
+        if data_len == 5 {
+            let mut limit = [0u8; 4];
+            limit.copy_from_slice(&data[1..5]);
+            self.unit_limit = Some(u32::from_le_bytes(limit));
+        } else {
+            let mut price = [0u8; 8];
+            price.copy_from_slice(&data[1..9]);
+            self.unit_price_micro_lamports = Some(u64::from_le_bytes(price));
+        }
+        Ok(())
     }
-    Ok(())
+
+    /// `ceil(limit * price / 1_000_000)`, rounded up so the cap is never exceeded. `None` when the
+    /// fee does not fit in a `u64`. Without an explicit limit, every instruction is charged the
+    /// runtime default, capped at the transaction maximum.
+    fn priority_fee_lamports(&self, instruction_count: usize) -> Option<u64> {
+        let limit = match self.unit_limit {
+            Some(limit) => u128::from(limit),
+            None => u128::from(
+                u64::try_from(instruction_count)
+                    .ok()?
+                    .checked_mul(DEFAULT_INSTRUCTION_COMPUTE_UNIT_LIMIT)?
+                    .min(MAX_COMPUTE_UNIT_LIMIT),
+            ),
+        };
+        let price = u128::from(self.unit_price_micro_lamports.unwrap_or(0));
+        let micro_lamports = limit.checked_mul(price)?;
+        u64::try_from(micro_lamports.div_ceil(MICRO_LAMPORTS_PER_LAMPORT)).ok()
+    }
 }
 
 fn decode_token_transfer(

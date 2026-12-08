@@ -81,6 +81,7 @@ fn cases() -> Vec<Case> {
                             per_payment_limit: amount(&m["per_payment_limit"]),
                         })
                         .collect(),
+                    max_priority_fee_lamports: amount(&case["policy"]["max_priority_fee_lamports"]),
                 },
                 expected: case["expected"].clone(),
             }
@@ -115,7 +116,7 @@ fn program_ids_match_their_base58_names() {
 #[test]
 fn decoder_reproduces_every_field_written_by_kit() {
     let all = cases();
-    assert_eq!(all.len(), 18);
+    assert_eq!(all.len(), 26);
     for case in all {
         let decoded = decode_transaction(&case.wire)
             .unwrap_or_else(|e| panic!("{}: decode failed: {e:?}", case.name));
@@ -293,6 +294,41 @@ fn verdict_table() {
             "deny_amount_above_limit",
             Verdict::Deny(DenyReason::AmountAboveLimit),
         ),
+        (
+            "deny_wrong_fee_payer",
+            Verdict::Deny(DenyReason::FeePayerMismatch),
+        ),
+        (
+            "deny_duplicate_compute_unit_price",
+            Verdict::Deny(DenyReason::DuplicateComputeBudgetInstruction { instruction: 2 }),
+        ),
+        (
+            "deny_request_heap_frame",
+            Verdict::Deny(DenyReason::UnsupportedComputeBudgetInstruction {
+                instruction: 0,
+                discriminator: Some(1),
+            }),
+        ),
+        (
+            "allow_priority_fee_at_cap",
+            Verdict::Allow(allowed_checked()),
+        ),
+        (
+            "deny_priority_fee_above_cap",
+            Verdict::Deny(DenyReason::PriorityFeeAboveCap),
+        ),
+        (
+            "allow_default_limit_fee_at_cap",
+            Verdict::Allow(allowed_checked()),
+        ),
+        (
+            "deny_default_limit_fee_above_cap",
+            Verdict::Deny(DenyReason::PriorityFeeAboveCap),
+        ),
+        (
+            "deny_compute_unit_price_overflow",
+            Verdict::Deny(DenyReason::PriorityFeeAboveCap),
+        ),
     ];
     let all = cases();
     assert_eq!(table.len(), all.len(), "every fixture has a table row");
@@ -351,8 +387,10 @@ fn wire_framing_errors_are_undecodable() {
     }
 }
 
-fn assert_safe(verdict: &Verdict, intent: &PaymentIntent, context: &str) {
+fn assert_safe(wire: &[u8], verdict: &Verdict, intent: &PaymentIntent, context: &str) {
     if let Verdict::Allow(transfer) = verdict {
+        let decoded = decode_transaction(wire).expect("allowed wire decodes");
+        assert_eq!(decoded.message.account_keys[0], intent.payer, "{context}");
         assert_eq!(transfer.source, intent.source_token_account, "{context}");
         assert_eq!(
             transfer.destination, intent.destination_token_account,
@@ -392,6 +430,7 @@ fn every_single_byte_mutation_and_truncation_is_safe() {
                 mutated[position] = value;
                 let verdict = inspect(&mutated, &case.intent, &case.policy);
                 assert_safe(
+                    &mutated,
                     &verdict,
                     &case.intent,
                     &format!("{name}: byte {position} = {value:#04x}"),
@@ -444,6 +483,33 @@ fn random_multi_byte_mutations_are_safe() {
             mutated[position] = rng.next() as u8;
         }
         let verdict = inspect(&mutated, &allow.intent, &allow.policy);
-        assert_safe(&verdict, &allow.intent, &format!("iteration {iteration}"));
+        assert_safe(
+            &mutated,
+            &verdict,
+            &allow.intent,
+            &format!("iteration {iteration}"),
+        );
     }
+}
+
+#[test]
+fn priority_fee_rounds_up_and_uses_the_default_limit() {
+    let fee = |unit_limit, unit_price_micro_lamports, instructions| {
+        ComputeBudget {
+            unit_limit,
+            unit_price_micro_lamports,
+        }
+        .priority_fee_lamports(instructions)
+    };
+    assert_eq!(fee(None, None, 1), Some(0));
+    assert_eq!(fee(Some(40_000), Some(1_000), 3), Some(40));
+    assert_eq!(fee(Some(40_000), Some(1_001), 3), Some(41));
+    assert_eq!(fee(Some(1), Some(1), 3), Some(1));
+    assert_eq!(fee(None, Some(1_000), 2), Some(400));
+    assert_eq!(fee(None, Some(1_000_000), 64), Some(1_400_000));
+    assert_eq!(
+        fee(Some(u32::MAX), Some(1_000_000), 1),
+        Some(u64::from(u32::MAX))
+    );
+    assert_eq!(fee(Some(u32::MAX), Some(u64::MAX), 1), None);
 }
