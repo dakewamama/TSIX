@@ -45,6 +45,11 @@ async function startPayments(t) {
         response.destroy();
         return;
       }
+      if (sent.amount === "19") {
+        response.statusCode = 413;
+        response.end(JSON.stringify({ code: "request_too_large", message: leaked }));
+        return;
+      }
       if (sent.amount === "17") {
         response.statusCode = 422;
         response.end(JSON.stringify({ code: "idempotency_conflict", message: leaked }));
@@ -222,6 +227,15 @@ test("create_payment_intent maps rejections to fixed messages", async (t) => {
   const { part, seenByModel } = await callAsModel(tools(payments.baseUrl), "create_payment_intent", input);
   assert.equal(part.type, "tool-error");
   assert.equal(part.error.message, "Payments rejected the terms, or this idempotency_key was already used with different terms.");
+  assert.ok(!seenByModel.includes(leaked));
+});
+
+test("create_payment_intent reports an oversized request as rejected, not unknown", async (t) => {
+  const payments = await startPayments(t);
+  const input = { amount: "19", asset: mint, destination, idempotency_key: key };
+  const { part, seenByModel } = await callAsModel(tools(payments.baseUrl), "create_payment_intent", input);
+  assert.equal(part.type, "tool-error");
+  assert.equal(part.error.message, "Payments rejected the payment intent request.");
   assert.ok(!seenByModel.includes(leaked));
 });
 

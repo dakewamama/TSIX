@@ -41,6 +41,7 @@ const createErrors = new Map([
   [401, "Payments rejected the configured credential."],
   [403, "The configured credential cannot create payment intents."],
   [409, "A request with this idempotency_key is still in progress. Retry later with the same idempotency_key and terms."],
+  [413, "Payments rejected the payment intent request."],
   [422, "Payments rejected the terms, or this idempotency_key was already used with different terms."],
   [501, "This Payments deployment does not create payment intents."],
   [503, "Payments authentication is unavailable. Retry later with the same idempotency_key and terms."],
