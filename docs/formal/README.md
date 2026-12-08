@@ -18,3 +18,11 @@ java -cp <path-to-tla2tools.jar> tlc2.TLC -workers 1 -metadir <temporary-state-p
 The [ledger batch model](LedgerBatch.tla) considers two references and two mints. It checks that every committed batch balances separately for each mint and that committed entries remain fixed. The model includes a candidate whose total is zero across mints but whose individual mint totals are nonzero. An abandoned batch leaves committed history unchanged.
 
 Run the same TLC command with `LedgerBatch` as the module name. PostgreSQL tests exercise the actual migration, transaction rollback and integer amounts across the full unsigned 64-bit token range.
+
+## Settlement reconciliation
+
+The [reconciliation model](Reconciliation.tla) covers the timeout and replay rules for [RS-11](https://github.com/dakewamama/TSIX/issues/43). A timeout exposes an unresolved outcome. A second provider is eligible only after authoritative evidence rules out settlement on the first. A repeated notification can carry the same settlement evidence in a different delivery envelope.
+
+Run the same TLC command with `Reconciliation` as the module name. TLC checks one intent with two provider attempts and two possible delivery IDs per outcome. The evidence key represents a verified result for the attempt. The model assumes terminal evidence is truthful and irreversible. Once evidence exists, observation eventually runs. An ambiguous outcome can otherwise remain unresolved indefinitely. Recording evidence, updating the attempt, and posting settlement happen atomically.
+
+Payments Core currently stores signed notifications by delivery ID. Its PostgreSQL ledger can replay the same scoped reference and entries. The service still needs to apply verified settlement evidence to intent state and the ledger in one transaction, then expose the reconciliation result. The sandbox experiment in RS-11 remains open until it verifies that path.
