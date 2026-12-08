@@ -74,6 +74,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyMerchantKeys(t, ctx, pool)
 	verifyPaymentRetries(t, ctx, pool)
 	verifyLedger(t, ctx, pool)
+	verifyLedgerProperties(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
 	if err != nil {
