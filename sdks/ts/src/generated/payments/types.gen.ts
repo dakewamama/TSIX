@@ -137,6 +137,10 @@ export type CreatePaymentIntentErrors = {
      */
     422: PaymentError;
     /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
      * Payment intent operations are unavailable in this deployment.
      */
     501: PaymentError;
@@ -179,6 +183,10 @@ export type GetPaymentIntentErrors = {
      * The intent could not be found for the authenticated organization.
      */
     404: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
     /**
      * Payment intent operations are unavailable in this deployment.
      */

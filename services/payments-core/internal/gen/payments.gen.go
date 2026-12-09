@@ -210,6 +210,9 @@ type IntentsUnavailable = PaymentError
 // InvalidRequest defines model for InvalidRequest.
 type InvalidRequest = PaymentError
 
+// RateLimited defines model for RateLimited.
+type RateLimited = PaymentError
+
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = PaymentError
 
@@ -511,6 +514,15 @@ type IntentsUnavailableJSONResponse PaymentError
 
 type InvalidRequestJSONResponse PaymentError
 
+type RateLimitedResponseHeaders struct {
+	RetryAfter int
+}
+type RateLimitedApplicationProblemPlusJSONResponse struct {
+	Body PaymentError
+
+	Headers RateLimitedResponseHeaders
+}
+
 type UnauthorizedJSONResponse PaymentError
 
 type GetHealthRequestObject struct {
@@ -676,6 +688,23 @@ func (response CreatePaymentIntent422JSONResponse) VisitCreatePaymentIntentRespo
 	return err
 }
 
+type CreatePaymentIntent429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response CreatePaymentIntent429ApplicationProblemPlusJSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePaymentIntent501JSONResponse struct{ IntentsUnavailableJSONResponse }
 
 func (response CreatePaymentIntent501JSONResponse) VisitCreatePaymentIntentResponse(w http.ResponseWriter) error {
@@ -766,6 +795,23 @@ func (response GetPaymentIntent404JSONResponse) VisitGetPaymentIntentResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPaymentIntent429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPaymentIntent429ApplicationProblemPlusJSONResponse) VisitGetPaymentIntentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
