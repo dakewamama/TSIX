@@ -5,6 +5,7 @@
 //! 1:1 with zero Solana or Anchor dependencies and checked u64 arithmetic only.
 
 pub mod errors;
+pub mod solana_adapter;
 pub mod state;
 pub mod transitions;
 

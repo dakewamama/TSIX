@@ -14,7 +14,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | `5443d91` | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
 | Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | `bb1a1f9` | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
 | Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | `a7aa7fb` | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
-| Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | pending (this commit) | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
+| Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | `957ece0` | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
+| Step 6 | 2026-12-09 23:32:18 - 23:35:13 WAT | pending (this commit) | Solana account validation and instruction plan adapter plus ADR 0015 wrapper proposal | PASS (53/53 tests, 0 clippy warnings, `programs/` untouched) |
 
 ---
 
@@ -247,3 +248,29 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 1. `cargo fmt --all -- --check` -> PASS (0 diffs).
 2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
 3. `cargo test -p spending_engine -- --nocapture` -> PASS (47 passed, 0 failed: 1 lib unit test + 43 REQ tests + 3 stateful fuzz tests covering 37,000 randomized transitions).
+
+---
+
+## Step 6: Solana Account Validation Adapter and ADR 0015 Wrapper Proposal
+
+- **Start time**: `2026-12-09 23:32:18 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-09 23:35:13 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Locked ownership and toolchain discipline honored**:
+  - `programs/tsix_agent_payments/`, `Anchor.toml`, and `clients/` remain untouched.
+  - Added zero-dependency `crates/spending_engine/src/solana_adapter.rs` encoding exact base58-decoded `LEGACY_SPL_TOKEN_PROGRAM_ID` (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`) and `TOKEN_2022_PROGRAM_ID`, exact SHA-256 Anchor 8-byte discriminators, exact Borsh `InitSpace` sizes (138, 130, 74, 89 bytes), canonical PDA seed specs, signer/owner/discriminator/vault/duplicate-account/rent checks, SPL `transfer_checked` CPI plans, structured `ProtocolEvent`s, and atomic CPI rollback semantics across all 9 instructions.
+  - Added `crates/spending_engine/tests/adapter_tcb.rs` covering `REQ-44` through `REQ-49` (completing 50/50 `rust_target` coverage from `properties.json`).
+  - Added `docs/formal/spending_authority/ANCHOR_WRAPPER_PROPOSAL.md` tying the non-destructive Anchor 1.2.2 thin-wrapper blueprint directly to `docs/adr/0015-agent-enforcement-swig-vs-vault.md`.
+
+### Files Created and Modified
+
+- Created `crates/spending_engine/src/solana_adapter.rs`
+- Modified `crates/spending_engine/src/lib.rs`
+- Created `crates/spending_engine/tests/adapter_tcb.rs`
+- Created `docs/formal/spending_authority/ANCHOR_WRAPPER_PROPOSAL.md`
+
+### Commands Run and Results
+
+1. `cargo fmt --all -- --check` -> PASS (0 diffs).
+2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
+3. `cargo test -p spending_engine` -> PASS (53 passed, 0 failed: 1 lib + 6 adapter TCB + 43 REQ + 3 stateful fuzz).
+4. `cargo test -p tsix_common` -> PASS (1 passed, 0 failed).
