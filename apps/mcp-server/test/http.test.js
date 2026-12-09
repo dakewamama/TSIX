@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -24,7 +24,7 @@ async function listen(t, server) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function startStack(t) {
+async function startStack(t, { merchantKeyReads = true } = {}) {
   const signing = await generateKeyPair("RS256");
   const stranger = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(signing.publicKey), kid: "test-key", alg: "RS256", use: "sig" };
@@ -50,7 +50,7 @@ async function startStack(t) {
   t.after(() => mcp.close());
   await once(mcp, "listening");
   const resourceUrl = new URL(`http://127.0.0.1:${mcp.address().port}/mcp`);
-  const built = createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token: merchantKey });
+  const built = createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token: merchantKey, merchantKeyReads });
   app = built.app;
   t.after(() => built.close());
 
@@ -177,3 +177,36 @@ for (const era of ["legacy", "modern"]) {
     assert.deepEqual(paymentRequests, [["/v1/payment_intents/pi_waiting", `Bearer ${merchantKey}`]]);
   });
 }
+
+test("http without the merchant key opt-in registers no tool and rejects a call", { timeout: 15_000 }, async (t) => {
+  const { sign, connect, paymentRequests } = await startStack(t, { merchantKeyReads: false });
+  const client = await connect(await sign());
+  const listed = await client.listTools().catch(() => ({ tools: [] }));
+  assert.deepEqual(listed.tools.map(({ name }) => name), []);
+  const result = await callStatus(client).catch((error) => error);
+  assert.ok(result instanceof Error || result.isError, "call must be rejected");
+  assert.deepEqual(paymentRequests, []);
+});
+
+test("http starts without a merchant key unless the opt-in is exactly enabled", { timeout: 15_000 }, async (t) => {
+  const env = {
+    TSIX_MCP_RESOURCE_URL: "http://127.0.0.1:8787/mcp",
+    TSIX_MCP_OAUTH_ISSUER: issuer,
+    TSIX_MCP_OAUTH_JWKS_URL: "https://auth.tsix.test/jwks.json",
+    TSIX_MCP_PORT: "0",
+  };
+  const child = spawn(process.execPath, [entry], { env: { ...env, TSIX_MCP_HTTP_MERCHANT_KEY_READS: "true" } });
+  t.after(() => child.kill());
+  let stderr = "";
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  await new Promise((resolve) => { const timer = setInterval(() => { if (stderr.includes("listening")) { clearInterval(timer); resolve(); } }, 50); });
+  child.kill();
+
+  await assert.rejects(promisify(execFile)(process.execPath, [entry], {
+    env: { ...env, TSIX_MCP_HTTP_MERCHANT_KEY_READS: "enabled" }, timeout: 5_000,
+  }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /TSIX_PAYMENTS_BASE_URL/);
+    return true;
+  });
+});

@@ -10,7 +10,7 @@ Run `mise run test:ts` to start the server with both legacy and current MCP SDK 
 
 ## Streamable HTTP with OAuth
 
-`src/http.js` serves the same tools over stateless Streamable HTTP as an OAuth 2.1 resource server ([ADR 0044](../../docs/adr/0044-mcp-http-oauth-resource-server.md)). It accepts JWT access tokens from one authorization server. A token must carry the configured issuer, an audience equal to the resource URL, an expiry and a subject, and must be signed by a key from the configured JWKS. `get_payment_status` also needs the `payments:read` scope. The access token is never forwarded. Payments Core reads still use the merchant read key.
+`src/http.js` serves the same tools over stateless Streamable HTTP as an OAuth 2.1 resource server ([ADR 0044](../../docs/adr/0044-mcp-http-oauth-resource-server.md)). It accepts JWT access tokens from one authorization server. A token must carry the configured issuer, an audience equal to the resource URL, an expiry and a subject, and must be signed by a key from the configured JWKS. The access token is never forwarded. Over HTTP, `get_payment_status` is off by default, because it reads with the operator's merchant `intents:read` key and any token with `payments:read` could then read every intent of that merchant. Set `TSIX_MCP_HTTP_MERCHANT_KEY_READS=enabled` to register it on dev or devnet deployments. Any other value leaves it unregistered, `tools/list` omits it and startup does not need the Payments variables. When enabled, the tool also needs the `payments:read` scope.
 
 | Variable | Value |
 |---|---|
@@ -18,7 +18,8 @@ Run `mise run test:ts` to start the server with both legacy and current MCP SDK 
 | `TSIX_MCP_OAUTH_ISSUER` | Issuer of the authorization server |
 | `TSIX_MCP_OAUTH_JWKS_URL` | JWKS URL of the authorization server |
 | `TSIX_MCP_HOST`, `TSIX_MCP_PORT` | Bind address, default `127.0.0.1:8787` |
-| `TSIX_PAYMENTS_BASE_URL`, `TSIX_PAYMENTS_READ_TOKEN` | As for stdio |
+| `TSIX_MCP_HTTP_MERCHANT_KEY_READS` | `enabled` registers `get_payment_status` with the merchant key. Default off, dev and devnet only |
+| `TSIX_PAYMENTS_BASE_URL`, `TSIX_PAYMENTS_READ_TOKEN` | As for stdio. Required only when the opt-in is `enabled` |
 
 URLs must use HTTPS, or HTTP on a loopback address. Run `pnpm --filter @tsix/mcp-server start:http`. A request without a valid token gets `401` with a `WWW-Authenticate` challenge that points to the protected resource metadata at `/.well-known/oauth-protected-resource/mcp`. A valid token without the tool's scope gets `403 insufficient_scope`.
 

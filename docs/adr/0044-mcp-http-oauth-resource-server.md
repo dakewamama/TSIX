@@ -19,8 +19,8 @@
 - Token verification uses `jose` against a JWKS URL from configuration. A token must carry the configured `iss` and an `aud` equal to the server's resource URL. It also needs a valid `exp` and `sub` and a signature by a JWKS key using RS256, PS256, ES256 or EdDSA. Scopes come from the space-separated `scope` claim (RFC 9068). The SDK gate repeats the audience check with `expectedResource` and rejects expired tokens.
 - The server publishes RFC 9728 metadata at the path-aware well-known URL. It lists the configured issuer as the only authorization server and `payments:read` as the supported scope. Missing or invalid tokens get `401 invalid_token` with `resource_metadata` in `WWW-Authenticate`.
 - Tool access is gated per tool with `scopeChallenge`. `get_payment_status` requires `payments:read`, and a token without it gets `403 insufficient_scope` naming that scope. Discovery and `tools/list` need only a valid token.
-- The MCP access token is never forwarded upstream. Until Payments Core accepts agent credentials, the HTTP `get_payment_status` reads intents with the same operator-configured `intents:read` merchant key that [ADR 0043](0043-mcp-stdio-read-credential.md) allows for stdio. This extends the 0043 exception to the hosted transport and ends under the same condition.
-- Configuration comes from environment variables: `TSIX_MCP_RESOURCE_URL`, `TSIX_MCP_OAUTH_ISSUER`, `TSIX_MCP_OAUTH_JWKS_URL`, `TSIX_MCP_HOST`, `TSIX_MCP_PORT`, `TSIX_PAYMENTS_BASE_URL` and `TSIX_PAYMENTS_READ_TOKEN`. URLs must be HTTPS, or HTTP on a loopback address. `Host` must match the resource URL's host name.
+- The MCP access token is never forwarded upstream. Until Payments Core accepts agent credentials, the HTTP `get_payment_status` can read intents with the operator-configured `intents:read` merchant key that [ADR 0043](0043-mcp-stdio-read-credential.md) allows for stdio. Over HTTP this is a dev and devnet only exception and it is off by default. The tool is registered only when `TSIX_MCP_HTTP_MERCHANT_KEY_READS` is exactly `enabled`. Otherwise `tools/list` omits it, a call is rejected, and startup does not require `TSIX_PAYMENTS_BASE_URL` or `TSIX_PAYMENTS_READ_TOKEN`. The exception ends under the same condition as ADR 0043.
+- Configuration comes from environment variables: `TSIX_MCP_RESOURCE_URL`, `TSIX_MCP_OAUTH_ISSUER`, `TSIX_MCP_OAUTH_JWKS_URL`, `TSIX_MCP_HOST`, `TSIX_MCP_PORT`, `TSIX_MCP_HTTP_MERCHANT_KEY_READS`, and, when that opt-in is set, `TSIX_PAYMENTS_BASE_URL` and `TSIX_PAYMENTS_READ_TOKEN`. URLs must be HTTPS, or HTTP on a loopback address. `Host` must match the resource URL's host name.
 - `get_budget` waits for an Agent Control budget endpoint in `contracts/openapi/agent-control.v1.yaml`. It will use the same gate with its own scope.
 
 ## Alternatives considered
@@ -33,7 +33,7 @@
 ## Consequences
 
 - Any MCP client that holds a token from the configured authorization server can call the tools that its scopes allow. TSIX still needs to choose and configure an authorization server that supports Client ID Metadata Documents. Until then, MCP Inspector can only call the server with a pre-issued token.
-- While the merchant key is in use, a token with `payments:read` can read any intent of that merchant and mode, not only intents created by the token's agent.
+- With the opt-in enabled, a token with `payments:read` can read any intent of that merchant and mode, not only intents created by the token's agent.
 - The HTTP server holds no signing keys. Losing the JWKS endpoint makes requests fail with `500`; they are not accepted.
 - Moving to agent credentials changes configuration and the upstream call, not the tool's input or output.
 

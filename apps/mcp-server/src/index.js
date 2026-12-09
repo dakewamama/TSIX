@@ -20,6 +20,7 @@ const paymentErrors = new Map([
 
 export function createServer({ baseUrl, token }) {
   const server = new McpServer({ name: SERVER_NAME, version: "0.0.0" });
+  if (!baseUrl || !token) return server;
   server.registerTool("get_payment_status", {
     description: "Read the current status of a payment intent.",
     inputSchema: z.strictObject({ intent_id: intentId }),

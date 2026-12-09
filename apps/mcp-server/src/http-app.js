@@ -40,7 +40,7 @@ export function createTokenVerifier({ issuer, resourceUrl, jwks }) {
   };
 }
 
-export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, host = "127.0.0.1" }) {
+export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, merchantKeyReads = false, host = "127.0.0.1" }) {
   const metadata = buildOAuthProtectedResourceMetadata({
     oauthMetadata: { issuer },
     resourceServerUrl: resourceUrl,
@@ -53,7 +53,7 @@ export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, ho
     expectedResource: resourceUrl,
     resourceMetadataUrl,
   });
-  const handler = createMcpHandler(() => createServer({ baseUrl, token }));
+  const handler = createMcpHandler(() => createServer(merchantKeyReads ? { baseUrl, token } : {}));
   const app = createMcpHonoApp({ host, allowedHosts: [resourceUrl.hostname], maxRequestBodySize: MAX_REQUEST_BODY_SIZE });
 
   app.get(new URL(resourceMetadataUrl).pathname, (c) => c.json(metadata, 200, { "Access-Control-Allow-Origin": "*" }));
