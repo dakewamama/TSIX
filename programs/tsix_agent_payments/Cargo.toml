@@ -30,7 +30,7 @@ litesvm = "0.15.0"
 solana-message = "4"
 solana-transaction = "4"
 solana-signer = "3"
-solana-keypair = "3"
+solana-keypair = "4"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
