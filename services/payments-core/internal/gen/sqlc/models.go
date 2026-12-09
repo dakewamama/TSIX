@@ -104,6 +104,28 @@ type PaymentsMerchantsMerchant struct {
 	CreatedAt  pgtype.Timestamptz
 }
 
+type PaymentsOutboxCursor struct {
+	AggregateType     string
+	AggregateID       string
+	PublishedSequence int64
+}
+
+type PaymentsOutboxEvent struct {
+	ID            int64
+	AggregateType string
+	AggregateID   string
+	Sequence      int64
+	EventType     string
+	Payload       []byte
+	CreatedAt     pgtype.Timestamptz
+}
+
+type PaymentsOutboxStream struct {
+	AggregateType string
+	AggregateID   string
+	LastSequence  int64
+}
+
 type PaymentsWebhooksChainEventInbox struct {
 	DeliveryID string
 	Body       []byte
