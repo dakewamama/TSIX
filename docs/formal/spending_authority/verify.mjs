@@ -1,0 +1,169 @@
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../../..");
+
+const env = {
+  ...process.env,
+  PATH: [
+    process.env.HOME ? join(process.env.HOME, ".elan", "bin") : "",
+    process.env.HOME ? join(process.env.HOME, ".cargo", "bin") : "",
+    process.env.PATH ?? "",
+  ]
+    .filter(Boolean)
+    .join(process.platform === "win32" ? ";" : ":"),
+};
+
+function fail(msg) {
+  console.error(`[verify] FAIL: ${msg}`);
+  process.exit(1);
+}
+
+function run(cmd, args, cwd, label) {
+  console.log(`[verify] ${label}: ${cmd} ${args.join(" ")}`);
+  const res = spawnSync(cmd, args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (res.status !== 0) {
+    if (res.stdout) process.stderr.write(res.stdout);
+    if (res.stderr) process.stderr.write(res.stderr);
+    fail(`${label} exited with code ${res.status}`);
+  }
+  return `${res.stdout ?? ""}${res.stderr ?? ""}`;
+}
+
+function walkFiles(dir, skipNames) {
+  const out = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (skipNames.has(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...walkFiles(full, skipNames));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+// Stage 1: Lean 4 build, zero sorry/admit/axiom source scan, and #print axioms gate.
+run("lake", ["build"], here, "Lean 4 build");
+
+const leanFiles = walkFiles(join(here, "SpendingAuthority"), new Set([".lake"])).concat([
+  join(here, "SpendingAuthority.lean"),
+]);
+for (const file of leanFiles) {
+  const src = readFileSync(file, "utf8");
+  if (/\bsorry\b|\badmit\b|^\s*axiom\b/m.test(src)) {
+    fail(`forbidden sorry, admit, or axiom declaration found in ${file}`);
+  }
+}
+console.log(`[verify] Lean source scan PASS (${leanFiles.length} files, 0 sorry/admit/axiom)`);
+
+const verdictOut = run(
+  "lake",
+  ["env", "lean", "SpendingAuthority/Verdict.lean"],
+  here,
+  "Lean axiom verdict gate"
+);
+const allowedAxioms = new Set(["propext", "Classical.choice", "Quot.sound"]);
+const axiomMatches = [...verdictOut.matchAll(/'([^']+)' (depends on axioms: \[([^\]]+)\]|does not depend on any axioms)/g)];
+if (axiomMatches.length !== 26) {
+  fail(`expected 26 theorems in Verdict.lean output, found ${axiomMatches.length}`);
+}
+for (const match of axiomMatches) {
+  const thm = match[1];
+  const rawList = match[3];
+  if (rawList) {
+    const axioms = rawList
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const ax of axioms) {
+      if (!allowedAxioms.has(ax)) {
+        fail(`theorem '${thm}' depends on disallowed axiom '${ax}'`);
+      }
+    }
+  }
+}
+console.log(`[verify] Verdict axiom gate PASS (26/26 theorems, standard kernel axioms only)`);
+
+// Stage 2: Machine traceability ledger check (50/50 REQs across Lean + Rust).
+const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");
+process.stdout.write(ledgerOut);
+
+// Stage 3: Rust formatting, clippy, unit tests, adapter TCB tests, and stateful fuzzing.
+run("cargo", ["fmt", "--all", "--", "--check"], repoRoot, "Rust format check");
+run(
+  "cargo",
+  ["clippy", "-p", "spending_engine", "--all-targets", "--", "-D", "warnings"],
+  repoRoot,
+  "Rust clippy check"
+);
+const testOut = run(
+  "cargo",
+  ["test", "-p", "spending_engine", "--", "--nocapture"],
+  repoRoot,
+  "Rust spending_engine unit, adapter, and fuzz tests"
+);
+for (const line of testOut.split("\n")) {
+  if (line.includes("test result:") || line.includes("stateful_fuzz PASS:")) {
+    console.log(`  ${line.trim()}`);
+  }
+}
+run("cargo", ["test", "-p", "tsix_common"], repoRoot, "Rust baseline tsix_common check");
+
+// Stage 4: Ownership boundary, AGENTS drift, style hygiene, and commit message check.
+const programDiff = run(
+  "git",
+  ["diff", "main", "--", "programs/"],
+  repoRoot,
+  "Check programs/ untouched vs main"
+);
+if (programDiff.trim().length > 0) {
+  fail("programs/ was modified relative to main");
+}
+console.log("[verify] Ownership boundary PASS (programs/ untouched vs main)");
+
+run("node", ["tools/scripts/check-agents-drift.mjs"], repoRoot, "AGENTS drift check");
+
+const badChars = /[\u2014\u2013]|[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
+const badBanner = /^={3,}|={4,}/m;
+const checkDirs = [here, join(repoRoot, "crates", "spending_engine")];
+let checkedCount = 0;
+for (const dir of checkDirs) {
+  for (const file of walkFiles(dir, new Set([".lake", "target"]))) {
+    const txt = readFileSync(file, "utf8");
+    if (badChars.test(txt)) {
+      fail(`forbidden em dash, en dash, or emoji in ${file}`);
+    }
+    if (badBanner.test(txt)) {
+      fail(`forbidden decorative equals banner in ${file}`);
+    }
+    checkedCount += 1;
+  }
+}
+console.log(`[verify] Style hygiene PASS (${checkedCount} files checked, 0 violations)`);
+
+const { checkCommitMessage } = await import(
+  join(repoRoot, ".claude", "hooks", "commit-msg-check.mjs")
+);
+const commitShas = run("git", ["rev-list", "main..HEAD"], repoRoot, "List branch commits")
+  .split("\n")
+  .map((s) => s.trim())
+  .filter(Boolean);
+for (const sha of commitShas) {
+  const msg = run("git", ["show", "-s", "--format=%B", sha], repoRoot, `Read commit ${sha.slice(0, 7)}`);
+  const problems = checkCommitMessage(msg);
+  if (problems.length > 0) {
+    fail(`commit ${sha.slice(0, 7)} failed commit-msg-check: ${problems.join("; ")}`);
+  }
+}
+console.log(`[verify] Commit message check PASS (${commitShas.length} branch commits verified)`);
+console.log("[verify] ALL GATES PASSED");

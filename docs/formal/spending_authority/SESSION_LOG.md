@@ -15,7 +15,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | `bb1a1f9` | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
 | Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | `a7aa7fb` | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
 | Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | `957ece0` | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
-| Step 6 | 2026-12-09 23:32:18 - 23:35:13 WAT | pending (this commit) | Solana account validation and instruction plan adapter plus ADR 0015 wrapper proposal | PASS (53/53 tests, 0 clippy warnings, `programs/` untouched) |
+| Step 6 | 2026-12-09 23:32:18 - 23:35:13 WAT | `e3bf5bc` | Solana account validation and instruction plan adapter plus ADR 0015 wrapper proposal | PASS (53/53 tests, 0 clippy warnings, `programs/` untouched) |
+| Step 7 | 2026-12-09 23:36:07 - 23:37:18 WAT | pending (this commit) | Three-way ledger check, repeatable verification harness, final session sign-off | PASS (`./docs/formal/spending_authority/verify.sh` exit 0, all gates green) |
 
 ---
 
@@ -274,3 +275,31 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
 3. `cargo test -p spending_engine` -> PASS (53 passed, 0 failed: 1 lib + 6 adapter TCB + 43 REQ + 3 stateful fuzz).
 4. `cargo test -p tsix_common` -> PASS (1 passed, 0 failed).
+
+---
+
+## Step 7: Final Verification Harness and Session Sign-Off
+
+- **Start time**: `2026-12-09 23:36:07 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-09 23:37:18 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Deliverables added**:
+  - Upgraded `docs/formal/spending_authority/check_ledger.mjs` to enforce three-way traceability across `properties.json` (50/50 entries), `Proofs.lean`/`Witness.lean`/`Verdict.lean` (26/26 unique Lean theorems), and `crates/spending_engine/tests/` (50/50 matching `#[test]` Rust functions).
+  - Added cross-platform verification runner `docs/formal/spending_authority/verify.mjs` (Node.js, zero external deps) and shell entrypoint `docs/formal/spending_authority/verify.sh` executing Lean build + zero-sorry scan + `#print axioms` gate + three-way ledger check + `cargo fmt` + `cargo clippy -D warnings` + `cargo test -p spending_engine` (53 tests including 37,000 stateful fuzz steps) + `cargo test -p tsix_common` + `programs/` untouched boundary check + `AGENTS` drift check + style hygiene scan + branch commit message audit.
+
+### Files Created and Modified
+
+- Modified `docs/formal/spending_authority/check_ledger.mjs`
+- Created `docs/formal/spending_authority/verify.mjs`
+- Created `docs/formal/spending_authority/verify.sh`
+- Modified `docs/formal/spending_authority/SESSION_LOG.md`
+
+### Final Verification Sign-Off
+
+- Single command: `node docs/formal/spending_authority/verify.mjs` (or `./docs/formal/spending_authority/verify.sh`)
+- Result: PASS (exit code 0, all 4 stages passed):
+  - Lean 4.36.0 (`lake build`): 18 jobs, 0 errors, 0 warnings, 0 `sorry`/`admit`/`axiom`.
+  - `#print axioms` gate (`Verdict.lean`): 26/26 top-level theorems depend only on standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`, or none).
+  - Traceability ledger (`check_ledger.mjs`): 50/50 entries (`REQ-01`..`REQ-49` + `RT-07`), 45 `lean_proven`, 5 `solana_wrapper_tcb`-only, 26/26 Lean theorems referenced, 50/50 Rust tests matched.
+  - Rust 1.89.0 (`crates/spending_engine`): `cargo fmt --check` PASS, `cargo clippy --all-targets -- -D warnings` PASS, `cargo test` 53/53 PASS (1 witness parity + 43 REQ + 6 adapter TCB + 3 stateful fuzz suites totaling 37,000 adversarial steps).
+  - Ownership boundary: `git diff main -- programs/` empty (`programs/tsix_agent_payments` untouched).
+  - Repo guardrails: `agents:check ok`, style hygiene 0 violations, all branch commit messages PASS `.claude/hooks/commit-msg-check.mjs`.

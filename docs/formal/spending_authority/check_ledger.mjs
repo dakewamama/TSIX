@@ -1,8 +1,11 @@
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(here, "../../..");
+const rustTestsDir = join(repoRoot, "crates", "spending_engine", "tests");
+
 const VALID_LAYERS = new Set([
   "lean_proven",
   "rust_engine_unit",
@@ -37,6 +40,19 @@ function extractVerdictTheorems(verdictSource) {
   return names;
 }
 
+function extractRustTests(testsDir) {
+  const names = new Set();
+  for (const entry of readdirSync(testsDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".rs")) continue;
+    const src = readFileSync(join(testsDir, entry.name), "utf8");
+    const re = /#\[test\]\s*(?:#\[[^\]]+\]\s*)*fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/g;
+    for (const m of src.matchAll(re)) {
+      names.add(m[1]);
+    }
+  }
+  return names;
+}
+
 let ledger;
 try {
   ledger = JSON.parse(readUtf8("properties.json"));
@@ -58,6 +74,7 @@ const declaredTheorems = new Set([
   ...extractDeclaredTheorems(readUtf8("SpendingAuthority/Witness.lean")),
 ]);
 const verdictTheorems = extractVerdictTheorems(readUtf8("SpendingAuthority/Verdict.lean"));
+const rustTests = extractRustTests(rustTestsDir);
 
 const seenIds = new Set();
 const layerCounts = {
@@ -69,6 +86,7 @@ const layerCounts = {
   lean_and_tcb: 0,
 };
 const referencedTheorems = new Set();
+const referencedRustTests = new Set();
 
 for (const entry of ledger.properties) {
   if (!entry || typeof entry !== "object") {
@@ -133,6 +151,11 @@ for (const entry of ledger.properties) {
   if (typeof rust_target !== "string" || rust_target.trim().length === 0) {
     fail(`${id}: rust_target must be a non-empty string`);
   }
+  if (!rustTests.has(rust_target)) {
+    fail(`${id}: rust_target '${rust_target}' not found as a #[test] fn in crates/spending_engine/tests/`);
+  }
+  referencedRustTests.add(rust_target);
+
   if (typeof notes !== "string" || notes.trim().length === 0) {
     fail(`${id}: notes must be a non-empty string`);
   }
@@ -152,3 +175,4 @@ console.log(`  lean_proven + solana_wrapper_tcb (joint): ${layerCounts.lean_and_
 console.log(`  rust_engine_unit: ${layerCounts.rust_engine_unit}`);
 console.log(`  rust_stateful_fuzz: ${layerCounts.rust_stateful_fuzz}`);
 console.log(`  unique Lean theorems referenced: ${referencedTheorems.size}/${verdictTheorems.size} audited in Verdict.lean`);
+console.log(`  unique Rust tests matched: ${referencedRustTests.size}/${expectedIds.size} in crates/spending_engine/tests/`);
