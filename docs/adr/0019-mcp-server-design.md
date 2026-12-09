@@ -33,5 +33,6 @@ Agents reach TSIX through MCP. The current MCP specification (2026-07-28) is sta
 
 - docs/architecture/system-design.md section 6
 - [0043](0043-mcp-stdio-read-credential.md) amends the credential rule for the stdio read tool
+- [0044](0044-mcp-http-oauth-resource-server.md) records the HTTP transport, OAuth resource server and its dependencies
 - [MCP TypeScript SDK 2.4.0](https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.4.0)
 - [SDK stdio transport](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.4.0/docs/serving/stdio.md)
