@@ -105,6 +105,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "501":
           $ref: "#/components/responses/IntentsUnavailable"
         "503":
@@ -140,6 +142,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaymentError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "501":
           $ref: "#/components/responses/IntentsUnavailable"
         "503":
@@ -167,6 +171,19 @@ components:
       description: The API key does not permit the operation.
       content:
         application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    RateLimited:
+      description: The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+      headers:
+        Retry-After:
+          description: Whole seconds to wait before retrying.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
           schema:
             $ref: "#/components/schemas/PaymentError"
     IntentsUnavailable:
