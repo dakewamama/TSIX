@@ -42,7 +42,7 @@ A Ledger is not visible inside WSL unless it is attached with `usbipd-win`, and 
 
 ## Rehearse first (no wallet)
 
-`mise run e2e:localnet` runs the program and `apps/capstone-cli` against a throwaway validator with generated keys: register, pay, and a refused replay. `solana-test-validator` needs symlink rights, so on Windows run it inside WSL with the Linux Agave CLI.
+`mise run e2e:localnet` runs the program and `apps/capstone-cli` against a throwaway validator with generated keys: register, pay, then one refused attempt for each CLI-reachable refusal (REQ-03, REQ-07 to REQ-15). Build the program first (`mise run build:program`); the task only builds the clients. `solana-test-validator` needs symlink rights, so on Windows run it inside WSL with the Linux Agave CLI.
 
 ## Run
 
