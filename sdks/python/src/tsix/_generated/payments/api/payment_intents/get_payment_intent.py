@@ -48,6 +48,11 @@ def _parse_response(
 
         return response_404
 
+    if response.status_code == 429:
+        response_429 = PaymentError.from_dict(response.json())
+
+        return response_429
+
     if response.status_code == 501:
         response_501 = PaymentError.from_dict(response.json())
 

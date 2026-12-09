@@ -204,6 +204,7 @@ curl --request POST http://localhost:8080/v1/payment_intents \
 - `409` A request with this idempotency key is still in progress.
 - `413` The payment intent request body exceeds 8 KiB.
 - `422` The request terms are invalid or the same idempotency key was used with a different body.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
 - `501` Payment intent operations are unavailable in this deployment.
 - `503` Merchant authentication is unavailable.
 
@@ -228,5 +229,6 @@ curl --request GET http://localhost:8080/v1/payment_intents/YOUR_PAYMENT_INTENT_
 - `401` The API key is missing or invalid.
 - `403` The API key does not permit the operation.
 - `404` The intent could not be found for the authenticated organization.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
 - `501` Payment intent operations are unavailable in this deployment.
 - `503` Merchant authentication is unavailable.

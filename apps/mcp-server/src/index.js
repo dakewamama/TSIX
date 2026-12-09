@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, requireScopes } from "@modelcontextprotocol/server";
 import { getPaymentIntent } from "@tsix/sdk/payments";
 import { z } from "zod";
 
@@ -20,11 +20,13 @@ const paymentErrors = new Map([
 
 export function createServer({ baseUrl, token }) {
   const server = new McpServer({ name: SERVER_NAME, version: "0.0.0" });
+  if (!baseUrl || !token) return server;
   server.registerTool("get_payment_status", {
     description: "Read the current status of a payment intent.",
     inputSchema: z.strictObject({ intent_id: intentId }),
     outputSchema: z.object({ intent_id: intentId, status: paymentStatus }),
     annotations: { readOnlyHint: true, openWorldHint: true },
+    scopeChallenge: requireScopes("payments:read"),
   }, async ({ intent_id }, { mcpReq }) => {
     const { data, response } = await getPaymentIntent({
       auth: token,
