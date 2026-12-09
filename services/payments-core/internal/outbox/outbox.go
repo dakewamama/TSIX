@@ -59,6 +59,9 @@ var ErrSequenceGap = errors.New("outbox sequence gap")
 // Append records the event and enqueues its relay job in tx. It must run in the
 // same transaction as the state change the event describes, so a rollback
 // removes all three and a commit makes all three visible together.
+// Append locks the aggregate's stream row until tx ends. A transaction that
+// appends to several aggregates must take them in ascending aggregate order,
+// or two such transactions can deadlock and PostgreSQL aborts one with 40P01.
 func Append(ctx context.Context, tx pgx.Tx, jobs JobInserter, event Event) (int64, error) {
 	if !json.Valid(event.Payload) {
 		return 0, errors.New("outbox payload must be valid JSON")
