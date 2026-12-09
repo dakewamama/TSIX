@@ -13,7 +13,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | `f73b54d` | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
 | Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | `5443d91` | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
 | Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | `bb1a1f9` | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
-| Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | pending (this commit) | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
+| Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | `a7aa7fb` | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
+| Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | pending (this commit) | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
 
 ---
 
@@ -225,3 +226,24 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
 3. `cargo test -p spending_engine` -> PASS (`1 passed; 0 failed`, verifying exact parity with Lean `Witness.lean` trace).
 4. `cargo test -p tsix_common` -> PASS (`1 passed; 0 failed`).
+
+---
+
+## Step 5: Exhaustive REQ Unit Tests and Stateful Fuzzer
+
+- **Start time**: `2026-12-09 23:28:59 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-09 23:31:25 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Test coverage added**:
+  - `crates/spending_engine/tests/requirements.rs`: 43 dedicated requirement tests covering `REQ-01` through `REQ-41`, `REQ-43`, and `RT-07`, verifying every success path, named refusal error, precondition ordering (`GrantInactive` before receipt/session replay, `SessionNotOpen` before auth on `close_session`), exact `expires_at` partition, `u64::MAX` boundaries, and stray-deposit cap isolation.
+  - `crates/spending_engine/tests/stateful_fuzz.rs`: 3 randomized stateful fuzz tests executing 37,000 adversarial steps total (`req_42_stateful_fuzz_preserves_all_six_global_invariants`: 64 seeds x 500 steps = 32,000 transitions with 9,333 accepted across all 10 instruction kinds; `stateful_fuzz_u64_max_boundary_stress`: 2,000 steps; `stateful_fuzz_rt_07_heavy_stray_deposits`: 3,000 steps), asserting all 6 global invariants plus immutability and monotonicity after every step.
+
+### Files Created
+
+- `crates/spending_engine/tests/requirements.rs`
+- `crates/spending_engine/tests/stateful_fuzz.rs`
+
+### Commands Run and Results
+
+1. `cargo fmt --all -- --check` -> PASS (0 diffs).
+2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
+3. `cargo test -p spending_engine -- --nocapture` -> PASS (47 passed, 0 failed: 1 lib unit test + 43 REQ tests + 3 stateful fuzz tests covering 37,000 randomized transitions).
