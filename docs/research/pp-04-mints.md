@@ -75,6 +75,15 @@ mise run deploy:mirrors
 
 The script refuses mainnet, requires an interactive terminal for devnet, creates the mints only when they do not exist, and writes `deploy/devnet/mirror-mints.json`. Commit that record. Never commit `.keys/`.
 
+Provisioned on 2026-12-09 from wallet `8jKT7SNagJ84SbMA9e2VFzruG6kw6EXTh58HZomhzWRf`. The record is [`deploy/devnet/mirror-mints.json`](../../deploy/devnet/mirror-mints.json).
+
+| Mirror | Devnet address | Program | Decimals |
+|---|---|---|---|
+| USDT | `9hCaN7b1U6DzVosLFVd94PxDyyDGRRs3ZEHcZq4jamZK` | Classic SPL Token | 6 |
+| USDG | `CJ8iji2oDGxKyGEtC6i4J3zDXVKQGidPJQQ1KwDowXX9` | Token-2022 | 6 |
+
+Both mints were read back from devnet after creation and match the expected program, decimals, freeze authority presence and extension set. The mint authority and freeze authority are the provisioning wallet, not the Paxos or Tether authorities.
+
 ## Not verified
 
 - No transaction was sent to mainnet.
