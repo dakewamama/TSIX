@@ -65,6 +65,14 @@ run = "node tools/scripts/devnet.mjs --url devnet"
 description = "Human only: same as deploy:devnet against a running solana-test-validator"
 run = "node tools/scripts/devnet.mjs --url localnet"
 
+[tasks."deploy:mirrors"]
+description = "Human only: create the USDT and USDG mirror mints on devnet and record them (PP-04)"
+run = "node tools/scripts/mirror-mints.mjs --url devnet"
+
+[tasks."test:mirrors"]
+description = "PP-04: clone the mainnet USDT and USDG mints into a local validator and verify the mirror shape"
+run = "node tools/scripts/pp04-clone-check.mjs"
+
 [tasks."e2e:localnet"]
 description = "Capstone end to end on a throwaway local validator (Linux, macOS or WSL)"
 depends = ["build:clients"]

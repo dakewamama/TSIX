@@ -1,0 +1,9 @@
+{
+    "address": "HDZSUD6ZNiQ7ksYxCC27WNHYFsgjPEajFbGr1dLATHSf",
+    "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "mintAuthority": "EdGKPVzX8Pt2KzutPuAeer7yA4N9rQf83N9ND78dj1Yw",
+    "supply": "0",
+    "decimals": 6,
+    "isInitialized": true,
+    "freezeAuthority": "EdGKPVzX8Pt2KzutPuAeer7yA4N9rQf83N9ND78dj1Yw"
+}
