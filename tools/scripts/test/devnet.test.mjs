@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { fundingShortfall, parseCliSummary, renderMintToml, renderRecordDoc, resolveCluster } from "../lib/devnet.mjs";
+import { formatTokenAmount, fundingShortfall, parseCliSummary, renderMintToml, renderRecordDoc, resolveCluster } from "../lib/devnet.mjs";
 
 test("clusters: devnet and localnet resolve, mainnet is refused", () => {
   assert.deepEqual(resolveCluster(), { name: "devnet", url: "https://api.devnet.solana.com" });
@@ -49,4 +49,14 @@ test("record doc links devnet explorer and marks missing items", () => {
   assert.match(doc, /\[`Prog`\]\(https:\/\/explorer\.solana\.com\/address\/Prog\?cluster=devnet\)/);
   assert.match(doc, /\| Last deploy transaction \| not run \|/);
   assert.doesNotMatch(doc, /Smoke payment/);
+});
+
+test("mint amounts are exact decimal strings, never floats", () => {
+  assert.equal(formatTokenAmount(100_000_000n), "100");
+  assert.equal(formatTokenAmount(1n), "0.000001");
+  assert.equal(formatTokenAmount(99_999_990n), "99.99999");
+  assert.equal(formatTokenAmount(18_446_744_073_709_551_615n), "18446744073709.551615");
+  assert.equal(formatTokenAmount(0n), "0");
+  assert.throws(() => formatTokenAmount(1), TypeError);
+  assert.throws(() => formatTokenAmount(-1n), TypeError);
 });
