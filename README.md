@@ -24,12 +24,12 @@ Prerequisites (pinned in `mise.toml`):
 | Tool | Version |
 |---|---|
 | mise | 2026.12 or newer |
-| Rust | 1.92+ |
+| Rust | 1.89 |
 | Anchor CLI | 1.2.x |
 | Solana CLI (Agave) | 3.1.x |
 | Go | 1.25 |
 | Node / pnpm | 22 / 10 |
-| Python / uv | 3.12 / 0.10 |
+| Python / uv | 3.11 / 0.10 |
 | Docker | any recent |
 
 On Windows, the Agave installer needs administrator rights. Without them, extract the official `solana-release-x86_64-pc-windows-msvc.tar.bz2` and put its `bin` folder first on your user PATH.
@@ -61,6 +61,7 @@ mise run test:program # capstone program tests
 
 ## Documentation
 
+- [Public API reference](docs/api-reference.md)
 - [System design](docs/architecture/system-design.md)
 - [Roadmap](docs/roadmap.md)
 - [Architecture Decision Records](docs/adr/README.md)

@@ -1,6 +1,14 @@
 mod audit;
 mod chain_events;
 mod identity;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "no endpoint calls the inspector until its contract lands"
+    )
+)]
+mod inspection;
 mod request_auth;
 
 use std::{env, io, path::Path};
@@ -218,6 +226,34 @@ mod tests {
         assert!(headers.contains("\r\ncontent-type: application/yaml\r\n"));
         let contract = include_str!("../../../contracts/openapi/agent-control.v1.yaml");
         assert_eq!(body, contract.replace("\r\n", "\n"));
+    }
+
+    #[tokio::test]
+    async fn malformed_agent_registrations_return_bad_request() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1/agents")
+            .unwrap();
+        let (addr, server) = serve(db, Some(HeaderValue::from_static("local-registry-test"))).await;
+        let auth = "Authorization: Bearer local-registry-test\r\n";
+        let json =
+            "Authorization: Bearer local-registry-test\r\nContent-Type: application/json\r\n";
+        for (headers, body) in [
+            (json, r#"{"wallet":"a","request_key":"b","extra":1}"#),
+            (json, r#"{"wallet":"a"}"#),
+            (json, "{"),
+            (auth, r#"{"wallet":"a","request_key":"b"}"#),
+        ] {
+            let response = exchange(
+                addr,
+                "PUT",
+                "/v1/organizations/org/agents/agent",
+                headers,
+                body,
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 400 "), "{body}: {response}");
+        }
+        server.abort();
     }
 
     #[tokio::test]
