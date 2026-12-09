@@ -43,7 +43,7 @@ Each test changes one condition, so the order only matters when several conditio
 - payments with random amounts (including zero and above balance), payment IDs drawn from a small pool to force replays, expired terms, wrong sources and destinations, self-payments and missing signatures;
 - freezing token accounts so the token program refuses the transfer.
 
-After every payment it asserts that a failed transaction created no receipt and moved no tokens, and that a successful one created exactly one receipt whose recorded amount moved from the recorded source to the recorded destination with no other balance changing.
+After every payment it asserts that a failed transaction created no receipt and moved no tokens, and that a successful one created exactly one receipt whose recorded amount moved from the recorded source to the recorded destination with no other balance changing. The run fails unless at least one payment completed and at least one was refused, so neither check can pass without running.
 
 ## End to end on a validator
 
