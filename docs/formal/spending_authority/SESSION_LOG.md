@@ -12,7 +12,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 0 | 2026-12-08 00:53:42 - 00:58:17 WAT | `ad21200` | Repo recon, branch lock, hook setup, toolchain audit | PASS (paused for ownership and toolchain sync) |
 | Step 1 | 2026-12-08 01:04:30 - 01:06:55 WAT | `f73b54d` | Lean 4 scaffold, state model, and 10 total transition functions | PASS (`lake build` 10 jobs, 0 warnings, 0 errors) |
 | Step 2 | 2026-12-08 13:54:58 - 14:13:08 WAT | `5443d91` | Mint/init hardening, WellFormed invariants, 25 zero-sorry proofs, axiom gate | PASS (`lake clean && lake build` 16 jobs, 9.76s, 0 warnings, 0 sorryAx) |
-| Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | pending (this commit) | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
+| Step 3 | 2026-12-08 14:20:48 - 14:27:44 WAT | `bb1a1f9` | Non-vacuity witness, INVARIANTS.md, PROOFS.md, properties.json, check_ledger.mjs | PASS (`lake build` 18 jobs, 26/26 theorems, `check_ledger.mjs` 50/50) |
+| Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | pending (this commit) | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
 
 ---
 
@@ -198,3 +199,29 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
    - Result: PASS (26/26 theorems checked, 0 `sorryAx`, 0 custom axioms, 0 `trustCompiler`/`ofReduceBool`).
 3. `node check_ledger.mjs` (in `docs/formal/spending_authority`)
    - Result: PASS (`50/50 entries verified`: `lean_proven: 45`, `solana_wrapper_tcb (total): 20`, `solana_wrapper_tcb (only): 5`, `lean_proven + solana_wrapper_tcb (joint): 15`, `rust_engine_unit: 44`, `rust_stateful_fuzz: 28`, `unique Lean theorems referenced: 26/26`).
+
+---
+
+## Step 4: Pure Rust Accounting Kernel (`crates/spending_engine/`)
+
+- **Start time**: `2026-12-09 23:26:10 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-09 23:27:53 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Design notes**:
+  - Zero external dependencies (`[dependencies]` empty); `#![forbid(unsafe_code)]`; zero `unwrap`/`expect`/`panic!` in library code; checked `u64` arithmetic everywhere.
+  - Auto-included by root `Cargo.toml` wildcard `members = ["programs/*", "crates/*", ...]` with zero edits to root `Cargo.toml`, `crates/tsix_common/`, or `programs/tsix_agent_payments/`.
+  - 1:1 mirror of `Errors.lean` (25 error variants), `State.lean` (all 4 account types, canonical PDA key tuples, checked helpers, `WorldState::check_well_formed`), `Transitions.lean` (all 10 total transitions, exact check ordering and expiry boundaries), and `Witness.lean` (`witness_trace_matches_lean_non_vacuity_proof`).
+
+### Files Created
+
+- `crates/spending_engine/Cargo.toml`
+- `crates/spending_engine/src/lib.rs`
+- `crates/spending_engine/src/errors.rs`
+- `crates/spending_engine/src/state.rs`
+- `crates/spending_engine/src/transitions.rs`
+
+### Commands Run and Results
+
+1. `cargo fmt --all -- --check` -> PASS (0 diffs).
+2. `cargo clippy -p spending_engine --all-targets -- -D warnings` -> PASS (0 warnings, 0 errors).
+3. `cargo test -p spending_engine` -> PASS (`1 passed; 0 failed`, verifying exact parity with Lean `Witness.lean` trace).
+4. `cargo test -p tsix_common` -> PASS (`1 passed; 0 failed`).
