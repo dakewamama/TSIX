@@ -73,7 +73,7 @@ func (l *Limiter) sweep(now time.Time) {
 	}
 	l.lastSweep = now
 	for k, b := range l.buckets {
-		if now.Sub(b.lastSeen) >= idleAfter {
+		if now.Sub(b.lastSeen) >= idleAfter && b.limiter.TokensAt(now) >= float64(l.config.Burst) {
 			delete(l.buckets, k)
 		}
 	}
