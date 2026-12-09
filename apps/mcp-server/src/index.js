@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, requireScopes } from "@modelcontextprotocol/server";
 import { getPaymentIntent } from "@tsix/sdk/payments";
 import { z } from "zod";
 
@@ -25,6 +25,7 @@ export function createServer({ baseUrl, token }) {
     inputSchema: z.strictObject({ intent_id: intentId }),
     outputSchema: z.object({ intent_id: intentId, status: paymentStatus }),
     annotations: { readOnlyHint: true, openWorldHint: true },
+    scopeChallenge: requireScopes("payments:read"),
   }, async ({ intent_id }, { mcpReq }) => {
     const { data, response } = await getPaymentIntent({
       auth: token,

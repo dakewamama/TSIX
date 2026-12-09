@@ -1,0 +1,66 @@
+import { createMcpHonoApp } from "@modelcontextprotocol/hono";
+import {
+  OAuthError, OAuthErrorCode, buildOAuthProtectedResourceMetadata, createMcpHandler,
+  getOAuthProtectedResourceMetadataUrl, requireBearerAuth,
+} from "@modelcontextprotocol/server";
+import { createRemoteJWKSet, errors, jwtVerify } from "jose";
+import { createServer } from "./index.js";
+
+export const SCOPES_SUPPORTED = ["payments:read"];
+const ALGORITHMS = ["RS256", "PS256", "ES256", "EdDSA"];
+const MAX_REQUEST_BODY_SIZE = 65_536;
+
+function isUpstreamFailure(error) {
+  return !(error instanceof errors.JOSEError) || error instanceof errors.JWKSTimeout ||
+    error instanceof errors.JWKSInvalid || error.code === errors.JOSEError.code;
+}
+
+export function createTokenVerifier({ issuer, resourceUrl, jwks }) {
+  return {
+    async verifyAccessToken(token) {
+      const { payload } = await jwtVerify(token, jwks, {
+        issuer,
+        audience: resourceUrl.href,
+        algorithms: ALGORITHMS,
+        requiredClaims: ["exp", "sub"],
+      }).catch((error) => {
+        if (isUpstreamFailure(error)) throw error;
+        const message = error instanceof errors.JWTExpired ? "Access token has expired" : "Access token is invalid";
+        throw new OAuthError(OAuthErrorCode.InvalidToken, message);
+      });
+      return {
+        token,
+        clientId: typeof payload.client_id === "string" ? payload.client_id : payload.sub,
+        scopes: typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : [],
+        expiresAt: payload.exp,
+        resource: resourceUrl,
+        extra: { subject: payload.sub },
+      };
+    },
+  };
+}
+
+export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, host = "127.0.0.1" }) {
+  const metadata = buildOAuthProtectedResourceMetadata({
+    oauthMetadata: { issuer },
+    resourceServerUrl: resourceUrl,
+    scopesSupported: SCOPES_SUPPORTED,
+    resourceName: "TSIX MCP",
+  });
+  const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(resourceUrl);
+  const gate = requireBearerAuth({
+    verifier: createTokenVerifier({ issuer, resourceUrl, jwks: createRemoteJWKSet(jwksUrl) }),
+    expectedResource: resourceUrl,
+    resourceMetadataUrl,
+  });
+  const handler = createMcpHandler(() => createServer({ baseUrl, token }));
+  const app = createMcpHonoApp({ host, allowedHosts: [resourceUrl.hostname], maxRequestBodySize: MAX_REQUEST_BODY_SIZE });
+
+  app.get(new URL(resourceMetadataUrl).pathname, (c) => c.json(metadata, 200, { "Access-Control-Allow-Origin": "*" }));
+  app.all(resourceUrl.pathname, async (c) => {
+    const auth = await gate(c.req.raw);
+    if (auth instanceof Response) return auth;
+    return handler.fetch(c.req.raw, { authInfo: auth, parsedBody: c.get("parsedBody") });
+  });
+  return { app, resourceMetadataUrl, close: () => handler.close() };
+}
