@@ -24,3 +24,19 @@ GRANT USAGE ON SEQUENCE payments_ledger.transactions_id_seq TO payments_core_run
 ```
 
 Keep the runtime role outside the migration owner's role memberships. The seal update is limited to the `sealed` column and the trigger permits only the initial seal. Runtime tests exercise posting, replay, and refusal of data mutations and trigger changes.
+
+## Provision job and outbox access
+
+Migrations 6 and 7 apply River's schema (River v0.44.1 migration line `main`, versions 1 to 7) in the default schema and record those versions in `river_migration`, so `rivermigrate` finds nothing pending. Migration 8 adds `payments_outbox`. Grant the runtime role access after migration 8:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE ON river_job, river_leader, river_queue, river_notification TO payments_core_runtime;
+GRANT SELECT ON river_migration TO payments_core_runtime;
+GRANT USAGE ON SEQUENCE river_job_id_seq, river_notification_id_seq TO payments_core_runtime;
+GRANT USAGE ON SCHEMA payments_outbox TO payments_core_runtime;
+GRANT SELECT, INSERT, UPDATE ON payments_outbox.streams, payments_outbox.cursors TO payments_core_runtime;
+GRANT SELECT, INSERT ON payments_outbox.events TO payments_core_runtime;
+GRANT USAGE ON SEQUENCE payments_outbox.events_id_seq TO payments_core_runtime;
+```
+
+Outbox events are append-only. Rolling back migration 6 removes every River job, and rolling back migration 8 removes unpublished events.
