@@ -49,3 +49,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0041](0041-vercel-ai-sdk-adapter.md) | Vercel AI SDK adapter as an optional SDK entry point | Accepted | Alex | AP-07 |
 | [0042](0042-openai-agents-sdk-adapter.md) | OpenAI Agents SDK adapter for the Python SDK | Accepted | Alex | AP-08 |
 | [0043](0043-mcp-stdio-read-credential.md) | MCP stdio read tool uses a merchant read key | Accepted | Alex | AP-04 |
+| [0045](0045-payments-rate-limits-and-tracing.md) | Payments Core rate limits and tracing | Accepted | Dake | PC-19 |
