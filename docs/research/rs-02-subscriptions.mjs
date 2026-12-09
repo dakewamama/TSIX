@@ -9,12 +9,14 @@
 //   node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscriptions-rs02-sdk --url devnet --payer /path/to/payer.json
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { assertProgramRefusal, refusalFromError } from "./rs-02-refusal.mjs";
 
 const DECIMALS = 6;
 const RPC_PORT = 18998;
@@ -133,6 +135,40 @@ async function rpcJson(rpcUrl, method, params = []) {
   return body.result;
 }
 
+const DEVNET_RPC = "https://api.devnet.solana.com";
+const RECORDED_DEVNET = {
+  programData: "HaYb5J9eXooZuNzN3z6TfuzVDcaTfiDdDPWCFtexFfMg",
+  authority: "FC2HWzdiw8U5mLu9trXWPDknuhwaVnaeCQu6pQySVSt3",
+  slot: 506642674,
+  sha256: "2675ad1d2b5068d47fc5d169156cf4859a9c21c0406ce63e3828e3b7320fddbf",
+};
+
+// Read-only: getAccountInfo on the program and its ProgramData account.
+async function readProgramEvidence(url) {
+  const prog = await rpcJson(url, "getAccountInfo", [SUBSCRIPTIONS_PROGRAM_ADDRESS, { encoding: "jsonParsed" }]);
+  assert(prog.value, `program account missing on ${url}`);
+  const programData = prog.value.data?.parsed?.info?.programData;
+  const pd = await rpcJson(url, "getAccountInfo", [programData, { encoding: "jsonParsed" }]);
+  const info = pd.value.data.parsed.info;
+  const elf = Buffer.from(info.data[0], "base64");
+  return {
+    executable: prog.value.executable,
+    loader: prog.value.owner,
+    programData,
+    authority: info.authority,
+    slot: info.slot,
+    bytes: elf.length,
+    sha256: createHash("sha256").update(elf).digest("hex"),
+  };
+}
+
+function reportProgramEvidence(label, ev) {
+  assert.equal(ev.executable, true, `${label}: program is not executable`);
+  const drift = ["programData", "authority", "slot", "sha256"].filter((k) => ev[k] !== RECORDED_DEVNET[k]);
+  console.log(
+    `${drift.length ? "DRIFT" : "MATCH"} ${label}_program_read: executable=${ev.executable} loader=${ev.loader} programData=${ev.programData} authority=${ev.authority} lastDeployedSlot=${ev.slot} bytes=${ev.bytes} sha256=${ev.sha256}${drift.length ? ` differs_from_record=${drift.join(",")}` : ""}`,
+  );
+}
 async function getClockUnixTs(rpc) {
   const acct = await rpc.getAccountInfo(SYSVAR_CLOCK, { encoding: "base64" }).send();
   const data = acct.value?.data;
@@ -176,7 +212,9 @@ function formatError(err) {
   return parts.join(" :: ");
 }
 
-async function expectRefused(label, fn, matchCodeOrText) {
+const refusal = (error, program = SUBSCRIPTIONS_PROGRAM_ADDRESS) => ({ program, instructionIndex: 0, error });
+
+async function expectRefused(label, fn, expected) {
   let threw = null;
   try {
     await fn();
@@ -184,18 +222,13 @@ async function expectRefused(label, fn, matchCodeOrText) {
     threw = err;
   }
   assert(threw, `${label}: expected refusal but transaction succeeded`);
-  const detail = formatError(threw);
-  if (matchCodeOrText) {
-    const ok = matchCodeOrText.some((needle) => detail.includes(needle));
-    assert(ok, `${label}: expected one of ${JSON.stringify(matchCodeOrText)}, got: ${detail}`);
+  try {
+    assertProgramRefusal(refusalFromError(threw), expected);
+  } catch (mismatch) {
+    mismatch.message = `${label}: ${mismatch.message} :: ${formatError(threw)}`;
+    throw mismatch;
   }
-  const hexMatch = detail.match(/custom program error: 0x([0-9a-fA-F]+)/);
-  const ctxCodeMatch = detail.match(/"code":(\d+)/);
-  const code = hexMatch
-    ? `0x${hexMatch[1]} (${Number.parseInt(hexMatch[1], 16)})`
-    : ctxCodeMatch
-      ? `code=${ctxCodeMatch[1]} (${detail.slice(0, 140)})`
-      : detail.slice(0, 160);
+  const code = `0x${expected.error.toString(16)} (${expected.error}) from ${expected.program}`;
   console.log(`PASS ${label} [refused]: ${code}`);
   return code;
 }
@@ -204,6 +237,8 @@ async function tokenBalance(rpc, ata) {
   const res = await rpc.getTokenAccountBalance(ata).send();
   return BigInt(res.value.amount);
 }
+
+reportProgramEvidence("devnet", await readProgramEvidence(DEVNET_RPC));
 
 let surfpoolProc = null;
 let surfpoolTempDir = null;
@@ -240,6 +275,8 @@ if (isSurfpool) {
     const j = await r.json();
     return j.result === "ok";
   }, "surfpool startup");
+  await waitFor(async () => (await readProgramEvidence(rpcUrl)).executable, "forked program account");
+  reportProgramEvidence("local_fork", await readProgramEvidence(rpcUrl));
 } else if (values.url === "devnet") {
   rpcUrl = "https://api.devnet.solana.com";
 }
@@ -504,7 +541,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x12c", "300"],
+    refusal(300),
   );
 
   await expectRefused(
@@ -522,7 +559,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x82", "130"],
+    refusal(130),
   );
 
   const revokeFixedIx = getRevokeDelegationOverlayInstruction({
@@ -565,7 +602,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x190", "400"],
+    refusal(400),
   );
 
   const beforeResetTs = await getClockUnixTs(rpc);
@@ -641,7 +678,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x82", "130"],
+    refusal(130),
   );
 
   await expectRefused(
@@ -659,7 +696,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x1fa", "506"],
+    refusal(506),
   );
 
   // 6A. Unilateral cancelSubscription preserves current billing period until period end
@@ -698,7 +735,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x1fe", "510"],
+    refusal(510),
   );
 
   if (isSurfpool) {
@@ -718,7 +755,7 @@ try {
         });
         return sendIxs(rpc, sendAndConfirm, payer, [ix]);
       },
-      ["0x1fc", "508"],
+      refusal(508),
     );
 
     const revokeSub1Ix = getRevokeSubscriptionOverlayInstruction({
@@ -791,7 +828,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x1fc", "508"],
+    refusal(508),
   );
 
   const revokeSub2Sig = await sendIxs(rpc, sendAndConfirm, payer, [
@@ -863,7 +900,7 @@ try {
       });
       return sendIxs(rpc, sendAndConfirm, payer, [ix]);
     },
-    ["0x4"],
+    refusal(4, TOKEN_PROGRAM_ADDRESS),
   );
 
   const sub3AfterBlocked = await fetchSubscriptionDelegation(rpc, sub3Pda);

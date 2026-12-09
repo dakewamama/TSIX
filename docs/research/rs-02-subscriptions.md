@@ -2,31 +2,35 @@
 
 - Issue [#34](https://github.com/dakewamama/TSIX/issues/34)
 - Proposed decision [ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md)
-- Recorded 2026-12-08
+- Recorded 2026-12-08, revised 2026-12-09
 
 ## Provenance
 
 | Component | Version | Pinned source | License |
 |---|---|---|---|
-| Solana Subscriptions program (`subscriptions-program`) | `0.5.0` deployed (`0.5.0-beta.1` reported in binary, `main` post-`0.5.0`) | [`solana-foundation/subscriptions@454b2e9d`](https://github.com/solana-foundation/subscriptions/tree/454b2e9deeff221fbbb722dd7d2e1b330a7432a9) | MIT |
-| Rust client (`subscriptions`) | `0.5.0` | [`solana-foundation/subscriptions@454b2e9d`](https://github.com/solana-foundation/subscriptions/tree/454b2e9deeff221fbbb722dd7d2e1b330a7432a9) | MIT |
-| TypeScript client (`@solana/subscriptions`) | `0.6.0-beta.1` (`latest` `0.5.0`, beta targets `@solana/kit@^8.5.0`) | [`solana-foundation/subscriptions@454b2e9d`](https://github.com/solana-foundation/subscriptions/tree/454b2e9deeff221fbbb722dd7d2e1b330a7432a9) | MIT |
+| Solana Subscriptions program (`subscriptions-program`) | `0.5.0` (tag `program-v0.5.0`); the deployed binary and on-chain IDL report `0.5.0-beta.1` because the release commit predates the version bump (upstream `CHANGELOG.md`) | [`solana-foundation/subscriptions@364a419`](https://github.com/solana-foundation/subscriptions/tree/364a41976c33347d092902443bbec2def9227e75) (`364a41976c33347d092902443bbec2def9227e75`) | MIT |
+| Rust client (`subscriptions`) | `0.5.0` (tag `rust-client-v0.5.0`, `5a347ff`) | [`solana-foundation/subscriptions@5a347ff`](https://github.com/solana-foundation/subscriptions/tree/5a347ffaa969036061d274d3c91e0277962e2b51) | MIT |
+| TypeScript client (`@solana/subscriptions`) | `0.6.0-beta.1` from npm (tag `ts-client-v0.6.0-beta.1`, `5931975`; beta targets `@solana/kit@^8.5.0`) | [`solana-foundation/subscriptions@5931975`](https://github.com/solana-foundation/subscriptions/tree/5931975e1edc17e7854bf5c926855acc36945c8f) | MIT |
+
+The evidence below was produced against the **deployed devnet binary**, not against `main`. Upstream `main` (`454b2e9d`, 2026-12-07) is 45 commits past `364a419` and changes program sources (for example the unreleased `ReclaimExcessRent`, discriminator `18`), so it is not the code under test and is no longer the pin. The program pin is `364a419` because that is the commit upstream records for the binary. This record did not rebuild that commit: the devnet binary has not been checked against `364a419` with `solana-verify` here (tracked for `X-07`), so the link between the two rests on the upstream changelog. The TypeScript client is newer than the program (41 commits past `364a419`); every instruction it was used for in this spike executed against the deployed binary.
 
 Audits recorded in `solana-foundation/subscriptions/audits/AUDIT_STATUS.md`: Cantina baseline `d6b3a5dc7ab18c4168441af733c81ab0a599d414` (`report-cli-cantina-a1f6fc40-7817-446d-bb88-abd0f2b96106-2026-07-30-solana-foundation-subscriptions.pdf`, remediation verified through `debb4f75ff7571218b39de3b633074dd843e70db`), plus two prior Cantina reports shipped in `audits/`.
 
-Deployed devnet program inspected on 2026-12-08 (`solana program show --url devnet`):
+Deployed devnet program, read-only (`solana program show --url devnet`, `getAccountInfo` on the program and ProgramData accounts), read 2026-12-09 and checked by the harness on every run:
 
 | Field | Value |
 |---|---|
 | Program ID | `De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44` |
 | ProgramData | `HaYb5J9eXooZuNzN3z6TfuzVDcaTfiDdDPWCFtexFfMg` |
 | Upgrade authority | `FC2HWzdiw8U5mLu9trXWPDknuhwaVnaeCQu6pQySVSt3` |
-| Last deployed slot | `506642674` |
+| Last deployed slot | `506642674` (block time `1790945459`, about 2026-10-02) |
+| Program account | executable, owner `BPFLoaderUpgradeab1e11111111111111111111111` |
+| Binary SHA-256 (ELF, 133280 bytes) | `2675ad1d2b5068d47fc5d169156cf4859a9c21c0406ce63e3828e3b7320fddbf` |
 | Data length | `133280` bytes |
 
 ## Reproduce
 
-Install `@solana/subscriptions@0.6.0-beta.1` and matching Solana Kit dependencies in a temporary directory outside the repository so TSIX lockfiles stay clean, then run [rs-02-subscriptions.mjs](rs-02-subscriptions.mjs) against Surfpool forked from devnet (`surfpool 1.5.0`, allowing `surfnet_timeTravel` across 1-hour `Plan` windows):
+Install `@solana/subscriptions@0.6.0-beta.1` and matching Solana Kit dependencies in a temporary directory outside the repository so TSIX lockfiles stay clean, then run [rs-02-subscriptions.mjs](rs-02-subscriptions.mjs) against Surfpool forked from devnet (`surfpool 1.6.1` for the rerun, `1.5.0` for the first run; allowing `surfnet_timeTravel` across 1-hour `Plan` windows):
 
 ```sh
 mkdir -p /tmp/subscriptions-rs02-sdk
@@ -35,6 +39,8 @@ pnpm --dir /tmp/subscriptions-rs02-sdk add @solana/subscriptions@0.6.0-beta.1 @s
 node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscriptions-rs02-sdk --url surfpool
 ```
 
+Every refusal is checked with `assertProgramRefusal` from [rs-02-refusal.mjs](rs-02-refusal.mjs): the transaction error must be an `InstructionError` at instruction index 0 with the expected numeric custom code, and the first `Program <id> failed` log line must name the expected program. Regression tests are in `tools/scripts/test/rs02-refusal.test.mjs`. The harness also reads the program, its ProgramData authority, last deployed slot and binary hash from devnet (read-only) and from the local fork, and prints `MATCH` or `DRIFT` against the values recorded here.
+
 To run the real-time checks directly against Solana devnet with a funded payer keypair (skipping only the 1-hour `Plan` rollover step):
 
 ```sh
@@ -42,6 +48,10 @@ node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscriptions-rs02-sdk
 ```
 
 ## Observed test evidence
+
+### Run 1: local Surfpool, loose refusal matching
+
+**These signatures are local.** They come from an ephemeral Surfpool fork of devnet and do not exist on any public cluster, so nobody can look them up on an explorer. They record what the first run printed, not something a reader can verify. Refusals in this run were matched by substring only (for example `130`, `300`, `0x4`), without checking which program failed; run 2 below replaces that check.
 
 Executed via `node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscriptions-rs02-sdk --url surfpool` against `De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44` loaded from Solana devnet into Surfpool (`http://127.0.0.1:18998`):
 
@@ -75,6 +85,40 @@ Executed via `node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscrip
 | `Plan 3`: pull after foreign delegate overwrite (`amountPulledInPeriod` stays `0`) | Refused | `0x4` (`4`, SPL Token `OwnerMismatch`) |
 | `RevokeSubscriptionAuthority`: closes SA PDA while preserving foreign delegate | Pass | `Xr9BaCAtE8dPQv6rZXeou9X6B9VkrubeRkXC9M8qMhAHZAu99bTPvu3aWhJYoYycWjxoQbZi52UESS4DPyHxxKZ` |
 
+### Run 2: local Surfpool, strict refusal matching (2026-12-09)
+
+Rerun of the corrected harness in WSL Ubuntu (there is no Surfpool binary on the Windows host; the SDK packages installed cleanly on both). Packages were installed from the pins in the reproduce section into a temporary directory outside the repository, so no repo lockfile changed. Surfpool `1.6.1`, program forked from devnet. Result: `ALL CHECKS PASSED`, exit 0. Fresh signatures are not recorded because, like run 1, they are local only.
+
+Devnet and fork reads at the start of the run (the only evidence here that others can confirm on devnet):
+
+| Read | Result |
+|---|---|
+| Program executable, loader | `true`, `BPFLoaderUpgradeab1e11111111111111111111111` |
+| ProgramData, authority, last deployed slot | `HaYb5J9eXooZuNzN3z6TfuzVDcaTfiDdDPWCFtexFfMg`, `FC2HWzdiw8U5mLu9trXWPDknuhwaVnaeCQu6pQySVSt3`, `506642674` |
+| Binary SHA-256, devnet and local fork | both `2675ad1d2b5068d47fc5d169156cf4859a9c21c0406ce63e3828e3b7320fddbf` (`MATCH`) |
+
+Refusals, each checked for instruction index 0, exact custom code and first failing program:
+
+| Check | Code | First failing program |
+|---|---|---|
+| `FixedDelegation` pull over limit | `0x12c` (300) | Subscriptions |
+| `FixedDelegation` unauthorized caller | `0x82` (130) | Subscriptions |
+| `RecurringDelegation` period exhausted | `0x190` (400) | Subscriptions |
+| `Plan` unapproved puller | `0x82` (130) | Subscriptions |
+| `Plan` unwhitelisted destination | `0x1fa` (506) | Subscriptions |
+| Revoke before period end | `0x1fe` (510) | Subscriptions |
+| Pull after `expiresAtTs` | `0x1fc` (508) | Subscriptions |
+| Pull after `CancelSubscriptionNow` | `0x1fc` (508) | Subscriptions |
+| Pull after foreign delegate overwrite | `0x4` (4) | SPL Token (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`), not Subscriptions |
+
+The last row refines run 1: the foreign-overwrite refusal is raised by SPL Token (`OwnerMismatch`) during the transfer CPI, not by the Subscriptions program itself, so `payments-core` must treat it as a token-account state change.
+
+## Not verified
+
+- The deployed binary was not rebuilt from `364a419` or checked with `solana-verify`; the commit mapping comes from the upstream changelog.
+- The 1-hour `Plan` period rollover only runs on Surfpool (`surfnet_timeTravel`); it has not run on live devnet.
+- No transaction was sent to devnet. All state-changing checks are local.
+
 ## Semantic comparison: Solana Subscriptions vs Swig vs custom SubVault / SubAuthority
 
 | Dimension | Solana Subscriptions (`De1egAF...avR44`) | Swig (`swigypW...HLdbQMB`) | Custom `SubVault` / `SubAuthority` in `tsix_payments` |
@@ -93,5 +137,5 @@ Executed via `node docs/research/rs-02-subscriptions.mjs --sdk-dir /tmp/subscrip
 ## Provenance and integration findings
 
 1. **Direct TSIX workspace compatibility:** Unlike Swig (evaluated in [rs-01-swig.md](rs-01-swig.md)), Solana Subscriptions is **MIT**-licensed across program and SDKs, its Rust client (`subscriptions 0.5.0`) builds on Solana v3 (`solana-instruction 3.1`, `solana-account-info ~3.1`), and `@solana/subscriptions@0.6.0-beta.1` pairs directly with TSIX's `@solana/kit@8.6.0`.
-2. **Binary vs `main` delta:** `CHANGELOG.md` notes that the deployed binary reports `0.5.0-beta.1` (commit `364a419`), while `solana-foundation/subscriptions@454b2e9d` adds unreleased `ReclaimExcessRent` (discriminator `18`). TSIX integration in `PP-03` / `PC-17` should target `0.5.0` semantics (which already include `CancelSubscriptionNow`, `RevokeSubscriptionAuthority`, Token-2022 Transfer Hooks, and self-CPI events) and verify reproducible build provenance (`solana-verify`) before mainnet readiness (`X-07`).
+2. **Binary vs `main` delta:** `CHANGELOG.md` notes that the deployed binary reports `0.5.0-beta.1` (commit `364a419`, tag `program-v0.5.0`), while upstream `main` (`454b2e9d`, not used as evidence) adds unreleased `ReclaimExcessRent` (discriminator `18`). TSIX integration in `PP-03` / `PC-17` should target `0.5.0` semantics (which already include `CancelSubscriptionNow`, `RevokeSubscriptionAuthority`, Token-2022 Transfer Hooks, and self-CPI events) and verify reproducible build provenance (`solana-verify`) before mainnet readiness (`X-07`).
 3. **Billing-agreement boundary:** Because `transfer_subscription` permits partial/multiple draws up to `PlanTerms.amount` per cycle and has no native keeper fee split, `payments-core` (`PC-17`) retains the canonical billing agreement, invoice schedule, dunning state machine (`active -> past_due -> canceled`), and River periodic keeper job acting as an authorized `Plan` puller, while Solana Subscriptions provides the audited on-chain delegation and pull enforcement.
