@@ -1,0 +1,57 @@
+{
+  "payments.v1.yaml": {
+    "getHealth": {},
+    "getReadiness": {},
+    "createPaymentIntent": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "headers": {
+        "Idempotency-Key": "example-payment-001"
+      },
+      "json": {
+        "amount": "1000000",
+        "asset": "YOUR_ASSET_MINT",
+        "network": "solana-localnet",
+        "destination": "YOUR_DESTINATION_WALLET",
+        "expires_at": "YOUR_FUTURE_RFC3339_EXPIRATION"
+      }
+    },
+    "getPaymentIntent": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "path": {
+        "intent_id": "YOUR_PAYMENT_INTENT_ID"
+      }
+    }
+  },
+  "agent-control.v1.yaml": {
+    "getHealth": {},
+    "getOpenApi": {},
+    "registerOrganization": {
+      "bearer": "YOUR_REGISTRY_TOKEN",
+      "path": {
+        "organization_id": "example-org"
+      }
+    },
+    "getAgentIdentity": {
+      "path": {
+        "organization_id": "example-org",
+        "agent_id": "example-agent"
+      },
+      "headers": {
+        "X-TSIX-Timestamp": "YOUR_UNIX_TIMESTAMP_SECONDS",
+        "X-TSIX-Nonce": "YOUR_FRESH_NONCE",
+        "X-TSIX-Signature": "YOUR_BASE58_SIGNATURE"
+      }
+    },
+    "registerAgent": {
+      "bearer": "YOUR_REGISTRY_TOKEN",
+      "path": {
+        "organization_id": "example-org",
+        "agent_id": "example-agent"
+      },
+      "json": {
+        "wallet": "YOUR_BASE58_WALLET_ADDRESS",
+        "request_key": "YOUR_BASE58_ED25519_PUBLIC_KEY"
+      }
+    }
+  }
+}

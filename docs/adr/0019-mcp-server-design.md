@@ -12,7 +12,7 @@ Agents reach TSIX through MCP. The current MCP specification (2026-07-28) is sta
 
 ## Decision
 
-- `apps/mcp-server` in TypeScript on the official MCP SDK v2 (exact version pinned after checking stability), served on Hono.
+- `apps/mcp-server` uses `@modelcontextprotocol/server` 2.4.0 and Zod 4.6.7 for tool schemas. Stdio protocol tests use `@modelcontextprotocol/client` 2.4.0. The hosted transport will use Hono.
 - Transports: stdio for local clients, stateless Streamable HTTP for hosted use.
 - HTTP auth: OAuth 2.1 resource server, tokens scoped to one agent and to scopes such as `payments:read` and `payments:execute`.
 - The server holds no signing keys. It forwards to agent-control and payments-core with the agent's credentials.
@@ -27,8 +27,11 @@ Agents reach TSIX through MCP. The current MCP specification (2026-07-28) is sta
 ## Consequences
 
 - A compromised MCP server is still bounded by on-chain limits, Turnkey policy and approvals.
-- SDK v2 stability must be confirmed before AP-04.
+- The v2 SDK serves the 2026-07-28 protocol and supports legacy clients over stdio. AP-04 verifies client compatibility for TSIX.
 
 ## References
 
 - docs/architecture/system-design.md section 6
+- [0043](0043-mcp-stdio-read-credential.md) amends the credential rule for the stdio read tool
+- [MCP TypeScript SDK 2.4.0](https://github.com/modelcontextprotocol/typescript-sdk/releases/tag/v2.4.0)
+- [SDK stdio transport](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.4.0/docs/serving/stdio.md)
