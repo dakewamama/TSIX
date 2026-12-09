@@ -31,4 +31,5 @@
 
 - [ADR 0019](0019-mcp-server-design.md)
 - [ADR 0039](0039-payments-merchant-api-keys.md)
+- [ADR 0044](0044-mcp-http-oauth-resource-server.md) extends this exception to the hosted HTTP read tool
 - Issue #84
