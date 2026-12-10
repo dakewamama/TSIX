@@ -349,7 +349,9 @@ paths:
         "404":
           $ref: "#/components/responses/WebhookNotFound"
         "409":
-          description: The delivery is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+          description: >-
+            The delivery is still pending, a replay of the same event is still pending, its endpoint is disabled, or a
+            request with this idempotency key is in progress.
           content:
             application/json:
               schema:
@@ -362,6 +364,46 @@ paths:
           $ref: "#/components/responses/WebhooksUnavailable"
         "503":
           $ref: "#/components/responses/AuthenticationUnavailable"
+webhooks:
+  paymentEvent:
+    post:
+      operationId: receivePaymentEvent
+      summary: Receive a payment event
+      description: >-
+        TSIX sends this request to every enabled endpoint of the organization and key mode. Verify webhook-signature
+        with the endpoint's whsec_ secret, then deduplicate on webhook-id. Any 2xx response acknowledges the delivery;
+        other responses and timeouts are retried for about 72 hours.
+      tags: [webhooks]
+      parameters:
+        - name: webhook-id
+          in: header
+          required: true
+          description: Message ID, the same for every retry and replay of the event.
+          schema:
+            type: string
+            pattern: "^msg_[0-9]{1,19}$"
+        - name: webhook-timestamp
+          in: header
+          required: true
+          description: Unix seconds when this attempt was signed.
+          schema:
+            type: string
+            pattern: "^[0-9]+$"
+        - name: webhook-signature
+          in: header
+          required: true
+          description: Space-separated v1,<base64 HMAC-SHA256> signatures.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebhookEvent"
+      responses:
+        "200":
+          description: Any 2xx status acknowledges the delivery.
 components:
   parameters:
     IdempotencyKey:

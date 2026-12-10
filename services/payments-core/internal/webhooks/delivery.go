@@ -162,12 +162,24 @@ func (d *Deliverer) Work(ctx context.Context, job *river.Job[DeliveryArgs]) erro
 	if row.Status != "pending" {
 		return nil
 	}
+	owns, err := paymentsdb.New(d.db).WebhookDeliveryJobOwns(ctx, paymentsdb.WebhookDeliveryJobOwnsParams{
+		DeliveryID: row.DeliveryID, JobID: job.ID,
+	})
+	if err != nil {
+		return fmt.Errorf("check webhook delivery job: %w", err)
+	}
+	if !owns {
+		return nil
+	}
 	jobs, err := river.ClientFromContextSafely[pgx.Tx](ctx)
 	if err != nil {
 		return fmt.Errorf("webhook delivery needs a job client: %w", err)
 	}
 	if row.DisabledAt.Valid {
 		return finish(ctx, d.db, jobs, row, "failed", pgtype.Int4{}, "endpoint disabled", false)
+	}
+	if int(row.Attempts) >= MaxAttempts {
+		return finish(ctx, d.db, jobs, row, "failed", pgtype.Int4{}, "attempts exhausted", false)
 	}
 	if d.box == nil {
 		return errors.New("webhook secret encryption is not configured")
@@ -184,7 +196,7 @@ func (d *Deliverer) Work(ctx context.Context, job *river.Job[DeliveryArgs]) erro
 	switch {
 	case sendErr == nil:
 		return finish(ctx, d.db, jobs, row, "succeeded", response, "", true)
-	case job.Attempt >= job.MaxAttempts:
+	case job.Attempt >= job.MaxAttempts || int(row.Attempts)+1 >= MaxAttempts:
 		if err := finish(ctx, d.db, jobs, row, "failed", response, sendErr.Error(), true); err != nil {
 			return err
 		}
@@ -271,8 +283,13 @@ func truncate(message string, limit int) string {
 
 // Recover finds pending deliveries that have no live job. A delivery whose job
 // River discarded (for example after a crash during its last attempt) fails
-// and releases its chain. Any other such delivery gets a new job. It returns
-// the failed and requeued counts.
+// and releases its chain. Any other such delivery gets a new job, which
+// continues from the delivery's recorded attempts. It returns the failed and
+// requeued counts.
+//
+// Each delivery is checked again under its chain lock, which fan-out, finish
+// and replay also take before they queue a job, so concurrent sweepers on
+// several replicas queue at most one job per delivery.
 func Recover(ctx context.Context, db *pgxpool.Pool, jobs outbox.JobInserter) (int, int, error) {
 	stranded, err := paymentsdb.New(db).StrandedWebhookDeliveries(ctx)
 	if err != nil {
@@ -280,30 +297,61 @@ func Recover(ctx context.Context, db *pgxpool.Pool, jobs outbox.JobInserter) (in
 	}
 	var failed, requeued int
 	for _, delivery := range stranded {
-		row, err := paymentsdb.New(db).GetWebhookDeliveryForSend(ctx, delivery.DeliveryID)
+		outcome, err := recoverDelivery(ctx, db, jobs, delivery.DeliveryID)
 		if err != nil {
-			return failed, requeued, fmt.Errorf("read stranded webhook delivery: %w", err)
+			return failed, requeued, err
 		}
-		if delivery.Discarded {
-			if err := finish(ctx, db, jobs, row, "failed", pgtype.Int4{}, "attempts exhausted", false); err != nil {
-				return failed, requeued, err
-			}
+		switch outcome {
+		case "failed":
 			failed++
-			continue
+		case "requeued":
+			requeued++
 		}
-		tx, err := db.Begin(ctx)
-		if err != nil {
-			return failed, requeued, fmt.Errorf("begin webhook requeue: %w", err)
-		}
-		_, err = jobs.InsertTx(ctx, tx, DeliveryArgs{DeliveryID: delivery.DeliveryID}, nil)
-		if err == nil {
-			err = tx.Commit(ctx)
-		}
-		_ = tx.Rollback(ctx)
-		if err != nil {
-			return failed, requeued, fmt.Errorf("requeue webhook delivery: %w", err)
-		}
-		requeued++
 	}
 	return failed, requeued, nil
+}
+
+func recoverDelivery(ctx context.Context, db *pgxpool.Pool, jobs outbox.JobInserter, deliveryID int64) (string, error) {
+	row, err := paymentsdb.New(db).GetWebhookDeliveryForSend(ctx, deliveryID)
+	if err != nil {
+		return "", fmt.Errorf("read stranded webhook delivery: %w", err)
+	}
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin webhook recovery: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	queries := paymentsdb.New(tx)
+	chain := paymentsdb.LockWebhookChainParams{EndpointID: row.EndpointID, AggregateType: row.AggregateType, AggregateID: row.AggregateID}
+	if err := queries.LockWebhookChain(ctx, chain); err != nil {
+		return "", fmt.Errorf("lock webhook chain: %w", err)
+	}
+	discarded, err := queries.StrandedWebhookDelivery(ctx, deliveryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("recheck stranded webhook delivery: %w", err)
+	}
+	outcome := "requeued"
+	if discarded {
+		outcome = "failed"
+		changed, err := queries.FailWebhookDelivery(ctx, paymentsdb.FailWebhookDeliveryParams{
+			DeliveryID: deliveryID, LastError: pgtype.Text{String: "attempts exhausted", Valid: true},
+		})
+		if err != nil {
+			return "", fmt.Errorf("fail stranded webhook delivery: %w", err)
+		}
+		if changed == 1 && !row.ReplayOf.Valid {
+			if err := queueHead(ctx, tx, jobs, chain, 0); err != nil {
+				return "", err
+			}
+		}
+	} else if _, err := jobs.InsertTx(ctx, tx, DeliveryArgs{DeliveryID: deliveryID}, nil); err != nil {
+		return "", fmt.Errorf("requeue webhook delivery: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("commit webhook recovery: %w", err)
+	}
+	return outcome, nil
 }

@@ -4,6 +4,8 @@ export type ClientOptions = {
     baseUrl: 'http://localhost:8080' | (string & {});
 };
 
+export type Webhooks = ReceivePaymentEventWebhookRequest;
+
 export type Health = {
     status: 'ok';
 };
@@ -595,7 +597,7 @@ export type ReplayWebhookDeliveryErrors = {
      */
     404: PaymentError;
     /**
-     * The delivery is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+     * The delivery is still pending, a replay of the same event is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
      */
     409: PaymentError;
     /**
@@ -626,3 +628,12 @@ export type ReplayWebhookDeliveryResponses = {
 };
 
 export type ReplayWebhookDeliveryResponse = ReplayWebhookDeliveryResponses[keyof ReplayWebhookDeliveryResponses];
+
+export type ReceivePaymentEventWebhookPayload = WebhookEvent;
+
+export type ReceivePaymentEventWebhookRequest = {
+    body: ReceivePaymentEventWebhookPayload;
+    key: 'paymentEvent';
+    path?: never;
+    query?: never;
+};

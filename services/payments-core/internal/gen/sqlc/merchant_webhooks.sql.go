@@ -142,7 +142,8 @@ func (q *Queries) FailWebhookDelivery(ctx context.Context, arg FailWebhookDelive
 }
 
 const getWebhookDeliveryForReplay = `-- name: GetWebhookDeliveryForReplay :one
-SELECT d.status, e.disabled_at
+SELECT d.status, e.disabled_at, d.endpoint_id, d.aggregate_type, d.aggregate_id,
+       COALESCE(d.replay_of, d.delivery_id)::bigint AS original_id
 FROM payments_webhooks.deliveries AS d
 JOIN payments_webhooks.endpoints AS e USING (endpoint_id)
 WHERE d.delivery_id = $1 AND e.merchant_id = $2 AND e.key_mode = $3
@@ -156,20 +157,31 @@ type GetWebhookDeliveryForReplayParams struct {
 }
 
 type GetWebhookDeliveryForReplayRow struct {
-	Status     string
-	DisabledAt pgtype.Timestamptz
+	Status        string
+	DisabledAt    pgtype.Timestamptz
+	EndpointID    string
+	AggregateType string
+	AggregateID   string
+	OriginalID    int64
 }
 
 func (q *Queries) GetWebhookDeliveryForReplay(ctx context.Context, arg GetWebhookDeliveryForReplayParams) (GetWebhookDeliveryForReplayRow, error) {
 	row := q.db.QueryRow(ctx, getWebhookDeliveryForReplay, arg.DeliveryID, arg.MerchantID, arg.KeyMode)
 	var i GetWebhookDeliveryForReplayRow
-	err := row.Scan(&i.Status, &i.DisabledAt)
+	err := row.Scan(
+		&i.Status,
+		&i.DisabledAt,
+		&i.EndpointID,
+		&i.AggregateType,
+		&i.AggregateID,
+		&i.OriginalID,
+	)
 	return i, err
 }
 
 const getWebhookDeliveryForSend = `-- name: GetWebhookDeliveryForSend :one
 SELECT d.delivery_id, d.endpoint_id, d.message_id, d.aggregate_type, d.aggregate_id, d.replay_of,
-       d.status, d.body, e.url, e.secret_ciphertext, e.disabled_at
+       d.status, d.attempts, d.body, e.url, e.secret_ciphertext, e.disabled_at
 FROM payments_webhooks.deliveries AS d
 JOIN payments_webhooks.endpoints AS e USING (endpoint_id)
 WHERE d.delivery_id = $1
@@ -183,6 +195,7 @@ type GetWebhookDeliveryForSendRow struct {
 	AggregateID      string
 	ReplayOf         pgtype.Int8
 	Status           string
+	Attempts         int32
 	Body             []byte
 	Url              string
 	SecretCiphertext []byte
@@ -200,6 +213,7 @@ func (q *Queries) GetWebhookDeliveryForSend(ctx context.Context, deliveryID int6
 		&i.AggregateID,
 		&i.ReplayOf,
 		&i.Status,
+		&i.Attempts,
 		&i.Body,
 		&i.Url,
 		&i.SecretCiphertext,
@@ -408,6 +422,20 @@ func (q *Queries) NextWebhookChainDelivery(ctx context.Context, arg NextWebhookC
 	return delivery_id, err
 }
 
+const pendingWebhookReplayExists = `-- name: PendingWebhookReplayExists :one
+SELECT EXISTS (
+    SELECT 1 FROM payments_webhooks.deliveries
+    WHERE replay_of = $1::bigint AND status = 'pending'
+)
+`
+
+func (q *Queries) PendingWebhookReplayExists(ctx context.Context, originalID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, pendingWebhookReplayExists, originalID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const recordWebhookAttempt = `-- name: RecordWebhookAttempt :execrows
 UPDATE payments_webhooks.deliveries
 SET attempts = attempts + 1,
@@ -540,6 +568,62 @@ func (q *Queries) StrandedWebhookDeliveries(ctx context.Context) ([]StrandedWebh
 		return nil, err
 	}
 	return items, nil
+}
+
+const strandedWebhookDelivery = `-- name: StrandedWebhookDelivery :one
+SELECT EXISTS (
+           SELECT 1 FROM river_job AS j
+           WHERE j.kind = 'payments_webhook_delivery' AND j.state = 'discarded'
+             AND j.args->>'delivery_id' = d.delivery_id::text
+       ) AS discarded
+FROM payments_webhooks.deliveries AS d
+WHERE d.status = 'pending'
+  AND (
+      d.replay_of IS NOT NULL
+      OR d.sequence = (
+          SELECT min(c.sequence) FROM payments_webhooks.deliveries AS c
+          WHERE c.endpoint_id = d.endpoint_id AND c.aggregate_type = d.aggregate_type
+            AND c.aggregate_id = d.aggregate_id AND c.status = 'pending' AND c.replay_of IS NULL
+      )
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM river_job AS j
+      WHERE j.kind = 'payments_webhook_delivery'
+        AND j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+        AND j.args->>'delivery_id' = d.delivery_id::text
+  )
+  AND d.delivery_id = $1
+`
+
+// StrandedWebhookDeliveries for one delivery, read again under its chain lock.
+func (q *Queries) StrandedWebhookDelivery(ctx context.Context, deliveryID int64) (bool, error) {
+	row := q.db.QueryRow(ctx, strandedWebhookDelivery, deliveryID)
+	var discarded bool
+	err := row.Scan(&discarded)
+	return discarded, err
+}
+
+const webhookDeliveryJobOwns = `-- name: WebhookDeliveryJobOwns :one
+SELECT NOT EXISTS (
+    SELECT 1 FROM river_job AS j
+    WHERE j.kind = 'payments_webhook_delivery'
+      AND j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+      AND j.args->>'delivery_id' = $1::bigint::text
+      AND j.id < $2::bigint
+) AS owns
+`
+
+type WebhookDeliveryJobOwnsParams struct {
+	DeliveryID int64
+	JobID      int64
+}
+
+// A delivery belongs to its oldest live job. A younger duplicate job does not send.
+func (q *Queries) WebhookDeliveryJobOwns(ctx context.Context, arg WebhookDeliveryJobOwnsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, webhookDeliveryJobOwns, arg.DeliveryID, arg.JobID)
+	var owns bool
+	err := row.Scan(&owns)
+	return owns, err
 }
 
 const webhookEndpointExists = `-- name: WebhookEndpointExists :one

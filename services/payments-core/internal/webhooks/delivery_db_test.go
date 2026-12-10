@@ -576,3 +576,199 @@ func TestSweeperRecoversDiscardedJobs(t *testing.T) {
 		t.Fatalf("delivery jobs %v after requeue, want %d", jobs, second)
 	}
 }
+
+// insertDelivery stores a delivery of one event without a job.
+func insertDelivery(t *testing.T, pool *pgxpool.Pool, endpoint, aggregate, status string, attempts int) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(context.Background(), `INSERT INTO payments_webhooks.deliveries
+		(endpoint_id, message_id, aggregate_type, aggregate_id, sequence, event_type, body, status, attempts, completed_at)
+		VALUES ($1, 'msg_' || (1000 + (SELECT count(*) FROM payments_webhooks.deliveries)), 'payment_intent', $2, 1,
+		        'payment_intent.created', '{}', $3, $4, CASE WHEN $3 = 'pending' THEN NULL ELSE now() END)
+		RETURNING delivery_id`, endpoint, aggregate, status, attempts).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func liveJobs(t *testing.T, pool *pgxpool.Pool, delivery int64) int {
+	t.Helper()
+	return count(t, pool, `SELECT count(*) FROM river_job WHERE kind = 'payments_webhook_delivery'
+		AND state IN ('available', 'pending', 'retryable', 'running', 'scheduled') AND args->>'delivery_id' = $1::bigint::text`, delivery)
+}
+
+func TestConcurrentRecoverQueuesOneJobAndDuplicateJobsDoNotSend(t *testing.T) {
+	pool := webhookDatabase(t)
+	ctx := context.Background()
+	sink := &receiver{respond: func(string, string, int64, int) int { return http.StatusOK }}
+	server := httptest.NewTLSServer(sink)
+	defer server.Close()
+	box := testBox(t)
+	endpoints := NewEndpoints(box, resolver())
+	tenant := Tenant{MerchantID: "merchant-a", KeyMode: "test"}
+	endpoint := register(t, pool, endpoints, tenant, server.URL, "/race")
+	deliverer := NewDeliverer(pool, box, server.Client())
+	client := jobClient(t, pool, deliverer)
+	delivery := insertDelivery(t, pool, endpoint, "pi_race", "pending", 0)
+
+	const sweepers = 8
+	requeued := make([]int, sweepers)
+	errs := make([]error, sweepers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range sweepers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			_, requeued[i], errs[i] = Recover(ctx, pool, client)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	total := 0
+	for i := range sweepers {
+		if errs[i] != nil {
+			t.Fatal(errs[i])
+		}
+		total += requeued[i]
+	}
+	if total != 1 || liveJobs(t, pool, delivery) != 1 {
+		t.Fatalf("%d concurrent sweeps requeued %d times and left %d live jobs, want 1 and 1", sweepers, total, liveJobs(t, pool, delivery))
+	}
+
+	duplicate, err := client.Insert(ctx, DeliveryArgs{DeliveryID: delivery}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := *duplicate.Job
+	row.Attempt = 1
+	if err := deliverer.Work(ctx, &river.Job[DeliveryArgs]{JobRow: &row, Args: DeliveryArgs{DeliveryID: delivery}}); err != nil {
+		t.Fatal(err)
+	}
+	if sent := len(sink.at("/race")); sent != 0 {
+		t.Fatalf("a duplicate job sent the delivery %d times", sent)
+	}
+	var status string
+	var attempts int
+	if err := pool.QueryRow(ctx, "SELECT status, attempts FROM payments_webhooks.deliveries WHERE delivery_id = $1", delivery).Scan(&status, &attempts); err != nil {
+		t.Fatal(err)
+	}
+	if status != "pending" || attempts != 0 {
+		t.Fatalf("a duplicate job changed the delivery to %s with %d attempts", status, attempts)
+	}
+}
+
+func TestRecoveredDeliveryKeepsTheAttemptCap(t *testing.T) {
+	pool := webhookDatabase(t)
+	fastRetries(t, 3)
+	sink := &receiver{respond: func(string, string, int64, int) int { return http.StatusServiceUnavailable }}
+	server := httptest.NewTLSServer(sink)
+	defer server.Close()
+	box := testBox(t)
+	endpoints := NewEndpoints(box, resolver())
+	tenant := Tenant{MerchantID: "merchant-a", KeyMode: "test"}
+	endpoint := register(t, pool, endpoints, tenant, server.URL, "/cap")
+	client := jobClient(t, pool, NewDeliverer(pool, box, server.Client()))
+	lastTry := insertDelivery(t, pool, endpoint, "pi_last", "pending", 2)
+	exhausted := insertDelivery(t, pool, endpoint, "pi_used", "pending", 3)
+
+	if failed, requeued, err := Recover(context.Background(), pool, client); err != nil || failed != 0 || requeued != 2 {
+		t.Fatalf("recover: %d failed, %d requeued, %v; want 0 and 2", failed, requeued, err)
+	}
+	startClient(t, client)
+	waitFor(t, "both recovered deliveries to fail", func() bool {
+		return count(t, pool, "SELECT count(*) FROM payments_webhooks.deliveries WHERE status = 'failed'") == 2
+	})
+	waitFor(t, "the delivery jobs to finish", func() bool {
+		return liveJobs(t, pool, lastTry)+liveJobs(t, pool, exhausted) == 0
+	})
+	if sent := len(sink.at("/cap")); sent != 1 {
+		t.Fatalf("recovered deliveries sent %d requests, want 1 (the last allowed attempt)", sent)
+	}
+	for delivery, want := range map[int64]int{lastTry: 3, exhausted: 3} {
+		var attempts int
+		if err := pool.QueryRow(context.Background(), "SELECT attempts FROM payments_webhooks.deliveries WHERE delivery_id = $1", delivery).Scan(&attempts); err != nil {
+			t.Fatal(err)
+		}
+		if attempts != want {
+			t.Fatalf("delivery %d has %d attempts, want %d", delivery, attempts, want)
+		}
+	}
+}
+
+func TestReplayRefusesWhileAReplayOfTheEventIsPending(t *testing.T) {
+	pool := webhookDatabase(t)
+	ctx := context.Background()
+	box := testBox(t)
+	endpoints := NewEndpoints(box, resolver())
+	tenant := Tenant{MerchantID: "merchant-a", KeyMode: "test"}
+	endpoint := register(t, pool, endpoints, tenant, "https://hooks.example.com", "/replay")
+	client := jobClient(t, pool, NewDeliverer(pool, box, http.DefaultClient))
+	source := insertDelivery(t, pool, endpoint, "pi_r", "failed", 3)
+
+	const callers = 6
+	results := make([]error, callers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				results[i] = err
+				return
+			}
+			defer tx.Rollback(ctx)
+			if _, results[i] = endpoints.Replay(ctx, tx, client, tenant, source); results[i] == nil {
+				results[i] = tx.Commit(ctx)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	replayed := 0
+	for i, err := range results {
+		switch {
+		case err == nil:
+			replayed++
+		case !errors.Is(err, ErrReplayPending):
+			t.Fatalf("replay %d: %v", i, err)
+		}
+	}
+	if replayed != 1 || count(t, pool, "SELECT count(*) FROM payments_webhooks.deliveries WHERE replay_of = $1", source) != 1 {
+		t.Fatalf("%d concurrent replays created %d, want 1", callers, replayed)
+	}
+	var replay int64
+	if err := pool.QueryRow(ctx, "SELECT delivery_id FROM payments_webhooks.deliveries WHERE replay_of = $1", source).Scan(&replay); err != nil {
+		t.Fatal(err)
+	}
+	pendingTx := mustBegin(t, pool)
+	if _, err := endpoints.Replay(ctx, pendingTx, client, tenant, replay); !errors.Is(err, ErrDeliveryPending) {
+		t.Fatalf("replayed a pending replay: %v", err)
+	}
+	if err := pendingTx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE payments_webhooks.deliveries SET status = 'succeeded', completed_at = now() WHERE delivery_id = $1", replay); err != nil {
+		t.Fatal(err)
+	}
+	for _, from := range []int64{source, replay} {
+		tx := mustBegin(t, pool)
+		again, err := endpoints.Replay(ctx, tx, client, tenant, from)
+		if err != nil {
+			t.Fatalf("replay from %d after the earlier replay completed: %v", from, err)
+		}
+		if !again.ReplayOf.Valid || again.ReplayOf.Int64 != source {
+			t.Fatalf("replay from %d points at %+v, want %d", from, again.ReplayOf, source)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "UPDATE payments_webhooks.deliveries SET status = 'succeeded', completed_at = now() WHERE delivery_id = $1", again.DeliveryID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

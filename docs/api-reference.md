@@ -403,7 +403,7 @@ curl --request POST http://localhost:8080/v1/webhook_deliveries/YOUR_WEBHOOK_DEL
 - `401` The API key is missing or invalid.
 - `403` The API key does not permit the operation.
 - `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
-- `409` The delivery is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+- `409` The delivery is still pending, a replay of the same event is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
 - `422` The idempotency key was used with a different request.
 - `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
 - `501` Webhook operations are unavailable in this deployment.

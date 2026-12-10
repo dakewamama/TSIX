@@ -23,6 +23,7 @@ var (
 	ErrInvalidText      = errors.New("description must be at most 500 characters without NUL")
 	ErrDeliveryPending  = errors.New("webhook delivery is still pending")
 	ErrEndpointDisabled = errors.New("webhook endpoint is disabled")
+	ErrReplayPending    = errors.New("a replay of this delivery is still pending")
 )
 
 // Tenant scopes every endpoint operation to one merchant and key mode.
@@ -154,6 +155,8 @@ func (e *Endpoints) Deliveries(ctx context.Context, db paymentsdb.DBTX, tenant T
 
 // Replay queues a completed delivery again with the same webhook-id and body.
 // The replay is outside its aggregate's delivery chain and has its own retries.
+// An event has at most one pending replay, so a repeated request with a new
+// idempotency key does not send it twice.
 func (e *Endpoints) Replay(ctx context.Context, tx pgx.Tx, jobs outbox.JobInserter, tenant Tenant, deliveryID int64) (Delivery, error) {
 	queries := paymentsdb.New(tx)
 	current, err := queries.GetWebhookDeliveryForReplay(ctx, paymentsdb.GetWebhookDeliveryForReplayParams{
@@ -168,6 +171,18 @@ func (e *Endpoints) Replay(ctx context.Context, tx pgx.Tx, jobs outbox.JobInsert
 		return Delivery{}, ErrEndpointDisabled
 	case current.Status == "pending":
 		return Delivery{}, ErrDeliveryPending
+	}
+	if err := queries.LockWebhookChain(ctx, paymentsdb.LockWebhookChainParams{
+		EndpointID: current.EndpointID, AggregateType: current.AggregateType, AggregateID: current.AggregateID,
+	}); err != nil {
+		return Delivery{}, fmt.Errorf("lock webhook chain: %w", err)
+	}
+	pending, err := queries.PendingWebhookReplayExists(ctx, current.OriginalID)
+	if err != nil {
+		return Delivery{}, err
+	}
+	if pending {
+		return Delivery{}, ErrReplayPending
 	}
 	row, err := queries.ReplayWebhookDelivery(ctx, deliveryID)
 	if err != nil {

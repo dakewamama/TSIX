@@ -180,6 +180,8 @@ func (api publicAPI) ReplayWebhookDelivery(ctx context.Context, request gen.Repl
 		return notFound, nil
 	case errors.Is(err, webhooks.ErrDeliveryPending):
 		return gen.ReplayWebhookDelivery409JSONResponse{Code: "delivery_pending", Message: "The delivery is still pending."}, nil
+	case errors.Is(err, webhooks.ErrReplayPending):
+		return gen.ReplayWebhookDelivery409JSONResponse{Code: "replay_pending", Message: "A replay of this delivery is still pending."}, nil
 	case errors.Is(err, webhooks.ErrEndpointDisabled):
 		return gen.ReplayWebhookDelivery409JSONResponse{Code: "endpoint_disabled", Message: "The webhook endpoint is disabled."}, nil
 	case missingRelation(err):

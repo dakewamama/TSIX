@@ -45,7 +45,7 @@ LIMIT 1;
 
 -- name: GetWebhookDeliveryForSend :one
 SELECT d.delivery_id, d.endpoint_id, d.message_id, d.aggregate_type, d.aggregate_id, d.replay_of,
-       d.status, d.body, e.url, e.secret_ciphertext, e.disabled_at
+       d.status, d.attempts, d.body, e.url, e.secret_ciphertext, e.disabled_at
 FROM payments_webhooks.deliveries AS d
 JOIN payments_webhooks.endpoints AS e USING (endpoint_id)
 WHERE d.delivery_id = $1;
@@ -81,11 +81,18 @@ SELECT EXISTS (
 );
 
 -- name: GetWebhookDeliveryForReplay :one
-SELECT d.status, e.disabled_at
+SELECT d.status, e.disabled_at, d.endpoint_id, d.aggregate_type, d.aggregate_id,
+       COALESCE(d.replay_of, d.delivery_id)::bigint AS original_id
 FROM payments_webhooks.deliveries AS d
 JOIN payments_webhooks.endpoints AS e USING (endpoint_id)
 WHERE d.delivery_id = $1 AND e.merchant_id = $2 AND e.key_mode = $3
 FOR UPDATE OF d;
+
+-- name: PendingWebhookReplayExists :one
+SELECT EXISTS (
+    SELECT 1 FROM payments_webhooks.deliveries
+    WHERE replay_of = sqlc.arg(original_id)::bigint AND status = 'pending'
+);
 
 -- name: ReplayWebhookDelivery :one
 INSERT INTO payments_webhooks.deliveries (endpoint_id, message_id, aggregate_type, aggregate_id, sequence, event_type, body, replay_of)
@@ -125,3 +132,38 @@ WHERE d.status = 'pending'
   )
 ORDER BY d.delivery_id
 LIMIT 100;
+
+-- name: StrandedWebhookDelivery :one
+-- StrandedWebhookDeliveries for one delivery, read again under its chain lock.
+SELECT EXISTS (
+           SELECT 1 FROM river_job AS j
+           WHERE j.kind = 'payments_webhook_delivery' AND j.state = 'discarded'
+             AND j.args->>'delivery_id' = d.delivery_id::text
+       ) AS discarded
+FROM payments_webhooks.deliveries AS d
+WHERE d.status = 'pending'
+  AND (
+      d.replay_of IS NOT NULL
+      OR d.sequence = (
+          SELECT min(c.sequence) FROM payments_webhooks.deliveries AS c
+          WHERE c.endpoint_id = d.endpoint_id AND c.aggregate_type = d.aggregate_type
+            AND c.aggregate_id = d.aggregate_id AND c.status = 'pending' AND c.replay_of IS NULL
+      )
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM river_job AS j
+      WHERE j.kind = 'payments_webhook_delivery'
+        AND j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+        AND j.args->>'delivery_id' = d.delivery_id::text
+  )
+  AND d.delivery_id = sqlc.arg(delivery_id);
+
+-- name: WebhookDeliveryJobOwns :one
+-- A delivery belongs to its oldest live job. A younger duplicate job does not send.
+SELECT NOT EXISTS (
+    SELECT 1 FROM river_job AS j
+    WHERE j.kind = 'payments_webhook_delivery'
+      AND j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+      AND j.args->>'delivery_id' = sqlc.arg(delivery_id)::bigint::text
+      AND j.id < sqlc.arg(job_id)::bigint
+) AS owns;
