@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatTokenAmount, fundingShortfall, parseCliSummary, renderMintToml, renderRecordDoc, resolveCluster } from "../lib/devnet.mjs";
+import { formatTokenAmount, fundingShortfall, isLoopbackUrl, parseCliSummary, renderMintToml, renderRecordDoc, resolveCluster } from "../lib/devnet.mjs";
 
 test("clusters: devnet and localnet resolve, mainnet is refused", () => {
   assert.deepEqual(resolveCluster(), { name: "devnet", url: "https://api.devnet.solana.com" });
@@ -10,6 +10,22 @@ test("clusters: devnet and localnet resolve, mainnet is refused", () => {
   assert.throws(() => resolveCluster("mainnet-beta"), /unknown cluster/);
   assert.throws(() => resolveCluster("https://api.mainnet-beta.solana.com"), /mainnet/);
   assert.throws(() => resolveCluster("https://rpc.example.com"), /refusing/);
+});
+
+test("clusters: only an exact loopback hostname is localnet; lookalikes are refused", () => {
+  assert.deepEqual(resolveCluster("http://127.0.0.1:18989"), { name: "localnet", url: "http://127.0.0.1:18989" });
+  assert.deepEqual(resolveCluster("http://[::1]:8899"), { name: "localnet", url: "http://[::1]:8899" });
+  assert.deepEqual(resolveCluster("http://LOCALHOST:8899/"), { name: "localnet", url: "http://LOCALHOST:8899/" });
+  assert.throws(() => resolveCluster("http://localhost.evil.example:8899"), /refusing http:\/\/localhost\.evil\.example:8899/);
+  assert.throws(() => resolveCluster("http://127.0.0.1.evil.example/"), /refusing http:\/\/127\.0\.0\.1\.evil\.example\//);
+  assert.throws(() => resolveCluster("http://evil.example/127.0.0.1"), /refusing/);
+  assert.throws(() => resolveCluster("http://evil.example/?devnet=localhost"), /refusing/);
+  assert.throws(() => resolveCluster("http://127.0.0.1@evil.example:8899"), /refusing/);
+  assert.throws(() => resolveCluster("http://[::1"), /unknown cluster/);
+  assert.equal(isLoopbackUrl("http://localhost.evil.example:8899"), false);
+  assert.equal(isLoopbackUrl("ftp://127.0.0.1/"), false);
+  assert.equal(isLoopbackUrl("http://[::1]/"), true);
+  assert.deepEqual(resolveCluster("http://127.0.0.1.devnet.example/"), { name: "devnet", url: "http://127.0.0.1.devnet.example/" });
 });
 
 test("funding mints only the shortfall to 100 whole tokens", () => {

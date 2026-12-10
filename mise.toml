@@ -82,6 +82,10 @@ run = "node tools/scripts/settlement-devnet.mjs --url devnet"
 description = "Human only: create the USDT and USDG mirror mints on devnet and record them (PP-04)"
 run = "node tools/scripts/mirror-mints.mjs --url devnet"
 
+[tasks."deploy:swig-agent"]
+description = "Human only: create and fund a Swig wallet with a spending limit for one agent on devnet and print the get_budget configuration (AP-04, AP-05)"
+run = "node tools/scripts/swig-agent-devnet.mjs --url devnet"
+
 [tasks."test:mirrors"]
 description = "PP-04: clone the mainnet USDT and USDG mints into a local validator and verify the mirror shape"
 run = "node tools/scripts/pp04-clone-check.mjs"
@@ -120,6 +124,10 @@ run = "uv run --all-packages pytest sdks/python"
 [tasks."test:ac03"]
 description = "AC-03 on-chain proof: Swig spending limit and revocation on a devnet fork (needs Surfpool)"
 run = "node tools/scripts/ac03-swig-enforcement.mjs"
+
+[tasks."test:ap04-budget"]
+description = "AP-04 rehearsal: Swig agent wallet, agent-control budget and MCP stdio get_budget on a devnet fork (needs Surfpool and a throwaway Postgres; pass --rpc and --database-url)"
+run = "node tools/scripts/ap04-budget-surfpool.mjs"
 
 [tasks."test:pp03"]
 description = "PP-03 on-chain proof: Solana Subscriptions collection and keeper fee on a devnet fork (needs Surfpool)"
