@@ -18,5 +18,6 @@ CREATE TABLE payments_intents.intents (
     CHECK (
         (status IN ('requires_payment', 'expired', 'canceled', 'failed') AND settlement_signature IS NULL)
         OR (status IN ('processing', 'succeeded') AND settlement_signature IS NOT NULL)
-    )
+    ),
+    CONSTRAINT intents_idempotency_key UNIQUE (merchant_id, key_mode, idempotency_key)
 );

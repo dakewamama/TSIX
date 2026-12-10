@@ -134,6 +134,11 @@ func verifyStoredIntents(t *testing.T, ctx context.Context, pool *pgxpool.Pool) 
 	if err := args.IntentID.Scan("019ce363-0000-7000-8000-000000000002"); err != nil {
 		t.Fatal(err)
 	}
+	var duplicate *pgconn.PgError
+	if _, err := queries.CreateStoredPaymentIntent(ctx, args); !errors.As(err, &duplicate) || duplicate.ConstraintName != "intents_idempotency_key" {
+		t.Fatalf("a second intent reused the idempotency key: %v", err)
+	}
+	args.IdempotencyKey = "intent-fixture-2"
 	if _, err := queries.CreateStoredPaymentIntent(ctx, args); err != nil {
 		t.Fatal(err)
 	}
