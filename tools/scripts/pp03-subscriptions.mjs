@@ -5,7 +5,7 @@
 // test-only `pp03-encode` binary. The harness forks devnet with Surfpool,
 // creates a plan whose per-period amount is invoice + keeper fee, subscribes,
 // then checks:
-//   - the merchant and keeper shares arrive in one cycle;
+//   - the merchant and keeper shares arrive in one cycle, as one transaction;
 //   - a second full collection in the same period is refused (400);
 //   - the next period can collect again;
 //   - cancellation stops pulls after the grace period (508).
@@ -408,32 +408,41 @@ async function main() {
         amount: amount.toString(),
       }).instruction;
 
-    const shares = encode(encoder, {
-      kind: "pull_plan",
+    const onChainPolicy = async () => ({
       invoice_amount: INVOICE.toString(),
       keeper_fee: KEEPER_FEE.toString(),
-      period_hours: Number(PERIOD_HOURS),
-      amount_pulled_in_period: "0",
-    });
-    assert.deepEqual(shares, {
-      merchant: INVOICE.toString(),
-      keeper: KEEPER_FEE.toString(),
+      now: Number(await getClockUnixTs(rpc)),
+      plan: encode(encoder, { kind: "decode_plan", data: await accountData(rpc, planPda) }),
+      subscription: encode(encoder, {
+        kind: "decode_subscription",
+        data: await accountData(rpc, subscriptionPda),
+      }),
     });
 
-    await send(rpc, sendAndConfirm, payer, [toKitInstruction(pull(merchantAta, INVOICE))], [keeper]);
-    await send(rpc, sendAndConfirm, payer, [toKitInstruction(pull(keeperAta, KEEPER_FEE))], [keeper]);
+    const collectCycle = async () => {
+      const cycle = encode(encoder, {
+        kind: "pull_cycle",
+        ...(await onChainPolicy()),
+        subscription_pda: subscriptionPda,
+        subscription_authority: subscriptionAuthority,
+        delegator: subscriber.address,
+        delegator_ata: subscriberAta,
+        merchant_ata: merchantAta,
+        keeper_ata: keeperAta,
+        caller: keeper.address,
+      });
+      assert.equal(cycle.merchant, INVOICE.toString());
+      assert.equal(cycle.keeper, KEEPER_FEE.toString());
+      await send(rpc, sendAndConfirm, payer, cycle.instructions.map(toKitInstruction), [keeper]);
+    };
+
+    await collectCycle();
     assert.equal(await tokenAmount(rpc, merchantAta), INVOICE);
     assert.equal(await tokenAmount(rpc, keeperAta), KEEPER_FEE);
     assert.equal(await tokenAmount(rpc, subscriberAta), FUNDED - TOTAL);
     console.log(`PASS cycle_one invoice=${INVOICE} keeper_fee=${KEEPER_FEE}`);
 
-    const exhausted = encodeError(encoder, {
-      kind: "pull_plan",
-      invoice_amount: INVOICE.toString(),
-      keeper_fee: KEEPER_FEE.toString(),
-      period_hours: Number(PERIOD_HOURS),
-      amount_pulled_in_period: TOTAL.toString(),
-    });
+    const exhausted = encodeError(encoder, { kind: "pull_plan", ...(await onChainPolicy()) });
     assert.match(exhausted, /already collected/);
     await expectRefused(rpc, payer, [toKitInstruction(pull(merchantAta, INVOICE))], [keeper], 400);
     console.log("REFUSED [PASS] double_collection error=400");
@@ -446,8 +455,7 @@ async function main() {
     const clock = await getClockUnixTs(rpc);
     await timeTravelSec(rpc, nextPeriod > clock ? nextPeriod : clock + 5n);
 
-    await send(rpc, sendAndConfirm, payer, [toKitInstruction(pull(merchantAta, INVOICE))], [keeper]);
-    await send(rpc, sendAndConfirm, payer, [toKitInstruction(pull(keeperAta, KEEPER_FEE))], [keeper]);
+    await collectCycle();
     assert.equal(await tokenAmount(rpc, merchantAta), INVOICE * 2n);
     assert.equal(await tokenAmount(rpc, keeperAta), KEEPER_FEE * 2n);
     console.log(`PASS cycle_two invoice=${INVOICE * 2n} keeper_fee=${KEEPER_FEE * 2n}`);
