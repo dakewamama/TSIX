@@ -1,0 +1,159 @@
+# Agent budget on devnet: live `get_budget` for AP-04 and AP-05
+
+Owner: Alex. Agents must not run the devnet steps; the `deploy-guard` hook blocks them. Issues [#84](https://github.com/dakewamama/TSIX/issues/84) (stdio in Claude Desktop and Claude Code) and [#85](https://github.com/dakewamama/TSIX/issues/85) (Streamable HTTP with MCP Inspector).
+
+The chain is authoritative ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)). Agent Control reads the agent's Swig role over JSON-RPC ([ADR 0049](../adr/0049-agent-control-solana-rpc-client.md)) and serves `GET /v1/organizations/{org}/agents/{agent}/budget` to the agent's signed request; the MCP server calls it with the agent's request key ([ADR 0048](../adr/0048-agent-budget-read-and-mcp-agent-credential.md)).
+
+## What `mise run deploy:swig-agent` does
+
+`tools/scripts/swig-agent-devnet.mjs`. Each step checks state first, and a rerun with the same record only tops up what is missing.
+
+1. Refuses mainnet by URL and by genesis hash, checks that `--url devnet` really serves devnet, and asks you to type `devnet` in an interactive terminal.
+2. Generates into `--keys-dir` (default `.keys/devnet/`, gitignored), when missing: the Swig root authority `swig-<org>-<agent>-root.json`, the agent's on-chain authority `swig-<org>-<agent>-authority.json` (skip with `--agent-authority <address>`), and the agent's Agent Control request key `<org>-<agent>-request-key.b64` (base64 PKCS#8). `--request-key <path>` puts the request key anywhere outside the repository instead; the script refuses a path inside the repository other than `.keys/`. Key contents are never printed.
+3. Sends 0.05 SOL from your wallet to the root authority with `solana transfer` when it holds less than 0.03 SOL. Your wallet is passed to the Agave CLIs only and the script never opens it, so `usb://ledger` and `prompt://` work.
+4. In one transaction signed by the root key: creates the Swig wallet, adds the agent role (role id 1) with the limit and use of the mint's token program, and creates the Swig wallet's token account for the mint.
+5. Transfers from your wallet's token account (`spl-token transfer`) whatever is missing for the Swig token account to hold `--fund` base units (default `1000000`).
+6. Writes `deploy/devnet/swig-agent.json` (public values only) and prints the binding, the environment for Agent Control and the MCP server, the registration calls and the expected `get_budget` result.
+
+Limits are integer base units of the mint. Pass `--limit <units>` for a `TokenLimit` (lifetime cap, `window_slots: null`) or `--recurring-limit <units> --window-slots <slots>` for a `TokenRecurringLimit`. Not both: Agent Control refuses a role with two limits on one mint. The mint defaults to the capstone test mint in `deploy/devnet/capstone.json` (`7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3`, 6 decimals); its tokens sit with the capstone deploy wallet. With any other wallet, pass `--mint` for a mint you hold.
+
+## Prerequisites
+
+- Agave 3.1.14 CLI on PATH (`solana`, `solana-keygen`, `spl-token`), cargo (the script builds the `swig-encode` bridge), Node 22 and `pnpm install`, then `pnpm --filter @tsix/sdk build`.
+- A devnet wallet with about 0.06 SOL (<https://faucet.solana.com>) and at least `--fund` base units of the mint.
+- Postgres for Agent Control: `docker compose -f deploy/compose.yaml up -d postgres` (database `agents`, `postgres://tsix:tsix-local-only@127.0.0.1:5432/agents`) or any local Postgres with an `agents` database.
+
+PowerShell works for every step below. The same commands work in WSL with `export` instead of `$env:`.
+
+## 1. Create and fund the Swig agent wallet
+
+```powershell
+mise run deploy:swig-agent -- --organization acme --agent worker --limit 25000000 --fund 1000000 --wallet C:\path\outside\repo\devnet-wallet.json
+# or a recurring limit: --recurring-limit 7000000 --window-slots 216000   (216000 slots is about one day)
+```
+
+Commit `deploy/devnet/swig-agent.json`. Never commit `.keys/`. The output ends with lines like:
+
+```text
+AGENT_CONTROL_SOLANA_RPC_URL=https://api.devnet.solana.com
+AGENT_CONTROL_SWIG_BINDINGS=acme/worker=<SWIG>#1@<AGENT_AUTHORITY>
+TSIX_AGENT_CONTROL_BASE_URL=http://127.0.0.1:8081
+TSIX_AGENT_ORGANIZATION_ID=acme
+TSIX_AGENT_ID=worker
+get_budget should return: {"mint":"7vCf...","limit":"25000000","remaining":"25000000","window_slots":null}
+```
+
+## 2. Start Agent Control against devnet
+
+```powershell
+$env:AGENT_CONTROL_DATABASE_URL = "postgres://tsix:tsix-local-only@127.0.0.1:5432/agents"
+$env:AGENT_CONTROL_ADDR = "127.0.0.1:8081"
+$env:AGENT_CONTROL_REGISTRY_TOKEN = "<a random operator token you choose>"
+$env:AGENT_CONTROL_SOLANA_RPC_URL = "https://api.devnet.solana.com"
+$env:AGENT_CONTROL_SWIG_BINDINGS = "<binding printed in step 1>"
+cargo run -p agent-control
+```
+
+Startup prints `policy mirror reads Solana Devnet`. Do not set `AGENT_CONTROL_SOLANA_LOCALNET` for devnet. Then register the organization and the agent, using `wallet` and `requestKey` from `deploy/devnet/swig-agent.json`:
+
+```powershell
+$h = @{ Authorization = "Bearer $env:AGENT_CONTROL_REGISTRY_TOKEN" }
+Invoke-WebRequest -Method Put -Uri http://127.0.0.1:8081/v1/organizations/acme -Headers $h
+Invoke-WebRequest -Method Put -Uri http://127.0.0.1:8081/v1/organizations/acme/agents/worker -Headers $h `
+  -ContentType application/json -Body '{"wallet":"<record.wallet>","request_key":"<record.requestKey>"}'
+```
+
+Both answer `204`. A `409` means the agent is already registered with other keys.
+
+## 3. #84: stdio in Claude Desktop and Claude Code
+
+The request key value is the single line in the request key file. Paste it into the client's configuration yourself; do not paste it into a chat.
+
+Claude Desktop, `%APPDATA%\Claude\claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`), then restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "tsix": {
+      "command": "node",
+      "args": ["D:\\Web3\\Turbin3\\Capstone\\TSIX\\apps\\mcp-server\\src\\stdio.js"],
+      "env": {
+        "TSIX_AGENT_CONTROL_BASE_URL": "http://127.0.0.1:8081",
+        "TSIX_AGENT_ORGANIZATION_ID": "acme",
+        "TSIX_AGENT_ID": "worker",
+        "TSIX_AGENT_REQUEST_KEY": "<contents of the request key file>"
+      }
+    }
+  }
+}
+```
+
+Claude Code:
+
+```powershell
+claude mcp add tsix --scope user `
+  -e TSIX_AGENT_CONTROL_BASE_URL=http://127.0.0.1:8081 -e TSIX_AGENT_ORGANIZATION_ID=acme -e TSIX_AGENT_ID=worker `
+  -e TSIX_AGENT_REQUEST_KEY=$((Get-Content -Raw <request key file>).Trim()) `
+  -- node D:/Web3/Turbin3/Capstone/TSIX/apps/mcp-server/src/stdio.js
+claude mcp list
+```
+
+`--scope user` keeps the key out of the repository's `.mcp.json`. In each client ask "Call the tsix get_budget tool". Pass: the tool result equals the `get_budget should return` line from step 1, with an `as_of_slot`. Record the client, its version and the result on #84.
+
+## 4. #85: Streamable HTTP with MCP Inspector
+
+The HTTP server is an OAuth resource server ([ADR 0044](../adr/0044-mcp-http-oauth-resource-server.md)). It registers `get_budget` only for a token whose `sub` is `<organization_id>/<agent_id>` of the configured agent and that carries the `budget:read` scope; other tokens see no tools.
+
+What the authorization server must provide for "MCP Inspector completes auth":
+
+- Authorization code with PKCE for a public client, with Client ID Metadata Documents (or dynamic client registration) so Inspector can register itself.
+- Authorization server metadata (RFC 8414 or OpenID discovery) at the issuer, and a JWKS URL; RS256, PS256, ES256 or EdDSA signatures.
+- Resource indicators (RFC 8707): the access token's `aud` is exactly `TSIX_MCP_RESOURCE_URL`, for example `http://127.0.0.1:8787/mcp`.
+- JWT access tokens (RFC 9068) with `iss`, `exp`, `sub` equal to `acme/worker` and `scope` containing `budget:read`. Mapping the logged-in user to that subject is the authorization server's job; issuing that subject to any client hands it this agent's budget read (ADR 0048, residual threat).
+- HTTPS for the issuer and JWKS, or HTTP on `127.0.0.1`.
+
+TSIX has no such authorization server configured yet, so the full interactive login cannot pass today. Until one exists, `tools/scripts/mcp-dev-issuer.mjs` checks everything after the login with a pre-issued token. It serves a JWKS on loopback and prints a one hour token; it is not an authorization server.
+
+```powershell
+node tools/scripts/mcp-dev-issuer.mjs --resource http://127.0.0.1:8787/mcp --subject acme/worker
+# leave it running; in a second terminal:
+$env:TSIX_MCP_RESOURCE_URL = "http://127.0.0.1:8787/mcp"
+$env:TSIX_MCP_OAUTH_ISSUER = "http://127.0.0.1:8788"
+$env:TSIX_MCP_OAUTH_JWKS_URL = "http://127.0.0.1:8788/jwks.json"
+$env:TSIX_AGENT_CONTROL_BASE_URL = "http://127.0.0.1:8081"
+$env:TSIX_AGENT_ORGANIZATION_ID = "acme"
+$env:TSIX_AGENT_ID = "worker"
+$env:TSIX_AGENT_REQUEST_KEY = (Get-Content -Raw <request key file>).Trim()
+pnpm --filter @tsix/mcp-server start:http
+# third terminal:
+npx @modelcontextprotocol/inspector
+```
+
+In Inspector: transport Streamable HTTP, URL `http://127.0.0.1:8787/mcp`. Without a token, Connect shows the `401` challenge and the protected resource metadata at `/.well-known/oauth-protected-resource/mcp`. Paste the printed token as the bearer token (Authentication section), Connect, List Tools (only `get_budget`), Run Tool. Pass: the result matches step 1. With a real authorization server, replace the three `TSIX_MCP_OAUTH_*`/issuer values with its issuer and JWKS URL and use Inspector's OAuth flow instead of a pasted token; that is the #85 acceptance run.
+
+## Rehearsal on a Surfpool fork (no wallet)
+
+`tools/scripts/ap04-budget-surfpool.mjs` runs the same provisioning code with generated throwaway signers in a temporary directory, then the whole read path. It needs a running Surfpool fork of devnet and a throwaway Postgres database:
+
+```powershell
+# WSL: surfpool start --network devnet --no-deploy --no-tui --no-studio --ci --host 0.0.0.0 --port 18989 --ws-port 18990
+mise run test:ap04-budget -- --rpc http://127.0.0.1:18989 --database-url postgres://ap04@127.0.0.1:55441/agents
+```
+
+Recorded 2026-12-10 on Windows 11 against Surfpool 1.6.1 in WSL Ubuntu (forking devnet, genesis `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`), a throwaway PostgreSQL 18 on port 55441, and agent-control built from this branch with `AGENT_CONTROL_SOLANA_LOCALNET=true`. The fork reports the devnet genesis, so Agent Control logged `policy mirror reads Solana Devnet`. Mint `23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu` (6 decimals) was created on the fork by a generated wallet.
+
+```text
+PASS provision worker swig=BxvN2JVMQnTUHF7y3nWjXzVykWQqD741Zz7e14cjQQSH role=1 funded=5000000 (rerun reused it)
+PASS provision subscriber swig=FQ9MJbcDebUVrhyK1auGVFGWi9gaLcAj3Vco3Cx6m2Zq role=1 funded=5000000 (rerun reused it)
+PASS agent-control up on http://127.0.0.1:18081 with 2 Swig bindings
+PASS registered organization ap04-mxhnwaej and agents worker, subscriber
+PASS sdk GET budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
+PASS mcp stdio get_budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
+PASS sdk GET budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","window_slots":"216000"}]
+PASS mcp stdio get_budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","window_slots":"216000"}]
+PASS mcp http get_budget sub=ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
+PASS mcp http hides get_budget from a token for another agent (sub=ap04-mxhnwaej/subscriber)
+ALL CHECKS PASSED
+```
+
+Not covered by the rehearsal: the devnet RPC itself, the default capstone mint, a Ledger or `prompt://` wallet, Claude Desktop, Claude Code, MCP Inspector and an OAuth login. Those are the human steps above.
