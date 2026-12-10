@@ -13,6 +13,7 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 - `SpendingAuthority/Proofs.lean`: list and `foldl` conservation lemmas, base case, all 10 per-transition preservation proofs, single-step and trace inductive lifts, and 12 explicit security and replay theorems.
 - `SpendingAuthority/Witness.lean`: concrete 12-step non-vacuity witness executing all 10 transitions from `WorldState.empty` to an audited terminal `WellFormed` state.
 - `SpendingAuthority/Verdict.lean`: `#print axioms` gate covering all 26 top-level theorems.
+- `SpendingAuthority/EvalMain.lean`: standalone executable (`spending_authority_eval`) that evaluates newline-delimited ASCII instructions directly through `Transitions.step` for Lean-vs-Rust differential equivalence testing.
 
 ## Top-Level Theorem Table (26 Theorems)
 
@@ -52,11 +53,29 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 - **If ADR 0015 selects a custom `tsix_agent_vault` program**: the program can wrap the zero-dependency `crates/spending_engine/` kernel directly so its accounting transitions match `Transitions.lean` 1:1 while the Anchor wrapper supplies the TCB layer (PDA derivation, signer checks, discriminator checks, `Clock` sysvar, and legacy SPL `transfer_checked` CPIs).
 - **If ADR 0015 selects Swig**: the six global invariants in `INVARIANTS.md` and the 50-item requirement matrix in `properties.json` serve as the exact verification checklist for Swig's shared-allowance, session-reservation, revocation, and stray-deposit behavior under `RS-09` and `RS-10`.
 
+## Differential Equivalence Gate (Lean vs Rust)
+
+To close the refinement gap between `SpendingAuthority/Transitions.lean` and the pure Rust accounting kernel in `crates/spending_engine/`, `SpendingAuthority/EvalMain.lean` compiles to a native Lean executable (`spending_authority_eval`) that executes `Transitions.step` over a deterministic line-delimited ASCII stdin/stdout protocol and emits either a canonical `OK <state summary>` line or `ERR <ExactErrorVariant>`.
+
+`crates/spending_engine/tests/differential_lean.rs` spawns `spending_authority_eval` once when `SPENDING_AUTHORITY_LEAN_BIN` is set and drives 2,596 deterministic steps across 22 resets:
+
+- Targeted edge suite covering all 10 instruction kinds, timestamp boundary triples (`now == expiresAt - 1`, `now == expiresAt`, `now == expiresAt + 1`), `GrantInactive` priority ahead of `PaymentIdAlreadyUsed` and `SessionIdAlreadyUsed`, wrong-mint and non-legacy SPL rejection, self-vault recipient rejection, `u64::MAX` overflow checks, stray deposits, and post-revocation settle and close.
+- 20 seeded multi-agent adversarial traces (2,500+ randomized steps) verifying exact step-by-step equality on both `OK` state summaries and all 22 Rust-reachable `ERR` constructor names.
+- When `SPENDING_AUTHORITY_LEAN_BIN` is unset (for standard Rust CI without Lean installed), the test prints a short skip notice and exits cleanly; `./docs/formal/spending_authority/verify.sh` always builds `spending_authority_eval`, sets `SPENDING_AUTHORITY_LEAN_BIN`, and fails if the differential test skips.
+
 ## Repeatable Verification Commands
+
+```text
+./docs/formal/spending_authority/verify.sh
+```
+
+Or step by step:
 
 ```text
 cd docs/formal/spending_authority
 lake build
 lake env lean SpendingAuthority/Verdict.lean
 node check_ledger.mjs
+SPENDING_AUTHORITY_LEAN_BIN="$PWD/.lake/build/bin/spending_authority_eval" \
+  cargo test -p spending_engine --test differential_lean -- --nocapture
 ```

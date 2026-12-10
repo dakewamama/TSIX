@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -22,11 +22,21 @@ function fail(msg) {
   process.exit(1);
 }
 
-function run(cmd, args, cwd, label) {
+function run(cmd, args, cwd, label, extraEnv = null) {
   console.log(`[verify] ${label}: ${cmd} ${args.join(" ")}`);
+  const mergedEnv = { ...env };
+  if (extraEnv) {
+    for (const [key, val] of Object.entries(extraEnv)) {
+      if (val === undefined) {
+        delete mergedEnv[key];
+      } else {
+        mergedEnv[key] = val;
+      }
+    }
+  }
   const res = spawnSync(cmd, args, {
     cwd,
-    env,
+    env: mergedEnv,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -52,8 +62,17 @@ function walkFiles(dir, skipNames) {
   return out;
 }
 
-// Stage 1: Lean 4 build, zero sorry/admit/axiom source scan, and #print axioms gate.
+// Stage 1: Lean 4 build (library + evaluator binary), zero sorry/admit/axiom scan, and #print axioms gate.
 run("lake", ["build"], here, "Lean 4 build");
+run("lake", ["build", "spending_authority_eval"], here, "Lean 4 evaluator build");
+
+const evalBinName =
+  process.platform === "win32" ? "spending_authority_eval.exe" : "spending_authority_eval";
+const leanEvalBin = join(here, ".lake", "build", "bin", evalBinName);
+if (!existsSync(leanEvalBin)) {
+  fail(`expected Lean evaluator binary at ${leanEvalBin}, not found`);
+}
+console.log(`[verify] Lean evaluator binary READY (${leanEvalBin})`);
 
 const leanFiles = walkFiles(join(here, "SpendingAuthority"), new Set([".lake"])).concat([
   join(here, "SpendingAuthority.lean"),
@@ -98,7 +117,7 @@ console.log(`[verify] Verdict axiom gate PASS (26/26 theorems, standard kernel a
 const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");
 process.stdout.write(ledgerOut);
 
-// Stage 3: Rust formatting, clippy, unit tests, adapter TCB tests, and stateful fuzzing.
+// Stage 3: Rust formatting, clippy, unit tests, adapter TCB tests, stateful fuzzing, and Lean differential gate.
 run("cargo", ["fmt", "--all", "--", "--check"], repoRoot, "Rust format check");
 run(
   "cargo",
@@ -110,13 +129,37 @@ const testOut = run(
   "cargo",
   ["test", "-p", "spending_engine", "--", "--nocapture"],
   repoRoot,
-  "Rust spending_engine unit, adapter, and fuzz tests"
+  "Rust spending_engine unit, adapter, and fuzz tests (CI mode without Lean env)",
+  { SPENDING_AUTHORITY_LEAN_BIN: undefined }
 );
 for (const line of testOut.split("\n")) {
-  if (line.includes("test result:") || line.includes("stateful_fuzz PASS:")) {
+  if (
+    line.includes("test result:") ||
+    line.includes("stateful_fuzz PASS:") ||
+    line.includes("differential_lean SKIP:")
+  ) {
     console.log(`  ${line.trim()}`);
   }
 }
+
+const diffOut = run(
+  "cargo",
+  ["test", "-p", "spending_engine", "--test", "differential_lean", "--", "--nocapture"],
+  repoRoot,
+  "Rust vs Lean differential equivalence gate",
+  { SPENDING_AUTHORITY_LEAN_BIN: leanEvalBin }
+);
+if (diffOut.includes("differential_lean SKIP:") || !diffOut.includes("differential_lean PASS:")) {
+  process.stderr.write(diffOut);
+  fail("differential_lean did not execute and pass strictly against Lean evaluator");
+}
+for (const line of diffOut.split("\n")) {
+  if (line.includes("differential_lean PASS:") || line.includes("test result:")) {
+    console.log(`  ${line.trim()}`);
+  }
+}
+console.log("[verify] Lean vs Rust differential equivalence PASS (executed strictly, not skipped)");
+
 run("cargo", ["test", "-p", "tsix_common"], repoRoot, "Rust baseline tsix_common check");
 
 // Stage 4: Ownership boundary, AGENTS drift, style hygiene, and commit message check.

@@ -16,7 +16,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 4 | 2026-12-09 23:26:10 - 23:27:53 WAT | `a7aa7fb` | Zero-dependency pure Rust accounting kernel (`crates/spending_engine/`) | PASS (`cargo fmt --check`, `clippy -D warnings`, `cargo test -p spending_engine`) |
 | Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | `957ece0` | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
 | Step 6 | 2026-12-09 23:32:18 - 23:35:13 WAT | `e3bf5bc` | Solana account validation and instruction plan adapter plus ADR 0015 wrapper proposal | PASS (53/53 tests, 0 clippy warnings, `programs/` untouched) |
-| Step 7 | 2026-12-09 23:36:07 - 23:37:18 WAT | pending (this commit) | Three-way ledger check, repeatable verification harness, final session sign-off | PASS (`./docs/formal/spending_authority/verify.sh` exit 0, all gates green) |
+| Step 7 | 2026-12-09 23:36:07 - 23:37:18 WAT | `7b89a3d` | Three-way ledger check, repeatable verification harness, final session sign-off | PASS (`./docs/formal/spending_authority/verify.sh` exit 0, all gates green) |
+| Step 8 | 2026-12-10 10:14:22 - 2026-12-10 10:19:50 WAT | pending (this commit) | Lean 4 evaluator binary and Rust-vs-Lean differential equivalence gate | PASS (2,596 steps, 818 ok, 1,778 err, 22 distinct errors, 0 mismatches, `verify.sh` exit 0) |
 
 ---
 
@@ -303,3 +304,38 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
   - Rust 1.89.0 (`crates/spending_engine`): `cargo fmt --check` PASS, `cargo clippy --all-targets -- -D warnings` PASS, `cargo test` 53/53 PASS (1 witness parity + 43 REQ + 6 adapter TCB + 3 stateful fuzz suites totaling 37,000 adversarial steps).
   - Ownership boundary: `git diff main -- programs/` empty (`programs/tsix_agent_payments` untouched).
   - Repo guardrails: `agents:check ok`, style hygiene 0 violations, all branch commit messages PASS `.claude/hooks/commit-msg-check.mjs`.
+
+---
+
+## Step 8: Lean vs Rust Differential Equivalence Gate
+
+- **Start time**: `2026-12-10 10:14:22 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-10 10:19:50 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Deliverables added**:
+  - `docs/formal/spending_authority/SpendingAuthority/EvalMain.lean` and `spending_authority_eval` `lean_exe` target in `docs/formal/spending_authority/lakefile.toml`: deterministic whitespace-separated ASCII stdin/stdout evaluator executing `Transitions.step` directly and emitting canonical `OK <state summary>` or `ERR <RustErrorVariant>` lines.
+  - `crates/spending_engine/tests/differential_lean.rs`: zero-dependency Rust differential test driven by `SPENDING_AUTHORITY_LEAN_BIN`. Prints a clean skip notice and exits 0 when unset (keeping Rust CI without Lean green). When set, spawns `spending_authority_eval` once and runs 2,596 deterministic steps across 22 resets (targeted edge suite plus 20 seeded adversarial multi-agent runs), asserting exact step-by-step match on every `OK` summary and every `ERR` variant across all 10 instruction kinds and all 22 Rust-reachable error constructors.
+  - Updated `docs/formal/spending_authority/verify.mjs` (invoked by `verify.sh`) to build `spending_authority_eval`, run `cargo test -p spending_engine` once without `SPENDING_AUTHORITY_LEAN_BIN` (verifying CI safety), and then run `differential_lean` with `SPENDING_AUTHORITY_LEAN_BIN` set while failing if it skips.
+  - Updated `docs/formal/spending_authority/PROOFS.md` to document the Lean-vs-Rust differential equivalence gate.
+
+### Files Created and Modified
+
+- Modified `docs/formal/spending_authority/lakefile.toml`
+- Created `docs/formal/spending_authority/SpendingAuthority/EvalMain.lean`
+- Created `crates/spending_engine/tests/differential_lean.rs`
+- Modified `docs/formal/spending_authority/verify.mjs`
+- Modified `docs/formal/spending_authority/PROOFS.md`
+- Modified `docs/formal/spending_authority/SESSION_LOG.md`
+
+### Commands Run and Results
+
+1. `./docs/formal/spending_authority/verify.sh` -> PASS (exit code 0):
+   - Lean 4.36.0 (`lake build` + `lake build spending_authority_eval`): 25 jobs, 0 errors, 0 warnings, 9 Lean source files scanned (0 `sorry`/`admit`/`axiom`).
+   - `#print axioms` gate (`Verdict.lean`): 26/26 top-level theorems depend only on standard Lean kernel axioms.
+   - Traceability ledger (`check_ledger.mjs`): 50/50 entries (`REQ-01`..`REQ-49` + `RT-07`), 26/26 Lean theorems, 50/50 Rust tests matched.
+   - `cargo fmt --all -- --check`: PASS.
+   - `cargo clippy -p spending_engine --all-targets -- -D warnings`: PASS.
+   - `cargo test -p spending_engine` (without `SPENDING_AUTHORITY_LEAN_BIN`): PASS (54 test targets: 53 executed + 1 clean CI skip; 37,000 stateful fuzz steps).
+   - `SPENDING_AUTHORITY_LEAN_BIN=... cargo test -p spending_engine --test differential_lean -- --nocapture`: PASS (`steps=2596, ok=818, err=1778, distinct_errs=22, resets=22, kind_ok=[22, 168, 73, 35, 25, 6, 135, 14, 120, 220]`, executed strictly, 0 mismatches).
+   - `cargo test -p tsix_common`: PASS (1/1).
+   - Ownership boundary (`git diff main -- programs/`): empty.
+   - Guardrails: `agents:check ok`, style hygiene 0 violations, all branch commits PASS `.claude/hooks/commit-msg-check.mjs`.
