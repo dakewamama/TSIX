@@ -1,4 +1,4 @@
-# 0046. Payment Channels v1 for metered sessions and shared exposure experiments
+# 0047. Payment Channels v1 for metered sessions and shared exposure experiments
 
 - Status: Proposed
 - Date: 2026-12-09
@@ -10,13 +10,13 @@
 
 `docs/architecture/system-design.md` section 0.3 places post-MVP metered sessions (Flow D, `X-02`) and Experiment 3 (`RS-10`, shared exposure between a direct payment and a metered session) behind the `RS-03` selection gate evaluating Payment Channels v1 (`solana-foundation/payment-channels`).
 
-[RS-03](../research/rs-03-payment-channels.md) inspected `solana-foundation/payment-channels@ab36e9b4` (`MIT` license, July 2026 Cantina audit) and exercised the deployed devnet program `CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX` in Surfpool forked from devnet (`surfpool 1.5.0`). It verified escrowed deposits (`open` and `topUp`), Ed25519 precompile cumulative vouchers (`settle` and `settleAndSeal`), replay/over-deposit/signer/expiry/channel-binding refusals, forced `requestClose` plus post-grace `seal`, mid-grace `settleAndSeal` overrides, and immediate un-gated unused-capacity refunds (`withdrawPayer`).
+[RS-03](../research/rs-03-payment-channels.md) inspected `solana-foundation/payment-channels@ab36e9b4d07b7ccdc49f93986fa774fe9e4c5eba` (`MIT` license, July 2026 Cantina audit) and exercised the deployed devnet program `CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX` in Surfpool forked from devnet (`surfpool 1.5.0`). It verified escrowed deposits (`open` and `topUp`), Ed25519 precompile cumulative vouchers (`settle` and `settleAndSeal`), replay/over-deposit/signer/expiry/channel-binding refusals, forced `requestClose` plus post-grace `seal`, mid-grace `settleAndSeal` overrides, and immediate un-gated unused-capacity refunds (`withdrawPayer`).
 
 It also answered the exposure-accounting questions from the spec: while a channel is `OPEN` or `CLOSING`, `Channel.deposit` is the committed ceiling (`unresolved = deposit - settled`), `Channel.settled` is the irreversible settled claim, and `Channel.payout_watermark` tracks payouts already distributed; `withdrawPayer` (or `distribute`) on `SEALED` releases unused `deposit - settled` immediately without waiting on the `1,500`-slot `OPEN_SLOT_WINDOW` reclaim gate.
 
 ## Decision
 
-Adopt `solana-foundation/payment-channels` (`CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX`, MIT license, pinned source `ab36e9b4`) for `RS-10` shared-exposure testing and post-MVP metered sessions (`X-02`), rather than building a custom channel program:
+Adopt `solana-foundation/payment-channels` (`CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX`, MIT license, pinned source `ab36e9b4d07b7ccdc49f93986fa774fe9e4c5eba`) for `RS-10` shared-exposure testing and post-MVP metered sessions (`X-02`), rather than building a custom channel program:
 
 - Keep metered sessions post-MVP (`X-02`, #99) per `system-design.md` section 0.3; do not introduce a custom payment-channel program in `programs/`.
 - Use `payment_channels_client` (`0.1.0`, Solana v3 crates) for Rust services or generate an internal workspace TypeScript client targeting `@solana/kit@8.6.0` (`ADR 0026`) from `payment_channels.json` rather than depending on the unpublished `@payment-channels/client` (`@solana/kit ^6.1.0`).

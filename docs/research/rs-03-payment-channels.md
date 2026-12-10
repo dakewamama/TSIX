@@ -1,7 +1,7 @@
 # RS-03 Payment Channels v1 selection gate
 
 - Issue [#35](https://github.com/dakewamama/TSIX/issues/35)
-- Proposed decision [ADR 0046](../adr/0046-payment-channels-metered-sessions.md)
+- Proposed decision [ADR 0047](../adr/0047-payment-channels-metered-sessions.md)
 - Recorded 2026-12-09
 
 ## Provenance
