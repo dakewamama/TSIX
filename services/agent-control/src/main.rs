@@ -1,4 +1,5 @@
 mod audit;
+mod budget;
 mod chain_events;
 mod identity;
 #[cfg_attr(
@@ -36,6 +37,7 @@ use utoipa::{
     Modify, OpenApi, ToSchema,
 };
 
+use budget::{AgentBudget, BudgetLimit};
 use identity::{AgentIdentity, RegisterAgent};
 
 #[derive(Serialize, ToSchema)]
@@ -63,10 +65,11 @@ struct Health {
     security(),
     tags(
         (name = "health", description = "Service health"),
-        (name = "identity", description = "Organization and agent identity")
+        (name = "identity", description = "Organization and agent identity"),
+        (name = "budget", description = "Agent spending budgets")
     ),
-    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity),
-    components(schemas(Health, RegisterAgent, AgentIdentity)),
+    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity, budget::get_agent_budget),
+    components(schemas(Health, RegisterAgent, AgentIdentity, AgentBudget, BudgetLimit)),
     modifiers(&RegistrySecurity),
 )]
 struct Api;
@@ -116,6 +119,7 @@ fn app(db: PgPool, registry_token: Option<HeaderValue>) -> Router {
         .route("/healthz", get(health))
         .route("/openapi.yaml", get(openapi))
         .merge(identity::routes(registry_token))
+        .merge(budget::routes(db.clone(), budget::Unconfigured))
         .with_state(db)
 }
 

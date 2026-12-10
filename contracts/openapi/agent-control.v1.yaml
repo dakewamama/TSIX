@@ -147,8 +147,74 @@ paths:
           description: Registry is unavailable
       security:
       - registryBearer: []
+  /v1/organizations/{organization_id}/agents/{agent_id}/budget:
+    get:
+      tags:
+      - budget
+      summary: Read the authenticated agent budget
+      description: Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
+      operationId: getAgentBudget
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Nonce
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Signature
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Agent budget
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentBudget'
+        '401':
+          description: Invalid, expired or replayed authentication
+        '404':
+          description: No budget is configured for this agent
+        '503':
+          description: Registry or budget source is unavailable
 components:
   schemas:
+    AgentBudget:
+      type: object
+      required:
+      - organization_id
+      - agent_id
+      - as_of_slot
+      - limits
+      properties:
+        agent_id:
+          type: string
+        as_of_slot:
+          type: string
+          description: Slot at which these figures were observed. On-chain state stays authoritative.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetLimit'
+        organization_id:
+          type: string
     AgentIdentity:
       type: object
       required:
@@ -165,6 +231,32 @@ components:
           type: boolean
         wallet:
           type: string
+    BudgetLimit:
+      type: object
+      required:
+      - mint
+      - limit
+      - remaining
+      - window_slots
+      properties:
+        limit:
+          type: string
+          description: Limit for one window in integer base units of the mint.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        mint:
+          type: string
+          description: Token mint the limit applies to.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        remaining:
+          type: string
+          description: Amount left in the current window in integer base units of the mint.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        window_slots:
+          type:
+          - string
+          - 'null'
+          description: Window length in slots, or null for a limit that never resets.
+          pattern: ^[1-9][0-9]{0,19}$
     Health:
       type: object
       required:
@@ -195,3 +287,5 @@ tags:
   description: Service health
 - name: identity
   description: Organization and agent identity
+- name: budget
+  description: Agent spending budgets
