@@ -69,7 +69,7 @@ func (api publicAPI) CreatePaymentIntent(ctx context.Context, request gen.Create
 		return gen.CreatePaymentIntent422JSONResponse{Code: "invalid_" + invalid.Field, Message: "The " + invalid.Error() + "."}, nil
 	case errors.Is(err, intents.ErrDuplicateKey):
 		return gen.CreatePaymentIntent422JSONResponse{Code: "idempotency_key_reused", Message: "The key already created a payment intent."}, nil
-	case missingRelation(err):
+	case missingRelation(err), missingOutboxTenant(err):
 		return unavailable, nil
 	case err != nil:
 		return nil, err
@@ -124,6 +124,14 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 func missingRelation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "3F000")
+}
+
+// missingOutboxTenant reports a schema before migration 10, whose outbox has
+// no tenant columns for intent creation to write. Reads treat a missing
+// column as an unexpected error.
+func missingOutboxTenant(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42703"
 }
 
 func intentResponse(stored paymentsdb.PaymentsIntentsIntent) (gen.PaymentIntentResponse, error) {

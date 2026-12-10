@@ -56,7 +56,7 @@ A settlement signature can confirm at most one intent. Migration 9 enforces this
 
 Creation stores the intent, its `payment_intent.created` outbox event and the relay job in the idempotency transaction. Each merchant, key mode and idempotency key creates at most one intent. A key reused after its 24 hour replay window returns HTTP 422 `idempotency_key_reused`.
 
-Both intent endpoints return HTTP 501 when the intent, outbox or River tables are absent. The remaining API routes can start against a compatible earlier schema, so the startup minimum stays at migration 4.
+Both intent endpoints return HTTP 501 when the intent, outbox or River tables are absent. From the merchant webhooks release, intent creation also writes the outbox tenant columns of migration 10, so it returns HTTP 501 until migration 10 is applied; intent reads keep working at migration 9. The remaining API routes can start against a compatible earlier schema, so the startup minimum stays at migration 4.
 
 ## Provision merchant webhooks
 
@@ -76,7 +76,7 @@ The worker uses the River grants above: it updates and deletes `river_job` rows,
 
 Set `PAYMENTS_CORE_WEBHOOK_ENCRYPTION_KEY` to 32 random bytes in base64. Endpoint signing secrets are stored only as AES-256-GCM ciphertext under this key, bound to the endpoint ID. Losing the key makes every stored secret unreadable, so keep it in the secret store with the database credentials. Without the key the webhook routes return HTTP 501. Key rotation is not supported yet.
 
-The job worker starts when the database is reachable at startup and its schema is clean at migration 10 or later. It runs the outbox relay, the webhook deliveries and a sweeper once a minute. On an older schema the service logs a warning, keeps the client insert-only, and jobs wait in `river_job`; restart after migrating. The API startup minimum stays at migration 4 because every route already answers 501 when its tables are absent, and an older schema should keep serving intents and the inbox during a staged rollout. The worker has its own minimum instead (`migrations.WorkerVersion`).
+The job worker starts when the database is reachable at startup and its schema is clean at migration 10 or later. It runs the outbox relay, the webhook deliveries and a sweeper once a minute. On an older schema the service logs a warning, keeps the client insert-only, and jobs wait in `river_job`; restart after migrating. The API startup minimum stays at migration 4 because every route already answers 501 when its tables or columns are absent, so an older schema keeps serving intent reads and the inbox during a staged rollout. Intent creation is not among them: it needs migration 10 and answers 501 before it, so apply migration 10 before deploying this release where merchants create intents. The worker has its own minimum instead (`migrations.WorkerVersion`).
 
 Deliveries retry for about 72 hours over 15 attempts. A delivery that uses every attempt is marked `failed` and the endpoint's next event for the same object proceeds. The sweeper logs at error level `re-armed outbox relays that River discarded` and `recovered webhook deliveries without a live job`; alert on both. Merchants see failed deliveries with `GET /v1/webhook_endpoints/{endpoint_id}/deliveries` and resend one with `POST /v1/webhook_deliveries/{delivery_id}/replay`.
 

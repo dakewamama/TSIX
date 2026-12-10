@@ -317,6 +317,45 @@ func TestCreatePaymentIntentUnavailableBeforeMigration9(t *testing.T) {
 	}
 }
 
+// At schema 9 the outbox has no tenant columns, so creation is unavailable
+// until migration 10 while reads keep working.
+func TestCreatePaymentIntentUnavailableAtSchema9(t *testing.T) {
+	pool := intentDatabase(t)
+	ctx := context.Background()
+	router := intentRouter(t, pool)
+	created := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", "before-rollback", intentBody(`"42"`))
+	if created.status != http.StatusCreated {
+		t.Fatalf("create at schema 10: %d %s", created.status, created.body)
+	}
+	down, err := os.ReadFile("../../db/migrations/000010_merchant_webhooks.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(down)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET version = 9, dirty = false"); err != nil {
+		t.Fatal(err)
+	}
+	const unavailable = `{"code":"payment_intents_unavailable","message":"Payment intent operations are unavailable in this deployment."}` + "\n"
+	if got := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", "order-9", intentBody(`"42"`)); got != (intentCall{501, unavailable}) {
+		t.Fatalf("create at schema 9 = %d %s, want 501", got.status, got.body)
+	}
+	if got := callIntents(t, router, http.MethodGet, "/v1/payment_intents/"+decodeIntent(t, created).Intent.IntentId, "a-test", "", ""); got.status != http.StatusOK {
+		t.Fatalf("read at schema 9 = %d %s, want 200", got.status, got.body)
+	}
+	var intentRows, events, reserved int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM payments_intents.intents),
+		(SELECT count(*) FROM payments_outbox.events),
+		(SELECT count(*) FROM payments_idempotency.requests WHERE idempotency_key = 'order-9')`).Scan(&intentRows, &events, &reserved); err != nil {
+		t.Fatal(err)
+	}
+	if intentRows != 1 || events != 1 || reserved != 0 {
+		t.Fatalf("unavailable create stored %d intents, %d events and %d retry records, want 1, 1 and 0", intentRows, events, reserved)
+	}
+}
+
 func TestCreatePaymentIntentRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
 	pool := intentDatabase(t)
 	router := intentRouter(t, pool)
