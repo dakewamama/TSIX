@@ -35,12 +35,21 @@ run = "node tools/scripts/setup.mjs"
 
 [tasks."build:program"]
 description = "Build the capstone program and its IDL"
-run = "anchor build --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+run = "anchor build -p tsix_agent_payments --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
 
 [tasks."test:program"]
 description = "LiteSVM tests for the capstone program"
 depends = ["build:program"]
 run = "cargo test -p tsix_agent_payments"
+
+[tasks."build:settlement"]
+description = "Build the direct settlement program and its IDL for local testing"
+run = "anchor build -p tsix_payments --ignore-keys --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+
+[tasks."test:settlement"]
+description = "LiteSVM tests for direct payment settlement"
+depends = ["build:settlement"]
+run = "cargo test -p tsix_payments"
 
 [tasks.fuzz]
 description = "REQ-18 fuzz invariant: long seeded sequence run against the release build"
@@ -50,7 +59,7 @@ run = "cargo test -p tsix_agent_payments --release --test req_18_fuzz"
 
 [tasks."test:rust"]
 description = "Rust services and crates"
-run = "cargo test --workspace --exclude tsix_agent_payments"
+run = "cargo test --workspace --exclude tsix_agent_payments --exclude tsix_payments"
 
 [tasks."test:go"]
 description = "payments-core tests"
@@ -114,7 +123,7 @@ run = "node tools/scripts/pp03-subscriptions.mjs"
 
 [tasks.test]
 description = "All tests"
-depends = ["test:program", "test:rust", "test:go", "test:ts", "test:python", "test:scripts", "test:api-reference"]
+depends = ["test:program", "test:settlement", "test:rust", "test:go", "test:ts", "test:python", "test:scripts", "test:api-reference"]
 
 [tasks."lint:rust"]
 run = ["cargo fmt --all -- --check", "cargo clippy --workspace --all-targets -- -D warnings"]

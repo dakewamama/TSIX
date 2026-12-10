@@ -2441,7 +2441,7 @@ dependencies = [
  "log",
  "serde",
  "solana-account 4.3.1",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-address-lookup-table-interface",
  "solana-builtins",
  "solana-clock",
@@ -3609,7 +3609,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a9cf16495d9eb53e3d04e72366a33bb1c20c24e78c171d8b8f5978357b63ae95"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-program-error",
  "solana-program-memory",
 ]
@@ -3620,14 +3620,14 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2ecac8e1b7f74c2baa9e774c42817e3e75b20787134b76cc4d45e8a604488f5"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
 ]
 
 [[package]]
 name = "solana-address"
-version = "2.9.0"
+version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "451294fdd4dde59ae27213695e2333eaaa39035e1f099f68644d2aa3ca0e2edd"
+checksum = "39c93e262f671bf402e1040e4a7e40b05d81da5956c7681948c975a0997517bb"
 dependencies = [
  "borsh",
  "bytemuck",
@@ -3644,7 +3644,7 @@ dependencies = [
  "solana-program-error",
  "solana-sanitize",
  "solana-sha256-hasher",
- "wincode 0.6.1",
+ "wincode 0.5.5",
 ]
 
 [[package]]
@@ -4095,7 +4095,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef3bc859fc036ed490146793557386cbfae614ebba4adc704c37d94350824ed4"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-define-syscall 5.2.0",
  "solana-program-error",
 ]
@@ -4233,7 +4233,7 @@ dependencies = [
  "five8",
  "five8_core",
  "rand 0.9.5",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-seed-phrase",
  "solana-signature",
  "solana-signer",
@@ -4317,7 +4317,7 @@ dependencies = [
  "lazy_static",
  "serde",
  "serde_derive",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-hash 4.5.0",
  "solana-instruction",
  "solana-sanitize",
@@ -4333,7 +4333,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfe614646c48c59fff4d47ebd893c13d74c85a32573a45dadde430b13f576d64"
 dependencies = [
  "blake3",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-hash 4.5.0",
  "solana-instruction",
  "solana-sanitize",
@@ -4534,7 +4534,7 @@ version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7db719574990de7e8b0f55a8593ac92a5ccb42c8ce67b3e4bf05b139d5d9ee71"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
 ]
 
 [[package]]
@@ -4706,7 +4706,7 @@ version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "def234c1956ff616d46c9dd953f251fa7096ddbaa6d52b165218de97882b7280"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
 ]
 
 [[package]]
@@ -5063,7 +5063,7 @@ dependencies = [
  "num-traits",
  "serde",
  "serde_derive",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-instruction",
  "solana-msg",
  "solana-program-error",
@@ -5167,7 +5167,7 @@ version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17358d1e9a13e5b9c2264d301102126cf11a47fd394cdf3dec174fe7bc96e1de"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-sdk-ids",
 ]
 
@@ -5180,7 +5180,7 @@ dependencies = [
  "bincode",
  "serde",
  "serde_derive",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-hash 4.5.0",
  "solana-instruction",
  "solana-instruction-error",
@@ -5199,7 +5199,7 @@ version = "4.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6aa9b0f8543b99e1cb7db16a7c1a392139d82db57a90d262fb0a394807337bec"
 dependencies = [
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-hash 4.5.0",
  "solana-instruction",
  "solana-instruction-error",
@@ -5459,7 +5459,7 @@ dependencies = [
  "serde_derive",
  "serde_json",
  "sha3",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-derivation-path",
  "solana-instruction",
  "solana-sdk-ids",
@@ -5626,7 +5626,7 @@ dependencies = [
  "num-derive",
  "num-traits",
  "num_enum",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-instruction",
  "solana-nullable",
  "solana-program-error",
@@ -5797,7 +5797,7 @@ dependencies = [
  "num-derive",
  "num-traits",
  "solana-account-info",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-cpi",
  "solana-instruction",
  "solana-program-error",
@@ -6162,7 +6162,7 @@ dependencies = [
  "num-traits",
  "solana-account 3.4.0",
  "solana-account-info",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-cpi",
  "solana-instruction",
  "solana-program-error",
@@ -6188,13 +6188,26 @@ name = "tsix_common"
 version = "0.1.0"
 
 [[package]]
+name = "tsix_payments"
+version = "0.1.0"
+dependencies = [
+ "anchor-lang",
+ "anchor-spl",
+ "litesvm",
+ "solana-keypair",
+ "solana-message 4.4.0",
+ "solana-signer",
+ "solana-transaction 4.1.5",
+]
+
+[[package]]
 name = "tsix_subscriptions"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
  "serde_json",
- "solana-address 2.9.0",
+ "solana-address 2.6.1",
  "solana-instruction",
  "subscriptions",
  "thiserror 2.0.21",
