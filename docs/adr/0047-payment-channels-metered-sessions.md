@@ -12,7 +12,7 @@
 
 [RS-03](../research/rs-03-payment-channels.md) inspected `solana-foundation/payment-channels@ab36e9b4d07b7ccdc49f93986fa774fe9e4c5eba` (`MIT` license, July 2026 Cantina audit) and exercised the deployed devnet program `CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX` in Surfpool forked from devnet (`surfpool 1.5.0`). It verified escrowed deposits (`open` and `topUp`), Ed25519 precompile cumulative vouchers (`settle` and `settleAndSeal`), replay/over-deposit/signer/expiry/channel-binding refusals, forced `requestClose` plus post-grace `seal`, mid-grace `settleAndSeal` overrides, and immediate un-gated unused-capacity refunds (`withdrawPayer`).
 
-It also answered the exposure-accounting questions from the spec: while a channel is `OPEN` or `CLOSING`, `Channel.deposit` is the committed ceiling (`unresolved = deposit - settled`), `Channel.settled` is the irreversible settled claim, and `Channel.payout_watermark` tracks payouts already distributed; `withdrawPayer` (or `distribute`) on `SEALED` releases unused `deposit - settled` immediately without waiting on the `1,500`-slot `OPEN_SLOT_WINDOW` reclaim gate.
+It also answered the exposure-accounting questions from the spec: while a channel is `OPEN` or `CLOSING`, `Channel.deposit` is the committed ceiling (`unresolved = deposit - settled`), `Channel.settled` is the irreversible settled claim, and `Channel.payout_watermark` tracks payouts already distributed; `withdrawPayer` (or `distribute`) on `SEALED` releases unused `deposit - settled` immediately without waiting on the `1,500`-slot `OPEN_SLOT_WINDOW` reclaim gate. The harness exercised `withdrawPayer` only; `distribute`, the `OPEN_SLOT_WINDOW` reclaim gate, and the `payout_watermark <= settled <= deposit` invariant are from program source (`program/payment_channels/src/instructions/distribute.rs`, `instructions/reclaim.rs`, `constants.rs`, `state/channel.rs`), not exercised by the harness.
 
 ## Decision
 
@@ -33,7 +33,7 @@ Adopt `solana-foundation/payment-channels` (`CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacf
 ## Consequences
 
 - Positive: Gives `RS-10` and `X-02` a live, audited, MIT-licensed escrow-and-voucher settlement primitive compatible with SPL Token, Token-2022, self-CPI indexing, and TSIX's Solana v3 Rust workspace.
-- Negative: Cluster deployments of `distribute` on `SEALED` require knowing the cluster's compiled `TREASURY_OWNER` ATA (while `withdrawPayer` works directly without a treasury account), and unused capacity refunds (`withdrawPayer` / `distribute`) return tokens to an ATA without decrementing a Swig `TokenLimit` spend counter.
+- Negative: Cluster deployments of `distribute` on `SEALED` require knowing the cluster's compiled `TREASURY_OWNER` ATA (while `withdrawPayer` works directly without a treasury account), and unused capacity refunds (`withdrawPayer` / `distribute`) return tokens to an ATA without decrementing a Swig `TokenLimit` spend counter (from program source, `instructions/withdraw_payer.rs`, not exercised by the harness; `RS-10` must confirm).
 - Follow-up issues: `RS-10` (#42), `X-02` (#99), `RS-12` (#44).
 
 ## References
