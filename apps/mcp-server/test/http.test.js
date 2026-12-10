@@ -24,7 +24,7 @@ async function listen(t, server) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function startStack(t, { merchantKeyReads = true } = {}) {
+async function startStack(t, { merchantKeyReads = true, withAgent = false } = {}) {
   const signing = await generateKeyPair("RS256");
   const stranger = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(signing.publicKey), kid: "test-key", alg: "RS256", use: "sig" };
@@ -45,21 +45,35 @@ async function startStack(t, { merchantKeyReads = true } = {}) {
     response.end("{}");
   }));
 
+  const budgetRequests = [];
+  const agentControlUrl = await listen(t, createServer((request, response) => {
+    budgetRequests.push([request.method, request.url, Boolean(request.headers["x-tsix-signature"]), request.headers.authorization]);
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({
+      organization_id: "acme", agent_id: "worker", as_of_slot: "77",
+      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", window_slots: "9000" }],
+    }));
+  }));
+  const agent = withAgent ? {
+    baseUrl: agentControlUrl, organizationId: "acme", agentId: "worker",
+    privateKey: (await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])).privateKey,
+  } : undefined;
+
   let app;
   const mcp = serve({ fetch: (request) => app.fetch(request), hostname: "127.0.0.1", port: 0 });
   t.after(() => mcp.close());
   await once(mcp, "listening");
   const resourceUrl = new URL(`http://127.0.0.1:${mcp.address().port}/mcp`);
-  const built = createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token: merchantKey, merchantKeyReads });
+  const built = createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token: merchantKey, merchantKeyReads, agent });
   app = built.app;
   t.after(() => built.close());
 
-  const sign = ({ audience = resourceUrl.href, iss = issuer, scope = "payments:read", expires = "5m", key = signing.privateKey } = {}) =>
+  const sign = ({ audience = resourceUrl.href, iss = issuer, scope = "payments:read", expires = "5m", key = signing.privateKey, subject = "agent_test" } = {}) =>
     new SignJWT(scope === undefined ? {} : { scope })
       .setProtectedHeader({ alg: "RS256", kid: "test-key" })
       .setIssuer(iss)
       .setAudience(audience)
-      .setSubject("agent_test")
+      .setSubject(subject)
       .setIssuedAt()
       .setExpirationTime(expires)
       .sign(key);
@@ -74,7 +88,7 @@ async function startStack(t, { merchantKeyReads = true } = {}) {
     return client;
   };
 
-  return { resourceUrl, resourceMetadataUrl: built.resourceMetadataUrl, sign, connect, paymentRequests, stranger };
+  return { resourceUrl, resourceMetadataUrl: built.resourceMetadataUrl, sign, connect, paymentRequests, budgetRequests, stranger };
 }
 
 const unauthorized = (error) => error instanceof UnauthorizedError || error.status === 401;
@@ -114,7 +128,7 @@ test("http without a token returns 401 pointing at protected resource metadata",
   const metadata = await discoverOAuthProtectedResourceMetadata(resourceUrl, { resourceMetadataUrl });
   assert.equal(metadata.resource, resourceUrl.href);
   assert.deepEqual(metadata.authorization_servers, [issuer]);
-  assert.deepEqual(metadata.scopes_supported, ["payments:read"]);
+  assert.deepEqual(metadata.scopes_supported, ["payments:read", "budget:read"]);
 
   await assert.rejects(async () => (await connect()).listTools(), unauthorized);
 });
@@ -209,4 +223,38 @@ test("http starts without a merchant key unless the opt-in is exactly enabled", 
     assert.match(error.stderr, /TSIX_PAYMENTS_BASE_URL/);
     return true;
   });
+});
+
+const callBudget = (client) => client.callTool({ name: "get_budget", arguments: {} });
+
+for (const era of ["legacy", "modern"]) {
+  test(`http serves get_budget to a ${era} client whose token names the configured agent`, { timeout: 15_000 }, async (t) => {
+    const { sign, connect, budgetRequests } = await startStack(t, { merchantKeyReads: false, withAgent: true });
+    const client = await connect(await sign({ scope: "budget:read", subject: "acme/worker" }), era);
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(({ name, annotations }) => [name, annotations.readOnlyHint]), [["get_budget", true]]);
+    const budget = await callBudget(client);
+    assert.ok(!budget.isError, JSON.stringify(budget));
+    assert.deepEqual(budget.structuredContent, {
+      organization_id: "acme", agent_id: "worker", as_of_slot: "77",
+      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", window_slots: "9000" }],
+    });
+    assert.deepEqual(budgetRequests, [["GET", "/v1/organizations/acme/agents/worker/budget", true, undefined]]);
+  });
+}
+
+test("http refuses get_budget without budget:read and hides it from other subjects", { timeout: 15_000 }, async (t) => {
+  const { sign, connect, budgetRequests } = await startStack(t, { merchantKeyReads: false, withAgent: true });
+  const unscoped = await connect(await sign({ scope: "payments:read", subject: "acme/worker" }));
+  await assert.rejects(callBudget(unscoped), (error) => {
+    assert.equal(error.name, "InsufficientScopeError");
+    assert.equal(error.requiredScope, "budget:read");
+    return true;
+  });
+  const stranger = await connect(await sign({ scope: "budget:read", subject: "other/worker" }));
+  const listed = await stranger.listTools().catch(() => ({ tools: [] }));
+  assert.deepEqual(listed.tools.map(({ name }) => name), []);
+  const result = await callBudget(stranger).catch((error) => error);
+  assert.ok(result instanceof Error || result.isError, "call must be rejected");
+  assert.deepEqual(budgetRequests, []);
 });
