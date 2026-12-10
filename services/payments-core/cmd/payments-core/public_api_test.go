@@ -25,7 +25,7 @@ func TestPaymentIntentContractRoutes(t *testing.T) {
 	router := chi.NewRouter()
 	registerPublicRoutes(router, nil, "test", func(context.Context, string, string, string) (merchants.Principal, error) {
 		return merchants.Principal{}, nil
-	}, nil, nil)
+	}, nil, paymentIntents{})
 	const create = "/v1/payment_intents"
 	for _, tc := range []struct {
 		name, method, path, key, body, code string
@@ -87,7 +87,7 @@ func TestPaymentRetryResponsesUseAuthenticatedScopeAndExactBody(t *testing.T) {
 				}
 				return idempotency.Response{Status: 201, Body: []byte(tc.response)}, tc.err
 			}
-			registerPublicRoutes(router, nil, "live", authorize, run, nil)
+			registerPublicRoutes(router, nil, "live", authorize, run, paymentIntents{})
 			request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader(body))
 			request.Header.Set("Authorization", "Bearer fixture")
 			request.Header.Set("Idempotency-Key", "payment-1")
@@ -154,7 +154,7 @@ func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
 		default:
 			return merchants.Principal{}, errors.New("database down")
 		}
-	}, nil, nil)
+	}, nil, paymentIntents{})
 	for _, tc := range []struct {
 		name    string
 		headers []string
@@ -194,7 +194,7 @@ func TestReadIntentRequiresReadScope(t *testing.T) {
 			return merchants.Principal{}, merchants.ErrForbidden
 		}
 		return merchants.Principal{MerchantID: "fixture"}, nil
-	}, nil, nil)
+	}, nil, paymentIntents{})
 	for _, tc := range []struct {
 		token  string
 		status int
@@ -288,7 +288,7 @@ func TestReadStoredPaymentIntent(t *testing.T) {
 				}
 				return stored, nil
 			}
-			registerPublicRoutes(router, nil, "test", authorize, nil, get)
+			registerPublicRoutes(router, nil, "test", authorize, nil, paymentIntents{get: get})
 			request := httptest.NewRequest(http.MethodGet, "/v1/payment_intents/"+tc.pathID, nil)
 			if tc.token != "" {
 				request.Header.Set("Authorization", "Bearer "+tc.token)

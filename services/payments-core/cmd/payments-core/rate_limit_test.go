@@ -20,7 +20,7 @@ func rateLimitedRouter(now func() time.Time) http.Handler {
 		return merchants.Principal{MerchantID: "merchant-" + token, KeyID: "key-" + token, Mode: mode}, nil
 	}
 	limiter := ratelimit.New(ratelimit.Config{PerSecond: 0.5, Burst: 2}, now)
-	registerPublicRoutes(router, nil, "test", authorize, nil, nil, limitRequests(limiter))
+	registerPublicRoutes(router, nil, "test", authorize, nil, paymentIntents{}, limitRequests(limiter))
 	return router
 }
 

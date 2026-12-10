@@ -10,7 +10,9 @@ import (
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/health"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/intents"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/outbox"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -19,9 +21,16 @@ import (
 
 type getStoredPaymentIntent func(context.Context, paymentsdb.GetStoredPaymentIntentParams) (paymentsdb.PaymentsIntentsIntent, error)
 
+// paymentIntents enables intent routes. Reads need get. Creation needs jobs and
+// the idempotency transaction that retryPaymentCreation places in the context.
+type paymentIntents struct {
+	get  getStoredPaymentIntent
+	jobs outbox.JobInserter
+}
+
 type publicAPI struct {
 	health.Probes
-	getIntent getStoredPaymentIntent
+	intents paymentIntents
 }
 
 const maxPaymentIntentBody = 8 << 10
@@ -31,13 +40,44 @@ var intentsUnavailable = gen.IntentsUnavailableJSONResponse{
 	Message: "Payment intent operations are unavailable in this deployment.",
 }
 
-func (publicAPI) CreatePaymentIntent(context.Context, gen.CreatePaymentIntentRequestObject) (gen.CreatePaymentIntentResponseObject, error) {
-	return gen.CreatePaymentIntent501JSONResponse{IntentsUnavailableJSONResponse: intentsUnavailable}, nil
+func (api publicAPI) CreatePaymentIntent(ctx context.Context, request gen.CreatePaymentIntentRequestObject) (gen.CreatePaymentIntentResponseObject, error) {
+	unavailable := gen.CreatePaymentIntent501JSONResponse{IntentsUnavailableJSONResponse: intentsUnavailable}
+	tx, ok := ctx.Value(paymentTransactionKey{}).(pgx.Tx)
+	if !ok || api.intents.jobs == nil {
+		return unavailable, nil
+	}
+	principal, ok := merchants.FromContext(ctx)
+	if !ok {
+		return nil, errors.New("missing merchant principal")
+	}
+	body := request.Body
+	stored, err := intents.Create(ctx, tx, api.intents.jobs, intents.Scope{
+		MerchantID: principal.MerchantID, KeyMode: principal.Mode, IdempotencyKey: request.Params.IdempotencyKey,
+	}, intents.Terms{
+		Amount: body.Amount, Asset: body.Asset, Network: string(body.Network), Destination: body.Destination,
+		Purpose: body.Purpose, ExpiresAt: body.ExpiresAt,
+	})
+	var invalid *intents.InvalidTermsError
+	switch {
+	case errors.As(err, &invalid):
+		return gen.CreatePaymentIntent422JSONResponse{Code: "invalid_" + invalid.Field, Message: "The " + invalid.Error() + "."}, nil
+	case errors.Is(err, intents.ErrDuplicateKey):
+		return gen.CreatePaymentIntent422JSONResponse{Code: "idempotency_key_reused", Message: "The key already created a payment intent."}, nil
+	case missingRelation(err):
+		return unavailable, nil
+	case err != nil:
+		return nil, err
+	}
+	response, err := intentResponse(stored)
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreatePaymentIntent201JSONResponse(response), nil
 }
 
 func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymentIntentRequestObject) (gen.GetPaymentIntentResponseObject, error) {
 	unavailable := gen.GetPaymentIntent501JSONResponse{IntentsUnavailableJSONResponse: intentsUnavailable}
-	if api.getIntent == nil {
+	if api.intents.get == nil {
 		return unavailable, nil
 	}
 
@@ -54,33 +94,42 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 		return notFound, nil
 	}
 
-	stored, err := api.getIntent(ctx, paymentsdb.GetStoredPaymentIntentParams{
+	stored, err := api.intents.get(ctx, paymentsdb.GetStoredPaymentIntentParams{
 		IntentID:   id,
 		MerchantID: principal.MerchantID,
 		KeyMode:    principal.Mode,
 	})
-	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return notFound, nil
-	case errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "3F000"):
+	case missingRelation(err):
 		return unavailable, nil
 	case err != nil:
 		return nil, err
 	}
-
-	value, err := stored.Amount.Value()
-	decimal, ok := value.(string)
-	if err != nil || !ok {
-		return nil, errors.New("could not encode stored payment intent amount")
+	response, err := intentResponse(stored)
+	if err != nil {
+		return nil, err
 	}
-	// The database requires integral amounts but can preserve a fractional scale.
-	amount, _, _ := strings.Cut(decimal, ".")
+	return gen.GetPaymentIntent200JSONResponse(response), nil
+}
+
+// missingRelation reports a schema older than the intent, outbox or River tables.
+func missingRelation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "3F000")
+}
+
+func intentResponse(stored paymentsdb.PaymentsIntentsIntent) (gen.PaymentIntentResponse, error) {
+	amount, err := intents.Amount(stored)
+	if err != nil {
+		return gen.PaymentIntentResponse{}, err
+	}
 	intent := gen.PaymentIntent{
 		Amount:         amount,
 		Asset:          stored.Asset,
 		Destination:    stored.Destination,
-		ExpiresAt:      stored.ExpiresAt.Time,
+		ExpiresAt:      stored.ExpiresAt.Time.UTC(),
 		IdempotencyKey: stored.IdempotencyKey,
 		IntentId:       stored.IntentID.String(),
 		Network:        gen.SolanaNetwork(stored.Network),
@@ -91,7 +140,7 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 	if stored.Purpose.Valid {
 		intent.Purpose = &stored.Purpose.String
 	}
-	return gen.GetPaymentIntent200JSONResponse{
+	return gen.PaymentIntentResponse{
 		Intent: intent,
 		Status: gen.PaymentIntentResponseStatus(stored.Status),
 	}, nil
@@ -99,7 +148,7 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 
 type authorizeMerchant func(context.Context, string, string, string) (merchants.Principal, error)
 
-func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries runPaymentOnce, getIntent getStoredPaymentIntent, afterAuth ...func(http.Handler) http.Handler) {
+func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries runPaymentOnce, intentStore paymentIntents, afterAuth ...func(http.Handler) http.Handler) {
 	invalidRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -111,7 +160,7 @@ func registerPublicRoutes(router chi.Router, ping func(context.Context) error, m
 	unexpectedError := func(w http.ResponseWriter, _ *http.Request, _ error) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}
-	api := publicAPI{Probes: health.Probes{Ping: ping}, getIntent: getIntent}
+	api := publicAPI{Probes: health.Probes{Ping: ping}, intents: intentStore}
 	strict := gen.NewStrictHandlerWithOptions(api, nil, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  invalidRequest,
 		ResponseErrorHandlerFunc: unexpectedError,
