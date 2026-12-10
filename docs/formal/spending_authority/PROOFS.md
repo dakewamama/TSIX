@@ -12,10 +12,11 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 - `SpendingAuthority/Invariants.lean`: `KeysUnique`, per-account bounds, `inv_bounds`, `inv_relational`, `inv_org_cap`, `inv_grant_cap`, `inv_conservation`, `inv_solvency`, `InitializedWellFormed`, and `WellFormed`.
 - `SpendingAuthority/Proofs.lean`: list and `foldl` conservation lemmas, base case, all 10 per-transition preservation proofs, single-step and trace inductive lifts, and 12 explicit security and replay theorems.
 - `SpendingAuthority/Witness.lean`: concrete 12-step non-vacuity witness executing all 10 transitions from `WorldState.empty` to an audited terminal `WellFormed` state.
-- `SpendingAuthority/Verdict.lean`: `#print axioms` gate covering all 26 top-level theorems.
+- `SpendingAuthority/RS10SharedExposure.lean`: Issue #42 (`RS-10`) shared-exposure proofs covering Scenarios 1 through 3, a faithful minimal Swig 3.0.0 `TokenLimit` + Payment Channels v1 counterexample, and a strict dominance theorem pairing both models on the identical 100-unit workload.
+- `SpendingAuthority/Verdict.lean`: `#print axioms` gate covering all 31 top-level theorems.
 - `SpendingAuthority/EvalMain.lean`: standalone executable (`spending_authority_eval`) that evaluates newline-delimited ASCII instructions directly through `Transitions.step` for Lean-vs-Rust differential equivalence testing.
 
-## Top-Level Theorem Table (26 Theorems)
+## Top-Level Theorem Table (31 Theorems)
 
 | # | Theorem | Module | Plain English Statement | Reported Axioms |
 |---|---|---|---|---|
@@ -45,6 +46,11 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 | 24 | `non_legacy_spl_rejected` | `SpendingAuthority.Proofs` | Any `tokenProgram != .legacySpl` fails across all six token-aware instructions (`initializePolicy`, `deposit`, `grantAgent`, `directPay`, `settleSession`, `withdrawUnreserved`). | `[propext]` |
 | 25 | `wrong_mint_rejected` | `SpendingAuthority.Proofs` | Any `mint != policy.mint` fails across all five post-init mint-checked instructions (`deposit`, `grantAgent`, `directPay`, `settleSession`, `withdrawUnreserved`). | `[propext, Classical.choice, Quot.sound]` |
 | 26 | `lifecycle_trace_non_vacuous` | `SpendingAuthority.Witness` | Concrete 12-step execution across all 10 transitions (including partial settle after revoke, permissionless close at expiry, stray deposit, and unreserved withdrawal) succeeds from `WorldState.empty` and reaches a `WellFormed` final state with `vaultBalance = 300`, `spent = 330`, `reserved = 0`. | `[propext, Classical.choice, Quot.sound]` |
+| 27 | `rs10_scenario1_direct_then_reserve_refused` | `SpendingAuthority.RS10SharedExposure` | Under a 100-unit shared budget, a 60-unit `directPay` succeeds (`spent = 60`, `reserved = 0`, `vaultBalance = 40`, `WellFormed`) and a subsequent 50-unit `reserveSession` fails with `Error.orgLimitExceeded`, leaving state unchanged. | `[propext, Classical.choice, Quot.sound]` |
+| 28 | `rs10_scenario2_reserve_then_direct_refused` | `SpendingAuthority.RS10SharedExposure` | Reversed order: under a 100-unit shared budget, a 50-unit `reserveSession` succeeds (`spent = 0`, `reserved = 50`, `vaultBalance = 100`, `WellFormed`) and a subsequent 60-unit `directPay` fails with `Error.orgLimitExceeded`, leaving state unchanged. | `[propext, Classical.choice, Quot.sound]` |
+| 29 | `rs10_scenario3_partial_settle_releases_budget` | `SpendingAuthority.RS10SharedExposure` | A 50-unit `reserveSession` settling at 30 releases 20 units back to the shared budget, so a subsequent 60-unit `directPay` succeeds (`spent = 90`, `reserved = 0`, `vaultBalance = 10`, `WellFormed`). | `[propext, Classical.choice, Quot.sound]` |
+| 30 | `swig_monotonic_limit_burns_unspent_refund` | `SpendingAuthority.RS10SharedExposure` | In the minimal Swig 3.0.0 `TokenLimit` + Payment Channels v1 model, after opening a 50-unit channel, settling at 30, and refunding 20 via `withdrawPayer`, the ATA holds 70 units yet a 60-unit direct transfer fails with `SwigError.tokenLimitExceeded` because `tokenLimitRemaining` stays at 50. | none |
+| 31 | `spending_authority_strictly_dominates_swig_on_rs10` | `SpendingAuthority.RS10SharedExposure` | Pairs all three RS-10 Spending Authority proofs with the Swig monotonic counterexample on the identical 100-budget / 100-funded workload. | `[propext, Classical.choice, Quot.sound]` |
 
 ## Consuming This Specification Under ADR 0015
 

@@ -93,8 +93,8 @@ const verdictOut = run(
 );
 const allowedAxioms = new Set(["propext", "Classical.choice", "Quot.sound"]);
 const axiomMatches = [...verdictOut.matchAll(/'([^']+)' (depends on axioms: \[([^\]]+)\]|does not depend on any axioms)/g)];
-if (axiomMatches.length !== 26) {
-  fail(`expected 26 theorems in Verdict.lean output, found ${axiomMatches.length}`);
+if (axiomMatches.length !== 31) {
+  fail(`expected 31 theorems in Verdict.lean output, found ${axiomMatches.length}`);
 }
 for (const match of axiomMatches) {
   const thm = match[1];
@@ -111,7 +111,7 @@ for (const match of axiomMatches) {
     }
   }
 }
-console.log(`[verify] Verdict axiom gate PASS (26/26 theorems, standard kernel axioms only)`);
+console.log(`[verify] Verdict axiom gate PASS (31/31 theorems, standard kernel axioms only)`);
 
 // Stage 2: Machine traceability ledger check (50/50 REQs across Lean + Rust).
 const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");

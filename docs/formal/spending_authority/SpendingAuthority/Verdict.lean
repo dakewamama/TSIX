@@ -1,5 +1,6 @@
 import SpendingAuthority.Proofs
 import SpendingAuthority.Witness
+import SpendingAuthority.RS10SharedExposure
 
 open SpendingAuthority
 
@@ -29,3 +30,8 @@ open SpendingAuthority
 #print axioms non_legacy_spl_rejected
 #print axioms wrong_mint_rejected
 #print axioms lifecycle_trace_non_vacuous
+#print axioms rs10_scenario1_direct_then_reserve_refused
+#print axioms rs10_scenario2_reserve_then_direct_refused
+#print axioms rs10_scenario3_partial_settle_releases_budget
+#print axioms swig_monotonic_limit_burns_unspent_refund
+#print axioms spending_authority_strictly_dominates_swig_on_rs10
