@@ -320,3 +320,22 @@ func TestReadStoredPaymentIntent(t *testing.T) {
 		})
 	}
 }
+
+func TestOnlyMissingOutboxTenantColumnsMeanUnavailable(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"merchant column before migration 10", fmt.Errorf("append: %w", &pgconn.PgError{Code: "42703", Message: `column "merchant_id" of relation "events" does not exist`}), true},
+		{"key mode column before migration 10", &pgconn.PgError{Code: "42703", Message: `column "key_mode" of relation "events" does not exist`}, true},
+		{"any other missing column is a bug", &pgconn.PgError{Code: "42703", Message: `column "amount_units" does not exist`}, false},
+		{"missing table is not this case", &pgconn.PgError{Code: "42P01", Message: `relation "events" does not exist`}, false},
+		{"not a database error", fmt.Errorf(`column "merchant_id"`), false},
+	}
+	for _, tc := range cases {
+		if got := missingOutboxTenant(tc.err); got != tc.want {
+			t.Errorf("%s: missingOutboxTenant = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -127,11 +127,15 @@ func missingRelation(err error) bool {
 }
 
 // missingOutboxTenant reports a schema before migration 10, whose outbox has
-// no tenant columns for intent creation to write. Reads treat a missing
-// column as an unexpected error.
+// no tenant columns for intent creation to write. Any other missing column is
+// a bug and stays a 500, as it does for reads.
 func missingOutboxTenant(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "42703"
+	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
+		return false
+	}
+	return strings.Contains(pgErr.Message, `column "merchant_id"`) ||
+		strings.Contains(pgErr.Message, `column "key_mode"`)
 }
 
 func intentResponse(stored paymentsdb.PaymentsIntentsIntent) (gen.PaymentIntentResponse, error) {
