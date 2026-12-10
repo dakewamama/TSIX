@@ -8,8 +8,12 @@
 //! The rules follow `docs/formal/PolicyMirror.tla`. Each transition names the model action it
 //! implements: `Observe`, `Deliver`, `Request` and `FinishRPC`.
 
+pub(crate) mod rpc;
+pub(crate) mod swig_account;
 #[cfg(test)]
 mod tests;
+
+pub use rpc::{rpc_url, RpcPolicySource};
 
 use std::{
     collections::{HashMap, HashSet},
@@ -32,6 +36,8 @@ pub enum Commitment {
 
 /// One mint's budget at the snapshot slot, in integer base units of `mint`. `available` and
 /// `settled` come from the account; `committed` is reserved by executions not yet finalized.
+/// `window_slots` is the length of a recurring limit's window, or `None` for a limit that never
+/// resets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MintBudget {
     pub mint: Address,
@@ -39,6 +45,7 @@ pub struct MintBudget {
     pub available: u64,
     pub committed: u64,
     pub settled: u64,
+    pub window_slots: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -368,6 +375,11 @@ pub trait PolicySource {
         &self,
         account: Address,
     ) -> impl Future<Output = Result<AccountSnapshot, SourceError>> + Send;
+}
+
+/// The `Observe` input: the latest finalized slot, read separately from account snapshots.
+pub trait WatermarkSource {
+    fn finalized_slot(&self) -> impl Future<Output = Result<Slot, SourceError>> + Send;
 }
 
 /// Runs `Request` and, on a miss or stale cache, one `FinishRPC` against `source`. If the caller

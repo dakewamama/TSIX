@@ -1,4 +1,9 @@
-use std::{future::Future, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    future::Future,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
     body::Bytes,
@@ -13,7 +18,14 @@ use sqlx_core::query_as::query_as;
 use sqlx_postgres::PgPool;
 use utoipa::ToSchema;
 
-use crate::{identity::valid_id, request_auth::Proof};
+use crate::{
+    identity::valid_id,
+    inspection::Address,
+    policy_mirror::{
+        read_policy, PolicyMirror, PolicySource, PolicyState, Read, Slot, WatermarkSource,
+    },
+    request_auth::Proof,
+};
 
 pub struct MintBudget {
     pub mint: [u8; 32],
@@ -38,13 +50,183 @@ pub trait BudgetSource: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Option<Budget>, Unavailable>> + Send;
 }
 
-/// Serves no budgets until the policy mirror (AC-04) provides them.
-pub struct Unconfigured;
-
-impl BudgetSource for Unconfigured {
-    async fn budget(&self, _: &str, _: &str) -> Result<Option<Budget>, Unavailable> {
-        Err(Unavailable)
+/// `None` is a service without a configured policy source; every read is unavailable.
+impl<S: BudgetSource> BudgetSource for Option<S> {
+    async fn budget(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<Budget>, Unavailable> {
+        match self {
+            Some(source) => source.budget(organization_id, agent_id).await,
+            None => Err(Unavailable),
+        }
     }
+}
+
+/// One agent's Swig account and the id of its role in that account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    pub organization_id: String,
+    pub agent_id: String,
+    pub account: Address,
+    pub role_id: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindingError {
+    Empty,
+    /// Entry `n` (from zero) is not `organization/agent=ACCOUNT#ROLE`.
+    Malformed(usize),
+    DuplicateAgent(usize),
+    /// The mirror holds one policy per account, so two agents cannot share one.
+    DuplicateAccount(usize),
+}
+
+impl fmt::Display for BindingError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => f.write_str("AGENT_CONTROL_SWIG_BINDINGS lists no agents"),
+            Self::Malformed(n) => write!(
+                f,
+                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is not organization/agent=ACCOUNT#ROLE"
+            ),
+            Self::DuplicateAgent(n) => {
+                write!(f, "AGENT_CONTROL_SWIG_BINDINGS entry {n} repeats an agent")
+            }
+            Self::DuplicateAccount(n) => {
+                write!(
+                    f,
+                    "AGENT_CONTROL_SWIG_BINDINGS entry {n} repeats a Swig account"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for BindingError {}
+
+fn parse_binding(entry: &str) -> Option<Binding> {
+    let (agent, target) = entry.split_once('=')?;
+    let (organization_id, agent_id) = agent.split_once('/')?;
+    let (account, role) = target.split_once('#')?;
+    if !valid_id(organization_id)
+        || !valid_id(agent_id)
+        || !role.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    let account: [u8; 32] = bs58::decode(account).into_vec().ok()?.try_into().ok()?;
+    Some(Binding {
+        organization_id: organization_id.into(),
+        agent_id: agent_id.into(),
+        account: Address(account),
+        role_id: role.parse().ok()?,
+    })
+}
+
+/// Parses comma-separated `organization/agent=ACCOUNT#ROLE` entries, with the account in base58.
+pub fn parse_bindings(text: &str) -> Result<Vec<Binding>, BindingError> {
+    let mut bindings = Vec::new();
+    let mut agents = HashSet::new();
+    let mut accounts = HashSet::new();
+    for (n, entry) in text.split(',').map(str::trim).enumerate() {
+        if entry.is_empty() {
+            continue;
+        }
+        let binding = parse_binding(entry).ok_or(BindingError::Malformed(n))?;
+        if !agents.insert((binding.organization_id.clone(), binding.agent_id.clone())) {
+            return Err(BindingError::DuplicateAgent(n));
+        }
+        if !accounts.insert(binding.account) {
+            return Err(BindingError::DuplicateAccount(n));
+        }
+        bindings.push(binding);
+    }
+    if bindings.is_empty() {
+        return Err(BindingError::Empty);
+    }
+    Ok(bindings)
+}
+
+/// Serves budgets from the slot-tagged policy mirror. Each read first observes the latest
+/// finalized slot, so a cached snapshot is served only while it is within `max_lag` of it.
+pub struct MirrorBudget<S> {
+    source: S,
+    mirror: Mutex<PolicyMirror>,
+    accounts: HashMap<(String, String), Address>,
+}
+
+impl<S> MirrorBudget<S> {
+    pub fn new(source: S, bindings: &[Binding], max_lag: u64) -> Result<Self, BindingError> {
+        let mirror =
+            PolicyMirror::new(max_lag, Slot(1), bindings.len()).map_err(|_| BindingError::Empty)?;
+        Ok(Self {
+            source,
+            mirror: Mutex::new(mirror),
+            accounts: bindings
+                .iter()
+                .map(|b| ((b.organization_id.clone(), b.agent_id.clone()), b.account))
+                .collect(),
+        })
+    }
+}
+
+impl<S> BudgetSource for MirrorBudget<S>
+where
+    S: PolicySource + WatermarkSource + Send + Sync + 'static,
+{
+    async fn budget(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<Budget>, Unavailable> {
+        let key = (organization_id.to_owned(), agent_id.to_owned());
+        let Some(&account) = self.accounts.get(&key) else {
+            return Ok(None);
+        };
+        let slot = self
+            .source
+            .finalized_slot()
+            .await
+            .map_err(|_| Unavailable)?;
+        self.mirror.lock().map_err(|_| Unavailable)?.observe(slot);
+        let read = read_policy(&self.mirror, &self.source, account).await;
+        budget_from_read(&read).map(Some)
+    }
+}
+
+/// A revoked role or closed account has nothing left to spend, so it reads as no limits.
+fn budget_from_read(read: &Read) -> Result<Budget, Unavailable> {
+    let snapshot = match read {
+        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot,
+        Read::Unavailable { .. } => return Err(Unavailable),
+    };
+    let limits = match &snapshot.state {
+        PolicyState::Active(record) => {
+            read.authorize().map_err(|_| Unavailable)?;
+            record
+                .mints
+                .iter()
+                .map(|entry| {
+                    Ok(MintBudget {
+                        mint: entry.mint.0,
+                        limit: entry.per_payment_limit,
+                        remaining: entry
+                            .available
+                            .checked_sub(entry.committed)
+                            .ok_or(Unavailable)?,
+                        window_slots: entry.window_slots,
+                    })
+                })
+                .collect::<Result<_, Unavailable>>()?
+        }
+        PolicyState::Revoked | PolicyState::Closed => Vec::new(),
+    };
+    Ok(Budget {
+        as_of_slot: snapshot.slot.0,
+        limits,
+    })
 }
 
 #[derive(Serialize, ToSchema)]
@@ -253,10 +435,155 @@ mod tests {
         }))
     }
 
-    async fn read(source: &Fixed, org: &str, agent: &str) -> Result<String, StatusCode> {
+    async fn read<S: BudgetSource>(
+        source: &S,
+        org: &str,
+        agent: &str,
+    ) -> Result<String, StatusCode> {
         read_budget(source, org.into(), agent.into())
             .await
             .map(|Json(budget)| serde_json::to_string(&budget).unwrap())
+    }
+
+    mod mirror {
+        use super::*;
+        use crate::policy_mirror::{
+            rpc::tests::{account_value, active_agent, chain, stub, Stub, ACCOUNT},
+            swig_account::tests::{
+                agent_account, swig_account, RECURRING_CURRENT, RECURRING_LAST_RESET,
+            },
+            RpcPolicySource,
+        };
+        use crate::swig::{Actions, SWIG_PROGRAM_ID};
+        use serde_json::Value;
+
+        const BINDINGS: &str =
+            "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1, acme/other=11111111111111111111111111111111#4";
+
+        fn mirror_budget(stub: &Stub) -> MirrorBudget<RpcPolicySource> {
+            let bindings = parse_bindings(BINDINGS).unwrap();
+            let roles = bindings.iter().map(|b| (b.account, b.role_id)).collect();
+            let source = RpcPolicySource::new(stub.url.clone(), roles).unwrap();
+            MirrorBudget::new(source, &bindings, 150).unwrap()
+        }
+
+        fn partly_spent(body: &Value) -> (u16, Value) {
+            let mut data = agent_account();
+            data[RECURRING_CURRENT..RECURRING_CURRENT + 8]
+                .copy_from_slice(&250_000_000u64.to_le_bytes());
+            data[RECURRING_LAST_RESET..RECURRING_LAST_RESET + 8]
+                .copy_from_slice(&411_984_000u64.to_le_bytes());
+            chain(body, account_value(&SWIG_PROGRAM_ID.to_base58(), &data))
+        }
+
+        #[test]
+        fn bindings_parse_and_refuse_ambiguous_entries() {
+            assert_eq!(
+                parse_bindings(BINDINGS).unwrap()[0],
+                Binding {
+                    organization_id: "acme".into(),
+                    agent_id: "worker".into(),
+                    account: ACCOUNT,
+                    role_id: 1,
+                }
+            );
+            assert_eq!(parse_bindings(" , "), Err(BindingError::Empty));
+            for (text, error) in [
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d", BindingError::Malformed(0)),
+                ("ACME/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1", BindingError::Malformed(0)),
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#+1", BindingError::Malformed(0)),
+                ("acme/worker=abc#1", BindingError::Malformed(0)),
+                (
+                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1,acme/worker=11111111111111111111111111111111#1",
+                    BindingError::DuplicateAgent(1),
+                ),
+                (
+                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1,acme/other=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#2",
+                    BindingError::DuplicateAccount(1),
+                ),
+            ] {
+                assert_eq!(parse_bindings(text), Err(error), "{text}");
+            }
+        }
+
+        #[tokio::test]
+        async fn budget_reads_real_swig_limits_through_the_mirror() {
+            let stub = stub(partly_spent).await;
+            let source = mirror_budget(&stub);
+            let expected = concat!(
+                r#"{"organization_id":"acme","agent_id":"worker","as_of_slot":"412000017","limits":["#,
+                r#"{"mint":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","limit":"5000000","remaining":"5000000","window_slots":null},"#,
+                r#"{"mint":"So11111111111111111111111111111111111111112","limit":"1000000000","remaining":"250000000","window_slots":"216000"}"#,
+                r#"]}"#
+            );
+            assert_eq!(read(&source, "acme", "worker").await.unwrap(), expected);
+            assert_eq!(stub.requests.lock().unwrap().len(), 2);
+            assert_eq!(read(&source, "acme", "worker").await.unwrap(), expected);
+            let methods: Vec<_> = stub
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|request| request["method"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(methods, ["getSlot", "getAccountInfo", "getSlot"]);
+        }
+
+        #[tokio::test]
+        async fn unbound_agents_are_not_found_without_an_rpc_read() {
+            let stub = stub(active_agent).await;
+            assert_eq!(
+                read(&mirror_budget(&stub), "acme", "nobody").await,
+                Err(StatusCode::NOT_FOUND)
+            );
+            assert!(stub.requests.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn a_revoked_role_or_closed_account_has_no_limits() {
+            let revoked = stub(|body| {
+                let data = swig_account(2, &[(1, &[0x22; 32], 0, Actions::new().all())]);
+                chain(body, account_value(&SWIG_PROGRAM_ID.to_base58(), &data))
+            })
+            .await;
+            let closed = stub(|body| chain(body, Value::Null)).await;
+            for stub in [revoked, closed] {
+                assert_eq!(
+                    read(&mirror_budget(&stub), "acme", "worker").await.unwrap(),
+                    r#"{"organization_id":"acme","agent_id":"worker","as_of_slot":"412000017","limits":[]}"#
+                );
+            }
+        }
+
+        #[tokio::test]
+        async fn an_unavailable_mirror_still_answers_service_unavailable() {
+            let down = stub(|_| (503, Value::Null)).await;
+            let undecodable = stub(|body| {
+                chain(
+                    body,
+                    account_value(&SWIG_PROGRAM_ID.to_base58(), &agent_account()[..40]),
+                )
+            })
+            .await;
+            let behind = stub(|body| {
+                let (status, mut reply) = active_agent(body);
+                if body["method"] == "getAccountInfo" {
+                    reply["result"]["context"]["slot"] = 411_999_999.into();
+                }
+                (status, reply)
+            })
+            .await;
+            for stub in [down, undecodable, behind] {
+                assert_eq!(
+                    read(&mirror_budget(&stub), "acme", "worker").await,
+                    Err(StatusCode::SERVICE_UNAVAILABLE)
+                );
+            }
+            assert_eq!(
+                read(&None::<Fixed>, "acme", "worker").await,
+                Err(StatusCode::SERVICE_UNAVAILABLE)
+            );
+        }
     }
 
     #[tokio::test]
@@ -322,7 +649,7 @@ mod tests {
             read(&empty_window, "acme", "worker").await,
             Err(StatusCode::SERVICE_UNAVAILABLE)
         );
-        assert!(Unconfigured.budget("acme", "worker").await.is_err());
+        assert!(None::<Fixed>.budget("acme", "worker").await.is_err());
     }
 
     #[tokio::test]

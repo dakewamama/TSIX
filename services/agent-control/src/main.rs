@@ -46,6 +46,9 @@ use utoipa::{
 };
 
 use budget::{AgentBudget, BudgetLimit};
+
+/// About one minute of slots.
+const DEFAULT_POLICY_MAX_LAG_SLOTS: u64 = 150;
 use identity::{AgentIdentity, RegisterAgent};
 
 #[derive(Serialize, ToSchema)]
@@ -122,12 +125,16 @@ async fn openapi() -> Result<([(header::HeaderName, &'static str); 1], String), 
     Ok(([(header::CONTENT_TYPE, "application/yaml")], spec))
 }
 
-fn app(db: PgPool, registry_token: Option<HeaderValue>) -> Router {
+fn app<B: budget::BudgetSource>(
+    db: PgPool,
+    registry_token: Option<HeaderValue>,
+    budget_source: B,
+) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/openapi.yaml", get(openapi))
         .merge(identity::routes(registry_token))
-        .merge(budget::routes(db.clone(), budget::Unconfigured))
+        .merge(budget::routes(db.clone(), budget_source))
         .with_state(db)
 }
 
@@ -152,6 +159,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    let budget_source = match env::var("AGENT_CONTROL_SOLANA_RPC_URL") {
+        Ok(url) => {
+            let url = policy_mirror::rpc_url(&url)?;
+            let bindings = budget::parse_bindings(
+                &env::var("AGENT_CONTROL_SWIG_BINDINGS").unwrap_or_default(),
+            )?;
+            let max_lag = match env::var("AGENT_CONTROL_POLICY_MAX_LAG_SLOTS") {
+                Ok(value) => value
+                    .parse::<u64>()
+                    .map_err(|_| io::Error::other("invalid AGENT_CONTROL_POLICY_MAX_LAG_SLOTS"))?,
+                Err(env::VarError::NotPresent) => DEFAULT_POLICY_MAX_LAG_SLOTS,
+                Err(_) => {
+                    return Err(
+                        io::Error::other("invalid AGENT_CONTROL_POLICY_MAX_LAG_SLOTS").into(),
+                    )
+                }
+            };
+            let roles = bindings.iter().map(|b| (b.account, b.role_id)).collect();
+            let source = policy_mirror::RpcPolicySource::new(url, roles)?;
+            Some(budget::MirrorBudget::new(source, &bindings, max_lag)?)
+        }
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => return Err(io::Error::other("invalid AGENT_CONTROL_SOLANA_RPC_URL").into()),
+    };
+
     let addr = env::var("AGENT_CONTROL_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
     let registry_token = match env::var("AGENT_CONTROL_REGISTRY_TOKEN") {
         Ok(token) if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) => {
@@ -172,7 +204,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(_) => return Err(io::Error::other("invalid Agent Control chain event secret").into()),
     };
     let inbox = chain_events::routes(db.clone(), chain_event_secret.as_deref())?;
-    axum::serve(listener, app(db, registry_token).merge(inbox)).await?;
+    axum::serve(
+        listener,
+        app(db, registry_token, budget_source).merge(inbox),
+    )
+    .await?;
     Ok(())
 }
 
@@ -191,7 +227,18 @@ mod tests {
     ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async { axum::serve(listener, app(db, token)).await.unwrap() });
+        let server = tokio::spawn(async {
+            axum::serve(
+                listener,
+                app(
+                    db,
+                    token,
+                    None::<budget::MirrorBudget<policy_mirror::RpcPolicySource>>,
+                ),
+            )
+            .await
+            .unwrap()
+        });
         (addr, server)
     }
 
