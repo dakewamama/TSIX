@@ -8,8 +8,8 @@
 #                         rights; extracting solana-release-x86_64-pc-windows-msvc.tar.bz2
 #                         and adding its bin to PATH does not)
 # Anchor 1.2.2 defaults to platform-tools v1.57 and SBPF v3, which target Agave 4.x.
-# With Agave 3.1.14 the program builds with platform-tools v1.52 and SBPF v0,
-# so build:program passes those flags explicitly.
+# Devnet (Agave 4.5) accepts only SBPF V3 deploys (ADR 0051), so the programs build
+# with platform-tools v1.56 and SBPF v3, passed explicitly by build:program.
 
 [tools]
 rust = "1.89.0"
@@ -26,8 +26,8 @@ _.path = [
   "~/.local/share/solana/install/active_release/bin",
   "~/.local/share/agave/v3.1.14/solana-release/bin",
 ]
-TSIX_PLATFORM_TOOLS = "v1.52"
-TSIX_SBPF_ARCH = "v2"
+TSIX_PLATFORM_TOOLS = "v1.56"
+TSIX_SBPF_ARCH = "v3"
 
 [tasks.setup]
 description = "Check external toolchains, install dependencies and git hooks"

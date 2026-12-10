@@ -44,8 +44,8 @@ import {
 } from "./lib/settlement.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PLATFORM_TOOLS = "v1.52";
-const SBPF_ARCH = "v2";
+const PLATFORM_TOOLS = "v1.56";
+const SBPF_ARCH = "v3";
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
 

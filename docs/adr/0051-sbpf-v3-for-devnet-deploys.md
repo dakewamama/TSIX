@@ -1,0 +1,47 @@
+# 0051. Build programs for SBPF V3 so devnet accepts deploys
+
+- Status: Proposed
+- Date: 2026-12-10
+- Deciders: Dake, Alex, Jeremy
+- Owner: Alex
+- Roadmap issue: PP-01
+
+## Context
+
+The ADR 0009 addendum pins `--tools-version v1.52 --arch v0` for Agave 3.1.14. The capstone program deployed with that build on 2026-12-02.
+
+On 2026-12-10 the first `tsix_payments` devnet deploy failed at `DeployWithMaxDataLen` with `invalid account data for instruction`. The upload itself had succeeded: buffer `FedxGXx825mVNCdxpnCXRsAFDXZeGRrdcvDx2cDC6QdD` held the local `.so` byte for byte. Simulating the deploy instruction against that buffer on devnet (signature verification off, nothing sent) logged:
+
+```text
+Detected sbpf_version required by the executable which are not enabled
+```
+
+A v2 build (`--arch v2`) failed the same way, in a real run and in simulation.
+
+Devnet reports Agave `4.5.0-rc.1`. In that release `program-runtime/src/deploy.rs` narrows the deployment environment to `SBPFVersion::V3..` when the feature `disable_sbpf_v0_v1_v2_deployment` (`B8JJXCy5amZyWG9r7EnUYLwzXSXTxG7GZ1qZ1qggo83g`) is active. On devnet that feature account exists and records activation at slot 528768000. The Agave 3.1.14 CLI does not know this feature, so `solana feature status` does not list it. Execution still accepts V0 through V3, so existing v0 programs, including the capstone program, keep running; an upgrade of them needs a V3 build.
+
+Platform-tools v1.52 has no standard library for the `sbpfv3-solana-solana` target. v1.56 does.
+
+## Decision
+
+Build every program with `--tools-version v1.56 --arch v3`. `TSIX_PLATFORM_TOOLS` and `TSIX_SBPF_ARCH` in `mise.toml`, `PLATFORM_TOOLS` and `SBPF_ARCH` in CI, `tools/scripts/devnet.mjs` and `tools/scripts/settlement-devnet.mjs` change accordingly.
+
+This supersedes the build flag line of the ADR 0009 addendum. The rest of ADR 0009, including Agave 3.1.14 for the CLI and the LiteSVM crates, is unchanged.
+
+## Alternatives considered
+
+- SBPF v1 or v2: refused by the same deployment gate (v2 verified by simulation on 2026-12-10).
+- Platform-tools v1.57 (the Anchor 1.2.2 default): also builds V3, but v1.56 is already installed and works with the committed `Cargo.lock`. Moving to v1.57 belongs with the Agave 4.x move.
+- Deploy to localnet only: the capstone spec and PP-01 need a devnet deployment.
+
+## Consequences
+
+- Recorded 2026-12-10 in WSL Ubuntu with Agave 3.1.14: `cargo build-sbf --tools-version v1.56 --arch v3` builds `tsix_payments` (`e_flags` 3) and its 10 LiteSVM tests pass against that build. The same flags build `tsix_agent_payments` (`e_flags` 3) and its 23 tests pass, including the REQ-18 fuzz test.
+- Machines that build programs need platform-tools v1.56. `cargo build-sbf` downloads it on first use.
+- The deployed capstone program stays v0 until someone upgrades it.
+
+## References
+
+- [ADR 0009](0009-anchor-agave-testing.md) addendum
+- Agave `v4.5.0-rc.1`: `program-runtime/src/deploy.rs`, `feature-set/src/lib.rs`
+- `docs/runbooks/settlement-devnet.md`

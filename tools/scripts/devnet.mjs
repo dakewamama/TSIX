@@ -25,8 +25,8 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROGRAM = "tsix_agent_payments";
-const PLATFORM_TOOLS = "v1.52";
-const SBPF_ARCH = "v2";
+const PLATFORM_TOOLS = "v1.56";
+const SBPF_ARCH = "v3";
 const SMOKE_AMOUNT = "1000000";
 
 const { values: opts } = parseArgs({
