@@ -2,6 +2,8 @@
 
 Owner: whoever holds the deploy wallet. Agents must not run this; `.claude/settings.json` denies it.
 
+The `tsix_payments` settlement program has its own script and runbook: [settlement-devnet.md](settlement-devnet.md).
+
 ## What it does
 
 `mise run deploy:devnet` (`tools/scripts/devnet.mjs`) runs these steps. Each one checks chain state first, so a rerun only does what is missing.

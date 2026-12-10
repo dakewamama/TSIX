@@ -74,6 +74,10 @@ run = "node tools/scripts/devnet.mjs --url devnet"
 description = "Human only: same as deploy:devnet against a running solana-test-validator"
 run = "node tools/scripts/devnet.mjs --url localnet"
 
+[tasks."deploy:settlement"]
+description = "Human only: deploy tsix_payments, create its treasury, initialize its config and record (PP-01)"
+run = "node tools/scripts/settlement-devnet.mjs --url devnet"
+
 [tasks."deploy:mirrors"]
 description = "Human only: create the USDT and USDG mirror mints on devnet and record them (PP-04)"
 run = "node tools/scripts/mirror-mints.mjs --url devnet"
