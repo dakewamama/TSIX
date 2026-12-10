@@ -9,11 +9,14 @@ The chain is authoritative ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vau
 `tools/scripts/swig-agent-devnet.mjs`. Each step checks state first, and a rerun with the same record only tops up what is missing.
 
 1. Refuses mainnet by URL and by genesis hash, checks that `--url devnet` really serves devnet, and asks you to type `devnet` in an interactive terminal.
-2. Generates into `--keys-dir` (default `.keys/devnet/`, gitignored), when missing: the Swig root authority `swig-<org>-<agent>-root.json`, the agent's on-chain authority `swig-<org>-<agent>-authority.json` (skip with `--agent-authority <address>`), and the agent's Agent Control request key `<org>-<agent>-request-key.b64` (base64 PKCS#8). `--request-key <path>` puts the request key anywhere outside the repository instead; the script refuses a path inside the repository other than `.keys/`. Key contents are never printed.
+2. Generates into `--keys-dir` (default `.keys/devnet/`, gitignored), when missing: the Swig root authority `swig-<org>-<agent>-root.json`, the agent's on-chain authority `swig-<org>-<agent>-authority.json` (skip with `--agent-authority <address>`), and the agent's Agent Control request key `<org>-<agent>-request-key.b64` (base64 PKCS#8). `--request-key <path>` puts the request key anywhere outside the repository instead. The script refuses a `--keys-dir` or `--request-key` inside the repository other than under `.keys/`, and a `--record` that is not a `.json` file inside `deploy/devnet/`. Key contents are never printed.
 3. Sends 0.05 SOL from your wallet to the root authority with `solana transfer` when it holds less than 0.03 SOL. Your wallet is passed to the Agave CLIs only and the script never opens it, so `usb://ledger` and `prompt://` work.
-4. In one transaction signed by the root key: creates the Swig wallet, adds the agent role (role id 1) with the limit and use of the mint's token program, and creates the Swig wallet's token account for the mint.
-5. Transfers from your wallet's token account (`spl-token transfer`) whatever is missing for the Swig token account to hold `--fund` base units (default `1000000`).
-6. Writes `deploy/devnet/swig-agent.json` (public values only) and prints the binding, the environment for Agent Control and the MCP server, the registration calls and the expected `get_budget` result.
+4. Writes `deploy/devnet/swig-agent.json` with `"status": "pending"`, the Swig id, the Swig and wallet addresses, the mint, the role and the limit, before anything is sent.
+5. In one transaction signed by the root key: creates the Swig wallet, adds the agent role (role id 1) with the limit and use of the mint's token program, and creates the Swig wallet's token account for the mint.
+6. Transfers from your wallet's token account (`spl-token transfer`) whatever is missing for the Swig token account to hold `--fund` base units (default `1000000`).
+7. Rewrites the record with `"status": "ready"` (public values only) and prints the binding, the environment for Agent Control and the MCP server, the registration calls and the expected `get_budget` result.
+
+If a run stops after step 4 (a failed or unresolved create, a failed transfer), rerun the same command. It reuses the recorded Swig id, so it lands on the same Swig address: when the Swig exists it skips the create, and it funds only the shortfall. Before reusing an existing Swig it checks that the account is owned by the Swig program, that role 1 is held by the recorded agent authority, and that the role holds exactly one limit, on the recorded mint, of the recorded kind (a `TokenRecurringLimit` must match the recorded window and amount; a `TokenLimit` stores only what is left, so it must not exceed the recorded amount). A `ready` record whose Swig does not exist is refused.
 
 Limits are integer base units of the mint. Pass `--limit <units>` for a `TokenLimit` (lifetime cap, `window_slots: null`) or `--recurring-limit <units> --window-slots <slots>` for a `TokenRecurringLimit`. Not both: Agent Control refuses a role with two limits on one mint. The mint defaults to the capstone test mint in `deploy/devnet/capstone.json` (`7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3`, 6 decimals); its tokens sit with the capstone deploy wallet. With any other wallet, pass `--mint` for a mint you hold.
 
@@ -67,7 +70,9 @@ Both answer `204`. A `409` means the agent is already registered with other keys
 
 ## 3. #84: stdio in Claude Desktop and Claude Code
 
-The request key value is the single line in the request key file. Paste it into the client's configuration yourself; do not paste it into a chat.
+Point `TSIX_AGENT_REQUEST_KEY_FILE` at the request key file (absolute path) so the key itself never goes into a client configuration file. The server reads the file at startup and refuses to start when both `TSIX_AGENT_REQUEST_KEY_FILE` and `TSIX_AGENT_REQUEST_KEY` are set, or neither; its error messages never include the file contents. Never paste the key into a chat.
+
+Residual risk: the key file is still a plaintext secret on disk. Keep it outside the repository or under `.keys/`, readable only by your user (on Windows, a folder under your profile; on Linux and macOS, `chmod 600`). Any process running as your user, including the MCP client, can read it. `TSIX_AGENT_REQUEST_KEY` still works but puts the key in plaintext in `claude_desktop_config.json` or `~/.claude.json`; use it only for a throwaway key.
 
 Claude Desktop, `%APPDATA%\Claude\claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`), then restart Claude Desktop:
 
@@ -81,7 +86,7 @@ Claude Desktop, `%APPDATA%\Claude\claude_desktop_config.json` (macOS: `~/Library
         "TSIX_AGENT_CONTROL_BASE_URL": "http://127.0.0.1:8081",
         "TSIX_AGENT_ORGANIZATION_ID": "acme",
         "TSIX_AGENT_ID": "worker",
-        "TSIX_AGENT_REQUEST_KEY": "<contents of the request key file>"
+        "TSIX_AGENT_REQUEST_KEY_FILE": "C:\\path\\outside\\repo\\acme-worker-request-key.b64"
       }
     }
   }
@@ -93,12 +98,12 @@ Claude Code:
 ```powershell
 claude mcp add tsix --scope user `
   -e TSIX_AGENT_CONTROL_BASE_URL=http://127.0.0.1:8081 -e TSIX_AGENT_ORGANIZATION_ID=acme -e TSIX_AGENT_ID=worker `
-  -e TSIX_AGENT_REQUEST_KEY=$((Get-Content -Raw <request key file>).Trim()) `
+  -e TSIX_AGENT_REQUEST_KEY_FILE=C:/path/outside/repo/acme-worker-request-key.b64 `
   -- node D:/Web3/Turbin3/Capstone/TSIX/apps/mcp-server/src/stdio.js
 claude mcp list
 ```
 
-`--scope user` keeps the key out of the repository's `.mcp.json`. In each client ask "Call the tsix get_budget tool". Pass: the tool result equals the `get_budget should return` line from step 1, with an `as_of_slot`. Record the client, its version and the result on #84.
+`--scope user` keeps the configuration out of the repository's `.mcp.json`; `~/.claude.json` holds only the key file path. In each client ask "Call the tsix get_budget tool". Pass: the tool result equals the `get_budget should return` line from step 1, with an `as_of_slot`. Record the client, its version and the result on #84.
 
 ## 4. #85: Streamable HTTP with MCP Inspector
 
@@ -123,7 +128,7 @@ $env:TSIX_MCP_OAUTH_JWKS_URL = "http://127.0.0.1:8788/jwks.json"
 $env:TSIX_AGENT_CONTROL_BASE_URL = "http://127.0.0.1:8081"
 $env:TSIX_AGENT_ORGANIZATION_ID = "acme"
 $env:TSIX_AGENT_ID = "worker"
-$env:TSIX_AGENT_REQUEST_KEY = (Get-Content -Raw <request key file>).Trim()
+$env:TSIX_AGENT_REQUEST_KEY_FILE = "C:\path\outside\repo\acme-worker-request-key.b64"
 pnpm --filter @tsix/mcp-server start:http
 # third terminal:
 npx @modelcontextprotocol/inspector
