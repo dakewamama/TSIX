@@ -6,15 +6,15 @@ Owner: whoever holds the deploy wallet. Agents must not run this; the `deploy-gu
 
 ## What it does
 
-1. Refuses any cluster that is not devnet or localhost, validates `--fee-bps` (integer 0 to 9999) and the addresses, and asks you to type the cluster name.
-2. Creates the program keypair `.keys/tsix_payments-program.json` with `solana-keygen new --no-bip39-passphrase` if it does not exist. That key is the program ID. Back it up privately; losing it means a new program ID.
+1. Refuses any cluster that is not devnet or localhost, validates `--fee-bps` (integer 0 to 9999) and the addresses, and refuses signer URIs such as `usb://ledger` and `prompt://` as `--wallet`. Before anything is sent it checks the RPC's genesis hash: devnet must report `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`, localnet must be a URL whose host is exactly `127.0.0.1`, `localhost` or `[::1]`, and mainnet-beta is always refused. Then it asks you to type the cluster name.
+2. Creates the program keypair `.keys/tsix_payments-program.json` with `solana-keygen new --no-bip39-passphrase --silent` if it does not exist, so no seed phrase is printed. That key is the program ID. Back it up privately; losing it means a new program ID. If `deploy/<cluster>/settlement.json` names another program ID, the run stops here, before any file edit or build.
 3. Writes the program ID into `declare_id!` in `programs/tsix_payments/src/lib.rs` and into `[programs.devnet]` and `[programs.localnet]` in `Anchor.toml`, as `anchor keys sync -p tsix_payments` would.
 4. Builds with `cargo build-sbf --tools-version v1.52 --arch v0` (skip with `--skip-build`) and hashes `target/deploy/tsix_payments.so`.
 5. Reads chain state and prints a plan. Each step runs only when the chain needs it:
    - **deploy**: skipped when the program data on chain is the local `.so` byte for byte (plus zero padding) and the wallet is the upgrade authority. A different build is an upgrade. An immutable program or another upgrade authority stops the run.
    - **treasury**: the associated token account of `--treasury-owner` (default: the wallet) for the mint. Skipped when it exists with that mint and owner.
    - **initialize**: `initialize_config(fee_bps)` signed by the upgrade authority. Skipped when the config PDA holds the same mint, treasury, treasury owner and fee. Different values stop the run, because the program has no instruction to change the config.
-6. Writes `deploy/devnet/settlement.json`. Signatures and timestamps of skipped steps carry over from the previous record.
+6. Writes `deploy/devnet/settlement.json`. Signatures and timestamps of skipped steps carry over from the previous record. When the config exists but the record has no `initSignature` (an earlier run was unresolved and the transaction landed later), the script looks up the oldest successful `initialize_config` transaction on the config address and records it with its block time. If it cannot find one, it records `"unknown (landed after unresolved run)"` instead of guessing.
 
 The mint defaults to the capstone test mint in `deploy/devnet/capstone.json`. The program accepts classic SPL Token mints only, so the Token-2022 USDG mirror is refused.
 
@@ -22,7 +22,7 @@ The mint defaults to the capstone test mint in `deploy/devnet/capstone.json`. Th
 
 - WSL Ubuntu with Agave 3.1.14 first on `PATH` (`solana`, `solana-keygen`, `spl-token`, `cargo build-sbf`). Anchor is not needed.
 - `pnpm install` done (the script uses `@solana/kit` from `apps/capstone-cli` to send `initialize_config`).
-- A devnet keypair file as the wallet, by default `~/.config/solana/id.json`. `initialize_config` must be signed by the upgrade authority in the script's process, so `usb://ledger` and `prompt://` cannot complete that step.
+- A devnet keypair file as the wallet, by default `~/.config/solana/id.json`. `initialize_config` must be signed by the upgrade authority in the script's process, so the script refuses `usb://ledger`, `prompt://` and other signer URIs at the start, before it spends any SOL.
 - About 4.5 SOL for a first deploy (program data rent plus a temporary buffer of the same size, about 2.25 SOL each for a 320 KB build). The buffer rent comes back after the deploy. The script computes the exact amount from rent and stops before deploying if the wallet has less.
 
 ## Run
@@ -64,4 +64,6 @@ It also needs a generated client. `clients/` has no `tsix_payments` client yet; 
 - Deploy interrupted: rerun. The upload resumes into `.keys/devnet/tsix_payments-deploy-buffer-keypair.json`.
 - `the record names program X but the program keypair is Y`: the program keypair changed. Restore it; do not delete the record to get past this.
 - `config is already initialized with other values`: the config cannot change. Rerun with the recorded values, or deploy a new program ID.
-- `initialize_config ... is not confirmed yet` (exit code 2): the transaction may still land. Look up the signature on the explorer, then rerun; the rerun skips the step if the config exists.
+- `--wallet ... is a signer URI`: pass a keypair file for the upgrade authority.
+- `... has genesis X, not devnet` or `is not a local validator`: the `--url` does not point at the cluster it claims. Fix the URL.
+- `initialize_config ... is unresolved` (exit code 2): the transaction was signed and may still land. This includes RPC or network errors during the send or the status polling. It is not a failure. Look up the printed signature on the explorer, then rerun; the rerun skips the step if the config exists and recovers the signature into the record.

@@ -51,6 +51,66 @@ export function validateOptions(opts, defaultMint) {
   return { cluster, mint, feeBps, treasuryOwner };
 }
 
+export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+export const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+const LOCAL_HOSTS = ["127.0.0.1", "localhost", "[::1]"];
+export const UNKNOWN_INIT_SIGNATURE = "unknown (landed after unresolved run)";
+
+/**
+ * Refuses wallets that are not keypair files. initialize_config is signed in this process,
+ * so a hardware or prompt signer would fail only after deploy and treasury spent SOL.
+ */
+export function checkWallet(wallet) {
+  if (typeof wallet !== "string" || wallet === "") throw new Error("--wallet must be a keypair file path");
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(wallet)) {
+    throw new Error(`--wallet ${wallet} is a signer URI; this script needs a keypair file because it signs ` +
+      "initialize_config itself (docs/runbooks/settlement-devnet.md, Prerequisites)");
+  }
+  return wallet;
+}
+
+/** Refuses an RPC whose genesis hash is not the cluster it claims to be. Mainnet is refused always. */
+export function checkGenesis(cluster, genesisHash) {
+  if (genesisHash === MAINNET_GENESIS) throw new Error(`${cluster.url} is mainnet-beta (genesis ${genesisHash}); refused (AGENTS.md)`);
+  if (cluster.name === "devnet") {
+    if (genesisHash !== DEVNET_GENESIS) throw new Error(`${cluster.url} has genesis ${genesisHash}, not devnet ${DEVNET_GENESIS}`);
+    return;
+  }
+  if (cluster.name === "localnet") {
+    let host;
+    try {
+      host = new URL(cluster.url).hostname;
+    } catch {
+      throw new Error(`${cluster.url} is not a valid URL`);
+    }
+    if (!LOCAL_HOSTS.includes(host)) throw new Error(`${cluster.url} is not a local validator (host ${host})`);
+    return;
+  }
+  throw new Error(`unknown cluster ${cluster.name}`);
+}
+
+/** The record must name the program whose keypair this run holds. Checked before any file edit or build. */
+export function checkRecordProgram(record, programId) {
+  if (record?.programId && record.programId !== programId) {
+    throw new Error(`the record names program ${record.programId} but the program keypair is ${programId}; restore that keypair or move the record aside`);
+  }
+}
+
+/** True when the record has no real initialize_config signature for this program. */
+export const needsInitSignature = (record, programId) =>
+  record?.programId !== programId || !record.initSignature || record.initSignature === UNKNOWN_INIT_SIGNATURE;
+
+/** Successful signatures from getSignaturesForAddress (newest first), oldest first. */
+export const successfulOldestFirst = (entries) => entries.filter((e) => e.err === null).map((e) => e.signature).reverse();
+
+/** True when a getTransaction (encoding "json") result is a successful initialize_config call to programId with these fees. */
+export function isInitTransaction(tx, programId, feeBps) {
+  if (!tx || tx.meta?.err !== null) return false;
+  const { accountKeys, instructions } = tx.transaction.message;
+  const data = base58(initializeConfigData(feeBps));
+  return instructions.some((ix) => accountKeys[ix.programIdIndex] === programId && ix.data === data);
+}
+
 /** Rewrites the program's declare_id!, as `anchor keys sync -p tsix_payments` would. */
 export function syncDeclareId(source, id) {
   const pattern = /declare_id!\("[1-9A-HJ-NP-Za-km-z]+"\);/g;
@@ -154,9 +214,7 @@ export function diffRecord(previous, next) {
  * and throws when the chain holds something this script must not overwrite.
  */
 export function planSteps({ record, programId, wallet, expected, chain }) {
-  if (record?.programId && record.programId !== programId) {
-    throw new Error(`the record names program ${record.programId} but the program keypair is ${programId}; restore that keypair or move the record aside`);
-  }
+  checkRecordProgram(record, programId);
   if (!chain.mint) throw new Error(`mint ${expected.mint} does not exist on this cluster`);
   if (chain.mint.owner !== TOKEN_PROGRAM) {
     throw new Error(`mint ${expected.mint} is owned by ${chain.mint.owner}; the program supports classic SPL Token mints only (ADR 0040)`);
@@ -195,7 +253,10 @@ export function planSteps({ record, programId, wallet, expected, chain }) {
   return steps;
 }
 
-/** deploy/<cluster>/settlement.json. Signatures and timestamps carry over for steps this run skipped. */
+/**
+ * deploy/<cluster>/settlement.json. Signatures and timestamps carry over for steps this run skipped.
+ * ran.initialize may carry `at` (a recovered block time, or null when unknown) instead of now.
+ */
 export function nextRecord(previous, facts, ran, now) {
   const same = previous?.programId === facts.programId ? previous : {};
   return {
@@ -213,7 +274,7 @@ export function nextRecord(previous, facts, ran, now) {
     deploySignature: ran.deploy?.signature ?? same.deploySignature ?? null,
     deployedAt: ran.deploy ? now : same.deployedAt ?? null,
     initSignature: ran.initialize?.signature ?? same.initSignature ?? null,
-    initializedAt: ran.initialize ? now : same.initializedAt ?? null,
+    initializedAt: ran.initialize ? ("at" in ran.initialize ? ran.initialize.at : now) : same.initializedAt ?? null,
     updatedAt: now,
   };
 }

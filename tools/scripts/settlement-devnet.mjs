@@ -3,9 +3,10 @@
 // must not run it (it spends the wallet's SOL).
 //
 //   node tools/scripts/settlement-devnet.mjs --fee-bps <0..9999> [--url devnet|localnet|<url>]
-//     [--wallet <keypair.json>|usb://ledger|prompt://] [--mint <address>] [--treasury-owner <address>] [--skip-build]
+//     [--wallet <keypair.json>] [--mint <address>] [--treasury-owner <address>] [--skip-build]
 //
-// Every chain step is checked first, so a rerun only does what is missing. The deploy
+// Signer URIs (usb://, prompt://) are refused up front, and the RPC's genesis hash must match
+// the cluster before anything is sent. Every chain step is checked first, so a rerun only does what is missing. The deploy
 // and treasury steps pass key file paths to the Agave CLIs. initialize_config must be
 // signed by the upgrade authority in this process, so that step loads the wallet file
 // (as apps/capstone-cli does) and never prints it. The program keypair lives in .keys/.
@@ -22,14 +23,21 @@ import { formatTokenAmount, resolveCluster } from "./lib/devnet.mjs";
 import {
   PROGRAM,
   TOKEN_PROGRAM,
+  UNKNOWN_INIT_SIGNATURE,
+  checkGenesis,
+  checkRecordProgram,
+  checkWallet,
   decodePayConfig,
   diffRecord,
   initializeConfigData,
+  isInitTransaction,
+  needsInitSignature,
   nextRecord,
   parseProgramAccount,
   parseProgramData,
   planSteps,
   programMatches,
+  successfulOldestFirst,
   syncAnchorToml,
   syncDeclareId,
   validateOptions,
@@ -72,7 +80,7 @@ const programKey = join(root, ".keys", `${PROGRAM}-program.json`);
 const soPath = join(root, "target", "deploy", `${PROGRAM}.so`);
 const recordPath = join(root, "deploy", cluster.name, "settlement.json");
 
-function run(cmd, args, { capture = true } = {}) {
+function run(cmd, args, { capture = true, echo = true } = {}) {
   const res = spawnSync(cmd, args, {
     cwd: root,
     encoding: "utf8",
@@ -80,7 +88,7 @@ function run(cmd, args, { capture = true } = {}) {
   });
   if (res.error) throw new Error(`${cmd} could not start: ${res.error.message}. Is the Agave CLI on PATH?`);
   if (res.status !== 0) {
-    if (capture) console.error(res.stdout);
+    if (capture && echo) console.error(res.stdout);
     throw new Error(`${cmd} ${args[0]} failed (exit ${res.status})`);
   }
   return capture ? res.stdout.trim() : "";
@@ -154,9 +162,6 @@ async function readConfig(address) {
 }
 
 async function initializeConfig(kit, { wallet, programId, programData, config, treasury }) {
-  if (/^(usb|prompt):\/\//.test(opts.wallet)) {
-    throw new Error("initialize_config is signed in this process and needs --wallet <keypair.json> for the upgrade authority");
-  }
   const signer = await kit.createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(opts.wallet, "utf8"))));
   if (signer.address !== wallet) throw new Error(`wallet file holds ${signer.address}, expected ${wallet}`);
   const ro = kit.AccountRole.READONLY;
@@ -181,23 +186,54 @@ async function initializeConfig(kit, { wallet, programId, programData, config, t
   message = kit.appendTransactionMessageInstruction(ix, message);
   const tx = await kit.signTransactionMessageWithSigners(message);
   const signature = kit.getSignatureFromTransaction(tx);
-  await rpc("sendTransaction", [kit.getBase64EncodedWireTransaction(tx),
-    { encoding: "base64", preflightCommitment: "confirmed" }]);
+  // From here the transaction is signed: a send or status error does not prove it did not land.
+  try {
+    await rpc("sendTransaction", [kit.getBase64EncodedWireTransaction(tx),
+      { encoding: "base64", preflightCommitment: "confirmed" }]);
+  } catch (error) {
+    return { signature, unresolved: true, error: error.message };
+  }
   const deadline = Date.now() + 90_000;
+  let lastError;
   while (Date.now() < deadline) {
-    const { value: [status] } = await rpc("getSignatureStatuses", [[signature]]);
+    let status;
+    try {
+      ({ value: [status] } = await rpc("getSignatureStatuses", [[signature]]));
+    } catch (error) {
+      lastError = error.message;
+    }
     if (status?.err) throw new Error(`initialize_config ${signature} failed: ${JSON.stringify(status.err)}`);
     if (["confirmed", "finalized"].includes(status?.confirmationStatus)) return { signature };
     await delay(1_000);
   }
-  return { signature, unresolved: true };
+  return { signature, unresolved: true, error: lastError };
+}
+
+// Finds the initialize_config signature of a config that landed after an unresolved run. Never guesses.
+async function recoverInitSignature(config, programId) {
+  const entries = [];
+  let before;
+  for (let page = 0; page < 10; page++) {
+    const batch = await rpc("getSignaturesForAddress", [config, { limit: 1000, commitment: "confirmed", ...(before ? { before } : {}) }]);
+    entries.push(...batch);
+    if (batch.length < 1000) break;
+    before = batch.at(-1).signature;
+  }
+  for (const signature of successfulOldestFirst(entries).slice(0, 5)) {
+    const tx = await rpc("getTransaction", [signature, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }]);
+    if (isInitTransaction(tx, programId, params.feeBps)) {
+      return { signature, at: tx.blockTime ? new Date(tx.blockTime * 1000).toISOString() : null };
+    }
+  }
+  return { signature: UNKNOWN_INIT_SIGNATURE, at: null };
 }
 
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url}), mint ${params.mint}, fee ${params.feeBps} bps`);
+  checkWallet(opts.wallet);
+  checkGenesis(cluster, await rpc("getGenesisHash", []));
   await confirmHuman();
-  const signerUri = /^(usb|prompt):\/\//.test(opts.wallet);
-  if (!signerUri && !existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
+  if (!existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
   const wallet = pubkeyOf(opts.wallet);
   const treasuryOwner = params.treasuryOwner ?? wallet;
   console.log(`wallet ${wallet}, ${formatTokenAmount(await lamports(wallet), 9)} SOL`);
@@ -205,10 +241,12 @@ async function main() {
   step(`program keypair (.keys/${PROGRAM}-program.json, gitignored)`);
   if (!existsSync(programKey)) {
     mkdirSync(dirname(programKey), { recursive: true });
-    run("solana-keygen", ["new", "--no-bip39-passphrase", "-o", programKey], { capture: false });
+    run("solana-keygen", ["new", "--no-bip39-passphrase", "--silent", "--outfile", programKey], { echo: false });
   }
   const programId = pubkeyOf(programKey);
   console.log(`program id ${programId}`);
+  const record = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, "utf8")) : null;
+  checkRecordProgram(record, programId);
 
   step("sync program id into declare_id! and Anchor.toml");
   const libRs = join(root, "programs", PROGRAM, "src", "lib.rs");
@@ -238,7 +276,6 @@ async function main() {
   const treasury = ata(params.mint, treasuryOwner);
 
   step("read chain state");
-  const record = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, "utf8")) : null;
   const mintAccount = await parsedAccount(params.mint);
   const chain = {
     mint: mintAccount ? { owner: mintAccount.owner, decimals: mintAccount.data.parsed?.info?.decimals } : null,
@@ -269,7 +306,7 @@ async function main() {
     const buffer = join(root, ".keys", cluster.name, `${PROGRAM}-deploy-buffer-keypair.json`);
     if (!existsSync(buffer)) {
       mkdirSync(dirname(buffer), { recursive: true });
-      run("solana-keygen", ["new", "--no-bip39-passphrase", "--silent", "--outfile", buffer]);
+      run("solana-keygen", ["new", "--no-bip39-passphrase", "--silent", "--outfile", buffer], { echo: false });
     }
     const out = JSON.parse(run("solana", ["program", "deploy", soPath, "--program-id", programKey, "--buffer", buffer,
       "--keypair", opts.wallet, "--upgrade-authority", opts.wallet, "--url", cluster.url,
@@ -293,7 +330,7 @@ async function main() {
     step(`initialize_config at ${config}`);
     const result = await initializeConfig(kit, { wallet, programId, programData, config, treasury });
     if (result.unresolved) {
-      unresolved = result.signature;
+      unresolved = result;
     } else {
       ran.initialize = result;
       const written = await readConfig(config);
@@ -302,6 +339,12 @@ async function main() {
       }
       console.log(`initialized in ${result.signature}`);
     }
+  } else if (needsInitSignature(record, programId)) {
+    step(`recover the initialize_config signature for ${config}`);
+    ran.initialize = await recoverInitSignature(config, programId);
+    console.log(ran.initialize.signature === UNKNOWN_INIT_SIGNATURE
+      ? "not found; recorded as unknown"
+      : `found ${ran.initialize.signature}`);
   }
 
   const facts = {
@@ -327,7 +370,9 @@ async function main() {
   writeFileSync(recordPath, `${JSON.stringify(next, null, 2)}\n`);
   step(`recorded in deploy/${cluster.name}/settlement.json${changed.length ? ` (changed: ${changed.join(", ")})` : ""}`);
   if (unresolved) {
-    console.log(`initialize_config ${unresolved} is not confirmed yet. It may still land: check it on the explorer, then rerun.`);
+    if (unresolved.error) console.log(`RPC error after signing: ${unresolved.error}`);
+    console.log(`initialize_config ${unresolved.signature} is unresolved: it was signed and may still land. ` +
+      "Do not treat it as failed. Check it on the explorer, then rerun; the rerun skips the step if the config exists.");
     process.exitCode = 2;
   }
   console.log("Commit the record, programs/tsix_payments/src/lib.rs and Anchor.toml. Never commit .keys/.");

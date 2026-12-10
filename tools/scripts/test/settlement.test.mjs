@@ -1,17 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  UNKNOWN_INIT_SIGNATURE,
   base58,
+  checkGenesis,
+  checkRecordProgram,
+  checkWallet,
   decodePayConfig,
   diffConfig,
   diffRecord,
   initializeConfigData,
+  isInitTransaction,
+  needsInitSignature,
   nextRecord,
   parseFeeBps,
   parseProgramAccount,
   parseProgramData,
   planSteps,
   programMatches,
+  successfulOldestFirst,
   syncAnchorToml,
   syncDeclareId,
   validateOptions,
@@ -231,4 +238,91 @@ test("record keeps signatures of skipped steps and lists changed fields", () => 
   assert.equal(other.deploySignature, null);
   assert.deepEqual(diffRecord(null, first),
     ["programId", "upgradeAuthority", "soSha256", "configAddress", "mint", "treasury", "treasuryOwner", "feeBps"]);
+});
+
+test("wallet: keypair paths pass, signer URIs are refused before any send", () => {
+  assert.equal(checkWallet("/home/me/.config/solana/id.json"), "/home/me/.config/solana/id.json");
+  assert.equal(checkWallet("C:\\Users\\me\\deploy.json"), "C:\\Users\\me\\deploy.json");
+  for (const uri of ["usb://ledger", "usb://ledger?key=0", "prompt://", "prompt://?key=0/0", "USB://ledger", "file://x.json"]) {
+    assert.throws(() => checkWallet(uri), /signer URI.*settlement-devnet\.md/, uri);
+  }
+  assert.throws(() => checkWallet(""), /keypair file path/);
+  assert.throws(() => checkWallet(undefined), /keypair file path/);
+});
+
+test("genesis: devnet hash for devnet, local host only for localnet, mainnet never", () => {
+  const DEVNET = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+  const MAINNET = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+  const LOCAL = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const devnet = { name: "devnet", url: "https://api.devnet.solana.com" };
+  assert.doesNotThrow(() => checkGenesis(devnet, DEVNET));
+  assert.throws(() => checkGenesis(devnet, MAINNET), /mainnet-beta/);
+  assert.throws(() => checkGenesis(devnet, LOCAL), /not devnet/);
+  assert.throws(() => checkGenesis({ name: "devnet", url: "https://api.mainnet-beta.solana.com/devnet" }, MAINNET), /mainnet-beta/);
+  assert.throws(() => checkGenesis({ name: "devnet", url: "https://evil.example/devnet" }, LOCAL), /not devnet/);
+  for (const url of ["http://127.0.0.1:8899", "http://localhost:8899", "http://[::1]:8899"]) {
+    assert.doesNotThrow(() => checkGenesis({ name: "localnet", url }, LOCAL), url);
+    assert.throws(() => checkGenesis({ name: "localnet", url }, MAINNET), /mainnet-beta/, url);
+  }
+  for (const url of ["http://localhost.evil.example", "http://127.0.0.1.evil.example:8899", "http://evil.example/localhost",
+    "http://evil.example/?h=127.0.0.1", "http://localhost@evil.example:8899", "not a url"]) {
+    assert.throws(() => checkGenesis({ name: "localnet", url }, LOCAL), /not a local validator|not a valid URL/, url);
+  }
+  assert.throws(() => checkGenesis({ name: "testnet", url: "https://api.testnet.solana.com" }, LOCAL), /unknown cluster/);
+});
+
+test("record program check runs before planSteps reads chain state", () => {
+  assert.doesNotThrow(() => checkRecordProgram(null, FOURS));
+  assert.doesNotThrow(() => checkRecordProgram({ programId: FOURS }, FOURS));
+  assert.throws(() => checkRecordProgram({ programId: ONES }, FOURS), /record names program 4vJ9.*keypair is GgBa/);
+  assert.throws(() => planSteps({ ...base, record: { programId: ONES }, chain: { ...base.chain, mint: null } }),
+    /record names program/);
+  assert.deepEqual(planSteps(base).map((s) => s.name), ["deploy", "treasury", "initialize"]);
+});
+
+test("init signature recovery picks the oldest successful initialize_config only", () => {
+  assert.deepEqual(successfulOldestFirst([
+    { signature: "newest", err: null },
+    { signature: "failed", err: { InstructionError: [0, "Custom"] } },
+    { signature: "oldest", err: null },
+  ]), ["oldest", "newest"]);
+  const data = base58(Uint8Array.from([208, 127, 21, 1, 194, 190, 196, 70, 25, 0]));
+  const tx = (programIdIndex, ixData, err = null) => ({
+    meta: { err },
+    transaction: { message: { accountKeys: [THREES, FOURS, ONES], instructions: [{ programIdIndex, data: ixData }] } },
+  });
+  assert.equal(isInitTransaction(tx(1, data), FOURS, 25), true);
+  assert.equal(isInitTransaction(tx(1, data), FOURS, 30), false);
+  assert.equal(isInitTransaction(tx(2, data), FOURS, 25), false);
+  assert.equal(isInitTransaction(tx(1, data, { InstructionError: [0, "Custom"] }), FOURS, 25), false);
+  assert.equal(isInitTransaction(null, FOURS, 25), false);
+
+  assert.equal(needsInitSignature(null, FOURS), true);
+  assert.equal(needsInitSignature({ programId: FOURS, initSignature: null }, FOURS), true);
+  assert.equal(needsInitSignature({ programId: FOURS, initSignature: UNKNOWN_INIT_SIGNATURE }, FOURS), true);
+  assert.equal(needsInitSignature({ programId: FOURS, initSignature: "I1" }, FOURS), false);
+  assert.equal(needsInitSignature({ programId: ONES, initSignature: "I1" }, FOURS), true);
+});
+
+test("record merge after an unresolved init that later landed", () => {
+  const facts = {
+    cluster: "devnet", programId: FOURS, upgradeAuthority: THREES, programDataAddress: ONES, soSha256: "ab",
+    configAddress: TWOS, mint: ONES, decimals: 6, treasury: TWOS, treasuryOwner: THREES, feeBps: 25,
+  };
+  const unresolved = { ...nextRecord(null, facts, { deploy: { signature: "D1" } }, "2026-12-10T00:00:00.000Z"),
+    initSignature: null, initializedAt: null };
+  const recovered = nextRecord(unresolved, facts, { initialize: { signature: "I1", at: "2026-12-10T00:00:30.000Z" } },
+    "2026-12-11T00:00:00.000Z");
+  assert.equal(recovered.deploySignature, "D1");
+  assert.equal(recovered.initSignature, "I1");
+  assert.equal(recovered.initializedAt, "2026-12-10T00:00:30.000Z");
+  assert.deepEqual(diffRecord(unresolved, recovered), []);
+
+  const unknown = nextRecord(unresolved, facts, { initialize: { signature: UNKNOWN_INIT_SIGNATURE, at: null } },
+    "2026-12-11T00:00:00.000Z");
+  assert.equal(unknown.initSignature, "unknown (landed after unresolved run)");
+  assert.equal(unknown.initializedAt, null);
+  const later = nextRecord(unknown, facts, { initialize: { signature: "I1", at: null } }, "2026-12-12T00:00:00.000Z");
+  assert.equal(later.initSignature, "I1");
+  assert.equal(later.initializedAt, null);
 });
