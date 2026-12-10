@@ -6,15 +6,15 @@
 //
 // Usage:
 //   node docs/research/rs-03-payment-channels.mjs --sdk-dir /tmp/payment-channels-rs03-sdk --url surfpool
-//   node docs/research/rs-03-payment-channels.mjs --sdk-dir /tmp/payment-channels-rs03-sdk --url devnet --payer /path/to/payer.json
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { assertPaymentChannelsRefusal, PC_ERRORS } from "./rs-03-refusal.mjs";
 
 const DECIMALS = 6;
 const RPC_PORT = 18997;
@@ -39,9 +39,13 @@ const { values } = parseArgs({
   options: {
     "sdk-dir": { type: "string", default: process.env.PC_SDK_DIR || process.cwd() },
     url: { type: "string", default: "surfpool" },
-    payer: { type: "string" },
   },
 });
+
+if (values.url !== "surfpool") {
+  console.error(`Refusing --url ${JSON.stringify(values.url)}: RS-03 runs only against a local Surfpool fork (--url surfpool).`);
+  process.exit(2);
+}
 
 const sdkDir = resolve(values["sdk-dir"]);
 if (!existsSync(join(sdkDir, "package.json"))) {
@@ -63,7 +67,6 @@ const [kit, systemProg, tokenProg] = await Promise.all([
 const {
   AccountRole,
   appendTransactionMessageInstructions,
-  createKeyPairSignerFromBytes,
   createSolanaRpc,
   createSolanaRpcSubscriptions,
   createTransactionMessage,
@@ -112,14 +115,6 @@ const u16Le = (v) => {
 };
 const addrBytes = (a) => Buffer.from(addressCodec.encode(a));
 const readAddr = (buf, offset) => addressCodec.decode(buf.subarray(offset, offset + 32));
-
-function wsUrlFor(http) {
-  const u = new URL(http);
-  u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-  if (u.port === String(RPC_PORT)) u.port = String(WS_PORT);
-  else if (u.port) u.port = String(Number(u.port) + 1);
-  return u.toString();
-}
 
 async function waitFor(fn, label, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
@@ -171,40 +166,14 @@ async function sendIxs(rpc, sendAndConfirm, feePayer, ixs) {
   return sig;
 }
 
-function formatError(err) {
-  const parts = [];
-  let cur = err;
-  while (cur) {
-    if (cur.message) parts.push(cur.message);
-    if (cur.context) {
-      parts.push(JSON.stringify(cur.context, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
-    }
-    if (Array.isArray(cur.logs)) parts.push(cur.logs.join(" | "));
-    cur = cur.cause;
-  }
-  return parts.join(" :: ");
-}
-
-async function expectRefused(label, fn, matchCodeOrText) {
+async function expectRefused(label, fn, expectedCode) {
   let threw = null;
   try {
     await fn();
   } catch (err) {
     threw = err;
   }
-  assert(threw, `${label}: expected refusal but transaction succeeded`);
-  const detail = formatError(threw);
-  if (matchCodeOrText) {
-    const ok = matchCodeOrText.some((needle) => detail.includes(needle));
-    assert(ok, `${label}: expected one of ${JSON.stringify(matchCodeOrText)}, got: ${detail}`);
-  }
-  const hexMatch = detail.match(/custom program error: 0x([0-9a-fA-F]+)/);
-  const ctxCodeMatch = detail.match(/"code":(\d+)/);
-  const code = hexMatch
-    ? `0x${hexMatch[1]} (${Number.parseInt(hexMatch[1], 16)})`
-    : ctxCodeMatch
-      ? `code=${ctxCodeMatch[1]} (${detail.slice(0, 140)})`
-      : detail.slice(0, 160);
+  const code = assertPaymentChannelsRefusal(threw, expectedCode, label);
   console.log(`PASS ${label} [refused]: ${code}`);
   return code;
 }
@@ -416,32 +385,28 @@ function buildWithdrawPayerIx({ payer, channelPda, channelAta, payerAta, mint })
   };
 }
 
-let surfpoolProc = null;
-let surfpoolTempDir = null;
-let rpcUrl = values.url;
-const isSurfpool = values.url === "surfpool";
+const rpcUrl = `http://127.0.0.1:${RPC_PORT}`;
+const surfpoolTempDir = mkdtempSync(join(tmpdir(), "tsix-rs03-surfpool-"));
+const surfpoolLogFd = openSync(join(surfpoolTempDir, "surfpool.log"), "a");
+const surfpoolProc = spawn(
+  "surfpool",
+  [
+    "start",
+    "--network",
+    "devnet",
+    "--no-deploy",
+    "--no-tui",
+    "--no-studio",
+    "--ci",
+    "--port",
+    String(RPC_PORT),
+    "--ws-port",
+    String(WS_PORT),
+  ],
+  { cwd: surfpoolTempDir, stdio: ["ignore", surfpoolLogFd, surfpoolLogFd] },
+);
 
-if (isSurfpool) {
-  rpcUrl = `http://127.0.0.1:${RPC_PORT}`;
-  surfpoolTempDir = mkdtempSync(join(tmpdir(), "tsix-rs03-surfpool-"));
-  const logFd = openSync(join(surfpoolTempDir, "surfpool.log"), "a");
-  surfpoolProc = spawn(
-    "surfpool",
-    [
-      "start",
-      "--network",
-      "devnet",
-      "--no-deploy",
-      "--no-tui",
-      "--no-studio",
-      "--ci",
-      "--port",
-      String(RPC_PORT),
-      "--ws-port",
-      String(WS_PORT),
-    ],
-    { cwd: surfpoolTempDir, stdio: ["ignore", logFd, logFd] },
-  );
+try {
   await waitFor(async () => {
     const r = await fetch(rpcUrl, {
       method: "POST",
@@ -451,30 +416,16 @@ if (isSurfpool) {
     const j = await r.json();
     return j.result === "ok";
   }, "surfpool startup");
-} else if (values.url === "devnet") {
-  rpcUrl = "https://api.devnet.solana.com";
-}
 
-try {
-  const wsUrl = isSurfpool ? `ws://127.0.0.1:${WS_PORT}` : wsUrlFor(rpcUrl);
+  const wsUrl = `ws://127.0.0.1:${WS_PORT}`;
   const rpc = createSolanaRpc(rpcUrl);
   const rpcSubscriptions = createSolanaRpcSubscriptions(wsUrl);
   const sendAndConfirm = sendAndConfirmTransactionFactory({ rpc, rpcSubscriptions });
 
-  const feePayer = values.payer
-    ? await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(resolve(values.payer), "utf8"))))
-    : await generateKeyPairSigner();
+  const feePayer = await generateKeyPairSigner();
 
-  const initialLamports = (await rpc.getBalance(feePayer.address).send()).value;
-  if (initialLamports < 500_000_000n) {
-    if (!isSurfpool) {
-      await rpc.requestAirdrop(feePayer.address, 2_000_000_000n).send();
-      await waitFor(async () => (await rpc.getBalance(feePayer.address).send()).value >= 500_000_000n, "devnet airdrop");
-    } else {
-      await rpcJson(rpcUrl, "requestAirdrop", [feePayer.address, 10_000_000_000]);
-      await waitFor(async () => (await rpc.getBalance(feePayer.address).send()).value >= 5_000_000_000n, "surfpool airdrop");
-    }
-  }
+  await rpcJson(rpcUrl, "requestAirdrop", [feePayer.address, 10_000_000_000]);
+  await waitFor(async () => (await rpc.getBalance(feePayer.address).send()).value >= 5_000_000_000n, "surfpool airdrop");
 
   const progAcct = await rpc.getAccountInfo(PROGRAM_ID, { encoding: "base64" }).send();
   assert(progAcct.value?.executable, `Payment Channels program ${PROGRAM_ID} must be executable on ${rpcUrl}`);
@@ -599,7 +550,7 @@ try {
         await buildEd25519VoucherIx(authorizedSigner, encodeVoucherArgs(channel1Pda, 30_000_000n, 0n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0xea", "234"],
+    PC_ERRORS.VoucherWatermarkNotMonotonic,
   );
 
   await expectRefused(
@@ -609,7 +560,7 @@ try {
         await buildEd25519VoucherIx(authorizedSigner, encodeVoucherArgs(channel1Pda, 120_000_000n, 0n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0xeb", "235"],
+    PC_ERRORS.VoucherOverDeposit,
   );
 
   await expectRefused(
@@ -619,7 +570,7 @@ try {
         await buildEd25519VoucherIx(rogueSigner, encodeVoucherArgs(channel1Pda, 40_000_000n, 0n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0xed", "237"],
+    PC_ERRORS.VoucherSignerMismatch,
   );
 
   const nowTs = await getClockUnixTs(rpc);
@@ -630,7 +581,7 @@ try {
         await buildEd25519VoucherIx(authorizedSigner, encodeVoucherArgs(channel1Pda, 40_000_000n, nowTs - 10n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0xe9", "233"],
+    PC_ERRORS.VoucherExpired,
   );
 
   await expectRefused(
@@ -640,7 +591,7 @@ try {
         await buildEd25519VoucherIx(authorizedSigner, encodeVoucherArgs(payer.address, 40_000_000n, 0n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0xe8", "232"],
+    PC_ERRORS.VoucherChannelMismatch,
   );
 
   // Top up ceiling by +50M (new deposit 150M) and settle 110M
@@ -682,7 +633,7 @@ try {
         await buildEd25519VoucherIx(authorizedSigner, encodeVoucherArgs(channel1Pda, 130_000_000n, 0n)),
         buildSettleIx(channel1Pda),
       ]),
-    ["0x2"],
+    PC_ERRORS.InvalidChannelStatus,
   );
 
   // Release unused capacity immediately via withdrawPayer (150M - 120M = 30M)
@@ -713,7 +664,7 @@ try {
           mint: mintSigner.address,
         }),
       ]),
-    ["0x8fc", "2300"],
+    PC_ERRORS.PayerAlreadyWithdrawn,
   );
 
   // Channel 2: adversarial close (requestClose -> mid-grace seal refused -> post-grace seal -> withdrawPayer refund)
@@ -765,15 +716,11 @@ try {
   await expectRefused(
     "seal_before_grace_period",
     async () => sendIxs(rpc, sendAndConfirm, feePayer, [buildSealIx(channel2Pda)]),
-    ["0x899", "2201"],
+    PC_ERRORS.SealGracePeriodNotElapsed,
   );
 
   const unlockTs = ch2Closing.closureStartedAt + BigInt(ch2Closing.gracePeriod) + 2n;
-  if (isSurfpool) {
-    await timeTravelSec(rpcUrl, rpc, unlockTs);
-  } else {
-    await waitFor(async () => (await getClockUnixTs(rpc)) >= unlockTs, "grace period elapsed", 30_000);
-  }
+  await timeTravelSec(rpcUrl, rpc, unlockTs);
 
   const sealAfterGraceSig = await sendIxs(rpc, sendAndConfirm, feePayer, [buildSealIx(channel2Pda)]);
   assert.equal((await decodeChannel(rpc, channel2Pda)).status, CHANNEL_STATUS.Sealed);
@@ -838,11 +785,7 @@ try {
 
   console.log("ALL CHECKS PASSED");
 } finally {
-  if (surfpoolProc) {
-    surfpoolProc.kill("SIGTERM");
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  if (surfpoolTempDir) {
-    rmSync(surfpoolTempDir, { recursive: true, force: true });
-  }
+  surfpoolProc.kill("SIGTERM");
+  await new Promise((r) => setTimeout(r, 300));
+  rmSync(surfpoolTempDir, { recursive: true, force: true });
 }
