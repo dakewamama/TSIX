@@ -158,12 +158,40 @@ export function recordDifferences(record, request) {
  * Anywhere else in the tree could be committed.
  */
 export function checkRequestKeyPath(path, repoRoot) {
-  const target = resolve(path);
+  return checkSecretPath(path, repoRoot, "request key");
+}
+
+/** Path segments of `target` inside `repoRoot` ([] for the root itself), or null when it is outside. */
+function repoSegments(target, repoRoot) {
   const rel = relative(resolve(repoRoot), target);
-  const inside = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-  if (!inside) return target;
-  if (rel.split(sep)[0] === ".keys" || rel.split("/")[0] === ".keys") return target;
-  throw new Error(`request key ${path} is inside the repository; keep it outside the repo or under .keys/`);
+  if (rel === "") return [];
+  if (rel === ".." || rel.startsWith(`..${sep}`) || rel.startsWith("../") || isAbsolute(rel)) return null;
+  return rel.split(/[\\/]/);
+}
+
+function checkSecretPath(path, repoRoot, label) {
+  const target = resolve(path);
+  const segments = repoSegments(target, repoRoot);
+  if (segments === null || segments[0] === ".keys") return target;
+  throw new Error(`${label} ${path} is inside the repository; keep it outside the repo or under .keys/`);
+}
+
+/** --keys-dir: under .keys/ or outside the repository, like the request key. */
+export function checkKeysDir(path, repoRoot) {
+  return checkSecretPath(path, repoRoot, "--keys-dir");
+}
+
+/**
+ * --record: a .json file inside deploy/<cluster>/ (deploy/devnet/ on devnet). Only loopback
+ * rehearsals may keep it outside the repository, in a temporary directory.
+ */
+export function checkRecordPath(path, repoRoot, clusterName) {
+  const target = resolve(path);
+  const segments = repoSegments(target, repoRoot);
+  const inDeploy = segments !== null && segments.length >= 3 && segments[0] === "deploy" && segments[1] === clusterName;
+  if (inDeploy && target.endsWith(".json")) return target;
+  if (segments === null && clusterName !== "devnet") return target;
+  throw new Error(`--record ${path} must be a .json file inside deploy/${clusterName}/`);
 }
 
 /** Agent Control registration calls for the operator: organization, then the agent. */
@@ -195,9 +223,120 @@ export function envLines({ cluster, rpcUrl, binding, organizationId, agentId, ag
   return { agentControl, mcp };
 }
 
+export const RECORD_PENDING = "pending";
+export const RECORD_READY = "ready";
+
+/**
+ * What one run does, from the stored record (null when none), whether the recorded Swig account
+ * exists, and the Swig token account balance (null when that account does not exist).
+ * A pending record is written before the create transaction is sent, so a run that failed after
+ * sending resumes with the same Swig id and therefore the same Swig address instead of orphaning it.
+ */
+export function planProvision({ record, swigExists, balance, fund }) {
+  if (typeof fund !== "bigint" || fund <= 0n) throw new TypeError("fund must be a positive bigint");
+  let plan;
+  if (!record) {
+    plan = { writePending: true, create: true, verify: false };
+  } else if (swigExists) {
+    plan = { writePending: false, create: false, verify: true };
+  } else if (record.status === RECORD_PENDING) {
+    plan = { writePending: false, create: true, verify: false };
+  } else {
+    throw new Error(`recorded Swig ${record.swig} does not exist on ${record.cluster}; delete the record to create a new one`);
+  }
+  const held = plan.create ? 0n : balance ?? 0n;
+  return { ...plan, fund: fundingShortfall(held, fund) };
+}
+
+const SWIG_HEADER_LEN = 48;
+const SWIG_POSITION_LEN = 16;
+const PERMISSIONS_UNBOUNDED = new Set([7, 8, 15]);
+
+/**
+ * Checks a reused Swig account against the record: owned by the Swig program, the agent role held
+ * by `authority` (32 bytes), and exactly one limit, on `mint` (32 bytes), of the recorded kind and
+ * size. A TokenLimit stores only what is left, so it must be at most the recorded amount; a
+ * TokenRecurringLimit stores its window and limit, which must match exactly. Mirrors the Agent
+ * Control decoder (services/agent-control/src/policy_mirror/swig_account.rs) for this one role.
+ * Returns the problems; empty means the account matches.
+ */
+export function swigAccountProblems({ owner, data, roleId = AGENT_ROLE_ID, authority, mint, limit }) {
+  if (owner !== SWIG_PROGRAM) return [`owner ${owner} is not the Swig program ${SWIG_PROGRAM}`];
+  const bytes = Buffer.from(data);
+  if (bytes.length < SWIG_HEADER_LEN) return [`account data is ${bytes.length} bytes, shorter than the Swig header`];
+  if (bytes[0] !== 1) return [`discriminator ${bytes[0]} is not a Swig config account`];
+  const roleCount = bytes.readUInt16LE(34);
+  let cursor = SWIG_HEADER_LEN;
+  let role = null;
+  for (let i = 0; i < roleCount; i += 1) {
+    if (cursor + SWIG_POSITION_LEN > bytes.length) return [`role ${i} is truncated`];
+    const boundary = SWIG_HEADER_LEN + bytes.readUInt32LE(cursor + 12);
+    const authorityLength = bytes.readUInt16LE(cursor + 2);
+    const actionsStart = cursor + SWIG_POSITION_LEN + authorityLength;
+    if (boundary < actionsStart || boundary > bytes.length) return [`role ${i} has a bad boundary`];
+    if (bytes.readUInt32LE(cursor + 8) === roleId) {
+      role = {
+        authorityType: bytes.readUInt16LE(cursor),
+        authority: bytes.subarray(cursor + SWIG_POSITION_LEN, actionsStart),
+        numActions: bytes.readUInt16LE(cursor + 4),
+        actions: bytes.subarray(actionsStart, boundary),
+      };
+    }
+    cursor = boundary;
+  }
+  if (!role) return [`role ${roleId} is not in the Swig account`];
+  const problems = [];
+  if (role.authorityType !== 1 || role.authority.length !== 32) {
+    problems.push(`role ${roleId} authority is type ${role.authorityType} (${role.authority.length} bytes), not Ed25519`);
+  } else if (!role.authority.equals(Buffer.from(authority))) {
+    problems.push(`role ${roleId} is held by another authority`);
+  }
+  const limits = [];
+  let count = 0;
+  for (let at = 0; at < role.actions.length; count += 1) {
+    if (at + 8 > role.actions.length) return [...problems, `role ${roleId} action ${count} is truncated`];
+    const permission = role.actions.readUInt16LE(at);
+    const length = role.actions.readUInt16LE(at + 2);
+    const end = at + 8 + length;
+    if (role.actions.readUInt32LE(at + 4) !== end || end > role.actions.length) {
+      return [...problems, `role ${roleId} action ${count} has a bad boundary`];
+    }
+    const payload = role.actions.subarray(at + 8, end);
+    if (PERMISSIONS_UNBOUNDED.has(permission)) problems.push(`role ${roleId} holds unbounded permission ${permission}`);
+    if (permission === 5 && length === 40) {
+      limits.push({ kind: "token_limit", mint: payload.subarray(0, 32), current: payload.readBigUInt64LE(32) });
+    } else if (permission === 6 && length === 64) {
+      limits.push({
+        kind: "token_recurring_limit",
+        mint: payload.subarray(0, 32),
+        windowSlots: payload.readBigUInt64LE(32),
+        amount: payload.readBigUInt64LE(40),
+        current: payload.readBigUInt64LE(48),
+      });
+    } else if (permission === 5 || permission === 6) {
+      problems.push(`role ${roleId} limit action ${count} has length ${length}`);
+    }
+    at = end;
+  }
+  if (count !== role.numActions) problems.push(`role ${roleId} declares ${role.numActions} actions but holds ${count}`);
+  if (limits.length !== 1) return [...problems, `role ${roleId} holds ${limits.length} limits, expected exactly one`];
+  const [found] = limits;
+  if (!found.mint.equals(Buffer.from(mint))) problems.push(`role ${roleId} limits another mint`);
+  if (found.kind !== limit.kind) {
+    problems.push(`role ${roleId} holds a ${found.kind}, the record says ${limit.kind}`);
+  } else if (found.kind === "token_limit") {
+    if (found.current > limit.amount) problems.push(`token_limit remaining ${found.current} exceeds the recorded ${limit.amount}`);
+  } else {
+    if (found.amount !== limit.amount) problems.push(`recurring limit ${found.amount} != recorded ${limit.amount}`);
+    if (found.windowSlots !== limit.windowSlots) problems.push(`window ${found.windowSlots} slots != recorded ${limit.windowSlots}`);
+  }
+  return problems;
+}
+
 /** The record written to deploy/<cluster>/swig-agent.json. Public values only. */
 export function renderRecord(fields) {
   const record = {
+    status: fields.status ?? RECORD_READY,
     cluster: fields.cluster,
     updatedAt: fields.updatedAt,
     organizationId: fields.organizationId,

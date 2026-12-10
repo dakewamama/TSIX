@@ -27,17 +27,22 @@ import {
   checkAddress,
   checkGenesis,
   checkId,
+  checkKeysDir,
+  checkRecordPath,
   checkRequestKeyPath,
   envLines,
   expectedBudget,
-  fundingShortfall,
   limitRecord,
   parseLimit,
   parseUnits,
+  planProvision,
+  RECORD_PENDING,
+  RECORD_READY,
   recordDifferences,
   registrationRequests,
   renderRecord,
   resolveSwigCluster,
+  swigAccountProblems,
   swigIdHex,
   TOKEN_2022_PROGRAM,
   TOKEN_PROGRAM,
@@ -241,8 +246,12 @@ export async function provision(options) {
   const limit = parseLimit({ limit: options.limit, recurringLimit: options["recurring-limit"], windowSlots: options["window-slots"] });
   const fund = parseUnits(options.fund ?? "1000000", "--fund");
   const mint = checkAddress(options.mint ?? defaultMint(), "--mint");
-  const keysDir = resolve(options["keys-dir"] ?? join(repoRoot, ".keys", cluster.name));
-  const recordPath = resolve(options.record ?? join(repoRoot, "deploy", cluster.name, "swig-agent.json"));
+  const keysDir = checkKeysDir(options["keys-dir"] ?? join(repoRoot, ".keys", cluster.name), repoRoot);
+  const recordPath = checkRecordPath(
+    options.record ?? join(repoRoot, "deploy", cluster.name, "swig-agent.json"),
+    repoRoot,
+    cluster.name,
+  );
   const wallet = options.wallet ?? join(homedir(), ".config", "solana", "id.json");
   const requestKeyPath = checkRequestKeyPath(
     options["request-key"] ?? join(keysDir, `${organizationId}-${agentId}-request-key.b64`),
@@ -287,20 +296,67 @@ export async function provision(options) {
   const root = await loadRootSigner(rootPath);
   if (root.address !== rootAuthority) throw new Error("root key file does not match its public key");
   const signatures = { ...(record?.signatures ?? {}) };
-  let swig;
-  let swigWallet;
-  let swigId;
+  const swigId = record?.swigId ?? swigIdHex(crypto.getRandomValues(new Uint8Array(32)));
+  const create = await toKitInstruction(encode(encoder, { kind: "create_v1", payer: root.address, id: swigId, authority: root.address }));
+  const swig = create.accounts[0].address;
+  const swigWallet = create.accounts[2].address;
+  if (record && (record.swig !== swig || record.wallet !== swigWallet)) {
+    throw new Error(`${recordPath} names Swig ${record.swig} (wallet ${record.wallet}) but its swigId derives ${swig} (wallet ${swigWallet})`);
+  }
+  const walletTokenAccount = await ataOf(swigWallet, mint, tokenProgram);
+  const binding = bindingValue({ organizationId, agentId, swig, roleId: AGENT_ROLE_ID, agentAuthority });
+  const writeRecord = (status, fundedUnits) => {
+    record = JSON.parse(renderRecord({
+      status,
+      cluster: cluster.name,
+      updatedAt: new Date().toISOString(),
+      organizationId,
+      agentId,
+      mint,
+      tokenProgram,
+      decimals,
+      limit: limitRecord(limit),
+      swigId,
+      swig,
+      wallet: swigWallet,
+      walletTokenAccount,
+      rootAuthority,
+      roleId: AGENT_ROLE_ID,
+      agentAuthority,
+      requestKey,
+      fundedUnits,
+      binding,
+      signatures,
+    }));
+    mkdirSync(dirname(recordPath), { recursive: true });
+    writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  };
 
-  if (record) {
-    ({ swig, wallet: swigWallet, swigId } = record);
-    const account = await rpc("getAccountInfo", [swig, { encoding: "base64", commitment: "confirmed" }]);
-    if (!account.value) throw new Error(`recorded Swig ${swig} does not exist on ${cluster.name}; delete ${recordPath} to create a new one`);
-    log(`reusing Swig ${swig} from ${recordPath}`);
-  } else {
-    swigId = swigIdHex(crypto.getRandomValues(new Uint8Array(32)));
-    const create = await toKitInstruction(encode(encoder, { kind: "create_v1", payer: root.address, id: swigId, authority: root.address }));
-    swig = create.accounts[0].address;
-    swigWallet = create.accounts[2].address;
+  const account = (await rpc("getAccountInfo", [swig, { encoding: "base64", commitment: "confirmed" }])).value;
+  const plan = planProvision({
+    record,
+    swigExists: Boolean(account),
+    balance: await tokenBalance(rpc, walletTokenAccount),
+    fund,
+  });
+  if (plan.writePending) {
+    writeRecord(RECORD_PENDING, null);
+    log(`pending record for Swig ${swig} written to ${recordPath} before sending`);
+  }
+  if (plan.verify) {
+    const { getAddressEncoder } = await loadKit();
+    const enc = getAddressEncoder();
+    const problems = swigAccountProblems({
+      owner: account.owner,
+      data: Buffer.from(account.data[0], "base64"),
+      authority: enc.encode(agentAuthority),
+      mint: enc.encode(mint),
+      limit,
+    });
+    if (problems.length) throw new Error(`Swig ${swig} does not match ${recordPath}: ${problems.join("; ")}`);
+    log(`reusing Swig ${swig} from ${recordPath}; role ${AGENT_ROLE_ID} and its limit match the record`);
+  }
+  if (plan.create) {
     const addAgent = await toKitInstruction(encode(encoder, {
       kind: "add_authority_v1",
       swig,
@@ -310,50 +366,23 @@ export async function provision(options) {
       new_authority: agentAuthority,
       actions: agentActions(mint, tokenProgram, limit),
     }));
-    const ata = await ataOf(swigWallet, mint, tokenProgram);
-    const createAta = await createAtaIdempotentIx(root.address, ata, swigWallet, mint, tokenProgram);
+    const createAta = await createAtaIdempotentIx(root.address, walletTokenAccount, swigWallet, mint, tokenProgram);
     signatures.create = await sendInstructions(rpc, root, [create, addAgent, createAta]);
+    writeRecord(RECORD_PENDING, null);
     log(`created Swig ${swig} (wallet ${swigWallet}) with agent role ${AGENT_ROLE_ID}: ${signatures.create}`);
   }
 
-  const walletTokenAccount = await ataOf(swigWallet, mint, tokenProgram);
-  const balance = (await tokenBalance(rpc, walletTokenAccount)) ?? 0n;
-  const shortfall = fundingShortfall(balance, fund);
-  if (shortfall > 0n) {
-    log(`funding ${walletTokenAccount} with ${shortfall} base units of ${mint} from ${walletAddress}`);
+  if (plan.fund > 0n) {
+    log(`funding ${walletTokenAccount} with ${plan.fund} base units of ${mint} from ${walletAddress}`);
     const out = run("spl-token", [
-      "transfer", mint, formatTokenAmount(shortfall, decimals), walletTokenAccount,
+      "transfer", mint, formatTokenAmount(plan.fund, decimals), walletTokenAccount,
       "--owner", wallet, "--fee-payer", wallet, "--program-id", tokenProgram,
       "--url", cluster.url, "--output", "json",
     ]);
     signatures.fund = JSON.parse(out).signature ?? signatures.fund ?? null;
   }
   const funded = (await tokenBalance(rpc, walletTokenAccount)) ?? 0n;
-
-  const binding = bindingValue({ organizationId, agentId, swig, roleId: AGENT_ROLE_ID, agentAuthority });
-  record = JSON.parse(renderRecord({
-    cluster: cluster.name,
-    updatedAt: new Date().toISOString(),
-    organizationId,
-    agentId,
-    mint,
-    tokenProgram,
-    decimals,
-    limit: limitRecord(limit),
-    swigId,
-    swig,
-    wallet: swigWallet,
-    walletTokenAccount,
-    rootAuthority,
-    roleId: AGENT_ROLE_ID,
-    agentAuthority,
-    requestKey,
-    fundedUnits: funded.toString(),
-    binding,
-    signatures,
-  }));
-  mkdirSync(dirname(recordPath), { recursive: true });
-  writeFileSync(recordPath, `${JSON.stringify(record, null, 2)}\n`);
+  writeRecord(RECORD_READY, funded.toString());
   log(`recorded in ${recordPath}`);
 
   return {
@@ -375,7 +404,7 @@ function printSummary({ record, requestKeyPath, expected, env, registration }) {
   }
   console.log("\nMCP server environment (stdio and HTTP):");
   for (const line of env.mcp) console.log(`  ${line}`);
-  console.log(`  TSIX_AGENT_REQUEST_KEY=<the single line in ${requestKeyPath}>  (never commit or paste it into a chat)`);
+  console.log(`  TSIX_AGENT_REQUEST_KEY_FILE=${requestKeyPath}  (never commit the file or paste its contents into a chat)`);
   console.log("\nget_budget should return:");
   console.log(`  ${JSON.stringify(expected)}`);
   console.log(`\nSwig ${record.swig} holds ${record.fundedUnits} base units in ${record.walletTokenAccount}.`);
