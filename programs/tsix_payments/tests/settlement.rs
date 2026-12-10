@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use anchor_lang::{
     prelude::{AccountDeserialize, Clock, Pubkey},
     solana_program::{instruction::Instruction, system_program},
@@ -172,18 +174,22 @@ impl Fixture {
     }
 
     fn create(&self) -> Instruction {
+        self.create_with(INTENT_ID, GROSS, self.expires_at)
+    }
+
+    fn create_with(&self, intent_id: [u8; 16], gross: u64, expires_at: i64) -> Instruction {
         program_instruction(
             accounts::CreateIntent {
                 authority: self.merchant.pubkey(),
                 config: self.config,
                 merchant: self.merchant_pda,
-                intent: self.intent,
+                intent: pda(&[b"intent", self.merchant_pda.as_ref(), &intent_id]),
                 system_program: system_program::ID,
             },
             instruction::CreateIntent {
-                intent_id: INTENT_ID,
-                gross: GROSS,
-                expires_at: self.expires_at,
+                intent_id,
+                gross,
+                expires_at,
                 reference: self.reference,
             },
         )
@@ -221,10 +227,12 @@ impl Fixture {
     }
 
     fn status(&self) -> IntentStatus {
-        let account = self.svm.get_account(&self.intent).unwrap();
-        PaymentIntent::try_deserialize(&mut account.data.as_slice())
-            .unwrap()
-            .status
+        self.intent_at(self.intent).status
+    }
+
+    fn intent_at(&self, address: Pubkey) -> PaymentIntent {
+        let account = self.svm.get_account(&address).unwrap();
+        PaymentIntent::try_deserialize(&mut account.data.as_slice()).unwrap()
     }
 
     fn balances(&self) -> [u64; 4] {
@@ -347,4 +355,93 @@ fn expiry_and_cancellation_leave_intent_unpayable() {
     assert!(error.meta.logs.join("\n").contains("IntentNotOpen"));
     assert_eq!(fx.status(), IntentStatus::Cancelled);
     assert_eq!(fx.balances(), [100, 0, 0, 100]);
+}
+
+fn logs(error: &FailedTransactionMetadata) -> String {
+    error.meta.logs.join("\n")
+}
+
+fn replace_account(ix: &mut Instruction, from: Pubkey, to: Pubkey) {
+    for meta in ix.accounts.iter_mut().filter(|meta| meta.pubkey == from) {
+        meta.pubkey = to;
+    }
+}
+
+#[test]
+fn a_payment_cannot_alias_the_source_or_substitute_the_treasury() {
+    let mut fx = Fixture::open(1_000);
+    let self_pay = fx.pay(fx.merchant.pubkey(), fx.destination);
+    let error = send(&mut fx.svm, &fx.merchant, self_pay).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("ConstraintDuplicateMutableAccount"), "{text}");
+
+    let payer_treasury = token_account(&mut fx.svm, fx.mint, fx.payer.pubkey(), 0);
+    let mut pay = fx.pay(fx.payer.pubkey(), fx.source);
+    replace_account(&mut pay, fx.treasury, payer_treasury);
+    let error = send(&mut fx.svm, &fx.payer, pay).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("AliasedTokenAccounts"), "{text}");
+
+    assert_eq!(fx.status(), IntentStatus::Open);
+    assert_eq!(fx.balances(), [100, 0, 0, 100]);
+}
+
+#[test]
+fn a_payment_rejects_another_mint_and_token_2022() {
+    let mut fx = Fixture::open(1_000);
+    let other_mint = Pubkey::new_unique();
+    let mint_account = fx.svm.get_account(&fx.mint).unwrap();
+    fx.svm.set_account(other_mint, mint_account).unwrap();
+    let other_mint_source = token_account(&mut fx.svm, other_mint, fx.payer.pubkey(), 100);
+    let mut pay = fx.pay(fx.payer.pubkey(), other_mint_source);
+    replace_account(&mut pay, fx.mint, other_mint);
+    let error = send(&mut fx.svm, &fx.payer, pay).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("WrongMint"), "{text}");
+
+    let token_2022 = Pubkey::from_str("TokenzQdBNbLqP5VEhdkAS6EtFo4ZDK3jJnSA9W1g8b").unwrap();
+    let mut pay = fx.pay(fx.payer.pubkey(), fx.source);
+    replace_account(&mut pay, token::ID, token_2022);
+    let error = send(&mut fx.svm, &fx.payer, pay).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("InvalidProgramId"), "{text}");
+
+    assert_eq!(fx.status(), IntentStatus::Open);
+    assert_eq!(fx.balances(), [100, 0, 0, 100]);
+}
+
+#[test]
+fn fee_split_uses_checked_math_at_the_u64_boundary() {
+    let mut fx = Fixture::open(9_999);
+    let id = [9; 16];
+    let create = fx.create_with(id, u64::MAX, fx.expires_at);
+    send(&mut fx.svm, &fx.merchant, create).unwrap();
+    let intent = fx.intent_at(pda(&[b"intent", fx.merchant_pda.as_ref(), &id]));
+    assert_eq!(intent.gross, 18_446_744_073_709_551_615);
+    assert_eq!(intent.fee, 18_444_899_399_302_180_659);
+    assert_eq!(intent.gross - intent.fee, 1_844_674_407_370_956);
+
+    let pay = fx.pay(fx.payer.pubkey(), fx.source);
+    send(&mut fx.svm, &fx.payer, pay).unwrap();
+    assert_eq!(fx.balances(), [70, 1, 29, 100]);
+}
+
+#[test]
+fn creation_rejects_zero_amounts_and_past_deadlines() {
+    let mut fx = Fixture::open(1_000);
+    let zero = fx.create_with([1; 16], 0, fx.expires_at);
+    let error = send(&mut fx.svm, &fx.merchant, zero).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("ZeroAmount"), "{text}");
+    let now = fx.svm.get_sysvar::<Clock>().unix_timestamp;
+    let stale = fx.create_with([2; 16], GROSS, now);
+    let error = send(&mut fx.svm, &fx.merchant, stale).unwrap_err();
+    let text = logs(&error);
+    assert!(text.contains("Expired"), "{text}");
+    for id in [[1; 16], [2; 16]] {
+        assert!(fx
+            .svm
+            .get_account(&pda(&[b"intent", fx.merchant_pda.as_ref(), &id]))
+            .is_none());
+    }
 }
