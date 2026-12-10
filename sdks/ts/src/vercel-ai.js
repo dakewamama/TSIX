@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { createPaymentIntent, getPaymentIntent } from "@tsix/sdk/payments";
+import { AgentBudgetError, agentCredential, readAgentBudget } from "./agent-budget.js";
 import { isSolanaAddress } from "./base58.js";
 import { Money } from "./index.js";
 
@@ -205,16 +206,35 @@ function createPaymentIntentTool({ baseUrl, timeoutMs }, policy) {
   });
 }
 
+function getBudgetTool(credential, timeoutMs) {
+  const inputSchema = z.strictObject({});
+  return tool({
+    description: "Read this agent's TSIX spending limits per mint. Amounts are integer base units as decimal strings; " +
+      "window_slots is the window length in slots, or null for a limit that never resets.",
+    inputSchema,
+    execute: async (input, { abortSignal } = {}) => {
+      parseInput(inputSchema, input);
+      const timeout = AbortSignal.timeout(timeoutMs);
+      return readAgentBudget(credential, { signal: abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout })
+        .catch((error) => {
+          throw new TsixToolError(error instanceof AgentBudgetError ? error.message : "Agent budget is unavailable.");
+        });
+    },
+  });
+}
+
 /**
  * Build Vercel AI SDK tools backed by the TSIX Payments API.
  * `get_payment_status` is always present. `create_payment_intent` is present only when
  * `paymentRequests` is set; the model can choose only the listed assets and destinations,
- * amounts up to each asset's limit, and must supply its own idempotency key.
+ * amounts up to each asset's limit, and must supply its own idempotency key. `get_budget` is present only when
+ * `agent` is set; it reads that agent's own budget with a signed Agent Control request.
  * Tool errors carry fixed messages and never include upstream response bodies.
  * @param {{
  *   baseUrl: string,
  *   token: string,
  *   timeoutMs?: number,
+ *   agent?: { baseUrl: string, organizationId: string, agentId: string, privateKey: CryptoKey },
  *   paymentRequests?: {
  *     token: string,
  *     network: "solana-devnet" | "solana-localnet",
@@ -231,6 +251,7 @@ export function createTsixTools(options) {
     timeoutMs: checkTimeout(options?.timeoutMs),
   };
   const tools = { get_payment_status: getPaymentStatusTool(connection) };
+  if (options.agent !== undefined) tools.get_budget = getBudgetTool(agentCredential(options.agent), connection.timeoutMs);
   if (options.paymentRequests === undefined) return tools;
   return { ...tools, create_payment_intent: createPaymentIntentTool(connection, paymentRequestPolicy(options.paymentRequests)) };
 }

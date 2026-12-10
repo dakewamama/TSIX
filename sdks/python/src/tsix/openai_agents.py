@@ -13,13 +13,14 @@ from pydantic import Field
 
 from . import Money
 from ._base58 import is_solana_address
+from .agent_budget import AgentBudgetError, AgentCredential, read_agent_budget
 from ._generated.payments import AuthenticatedClient
 from ._generated.payments.api.payment_intents import get_payment_intent
 from ._generated.payments.models import CreatePaymentIntent, PaymentIntentResponse, SolanaNetwork
 from ._generated.payments.types import UNSET
 from .payments import create_payment_intent_async
 
-__all__ = ["PaymentRequestPolicy", "payment_tools"]
+__all__ = ["AgentCredential", "PaymentRequestPolicy", "payment_tools"]
 
 IntentId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
 IdempotencyKey = Annotated[str, Field(min_length=16, max_length=255, pattern=r"^[A-Za-z0-9_-]+$")]
@@ -77,10 +78,34 @@ class PaymentRequestPolicy:
         object.__setattr__(self, "_caps", MappingProxyType(caps))
 
 
+def _budget_tool(agent: AgentCredential) -> FunctionTool:
+    @function_tool(strict_mode=True)
+    async def get_budget(ctx: ToolContext[Any]) -> str:
+        """Read this agent's TSIX spending limits per mint.
+
+        Amounts are integer base units as decimal strings. window_slots is the window length in
+        slots, or null for a limit that never resets.
+        """
+        _reject_unknown_arguments(ctx, set())
+        try:
+            return json.dumps(await read_agent_budget(agent))
+        except AgentBudgetError as error:
+            return str(error)
+
+    return get_budget
+
+
 def payment_tools(
-    client: AuthenticatedClient, *, payment_requests: PaymentRequestPolicy | None = None
+    client: AuthenticatedClient,
+    *,
+    payment_requests: PaymentRequestPolicy | None = None,
+    agent: AgentCredential | None = None,
 ) -> list[FunctionTool]:
-    """Return TSIX tools for an Agent. Payment request creation needs an explicit policy."""
+    """Return TSIX tools for an Agent. Payment request creation needs an explicit policy.
+
+    ``get_budget`` is added only when ``agent`` is set; it reads that agent's own budget.
+    """
+    extra = [] if agent is None else [_budget_tool(agent)]
 
     @function_tool(strict_mode=True)
     async def get_payment_status(ctx: ToolContext[Any], intent_id: IntentId) -> str:
@@ -102,7 +127,7 @@ def payment_tools(
         return json.dumps({"intent_id": intent_id, "status": parsed.status.value})
 
     if payment_requests is None:
-        return [get_payment_status]
+        return [get_payment_status, *extra]
     policy = payment_requests
     sent: dict[str, CreatePaymentIntent] = {}
     allowed = ", ".join(f"{mint} (at most {cap} base units)" for mint, cap in policy._caps.items())
@@ -176,4 +201,4 @@ def payment_tools(
             }
         )
 
-    return [get_payment_status, create_payment_request]
+    return [get_payment_status, create_payment_request, *extra]

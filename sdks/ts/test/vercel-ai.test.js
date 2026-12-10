@@ -283,3 +283,54 @@ test("example agent creates an intent and reports its status", { timeout: 15_000
     ["GET", "/v1/payment_intents/pi_created", undefined],
   ]);
 });
+
+test("get_budget is offered only with an agent credential and reads that agent's signed budget", async (t) => {
+  const payments = await startPayments(t);
+  assert.ok(!("get_budget" in tools(payments.baseUrl)));
+  const reads = [];
+  const agentControl = createServer((request, response) => {
+    reads.push([request.method, request.url, Boolean(request.headers["x-tsix-signature"])]);
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({
+      organization_id: "acme",
+      agent_id: "worker",
+      as_of_slot: "77",
+      limits: [{ mint, limit: "900", remaining: "400", window_slots: "9000" }],
+      note: leaked,
+    }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => agentControl.close());
+  await once(agentControl, "listening");
+  const { privateKey } = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+  const agent = { baseUrl: `http://127.0.0.1:${agentControl.address().port}`, organizationId: "acme", agentId: "worker", privateKey };
+  const toolSet = tools(payments.baseUrl, { agent });
+  const { part, seenByModel } = await callAsModel(toolSet, "get_budget", {});
+  assert.equal(part.type, "tool-result");
+  assert.deepEqual(part.output, {
+    organization_id: "acme",
+    agent_id: "worker",
+    as_of_slot: "77",
+    limits: [{ mint, limit: "900", remaining: "400", window_slots: "9000" }],
+  });
+  assert.ok(!seenByModel.includes(leaked));
+  const refused = await callAsModel(toolSet, "get_budget", { agent_id: "other" });
+  assert.equal(refused.part.type, "tool-error");
+  assert.deepEqual(reads, [["GET", "/v1/organizations/acme/agents/worker/budget", true]]);
+  assert.deepEqual(payments.requests, []);
+});
+
+test("get_budget reports an unavailable budget source with a fixed message", async (t) => {
+  const payments = await startPayments(t);
+  const agentControl = createServer((request, response) => {
+    response.statusCode = 503;
+    response.end(leaked);
+  }).listen(0, "127.0.0.1");
+  t.after(() => agentControl.close());
+  await once(agentControl, "listening");
+  const { privateKey } = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+  const agent = { baseUrl: `http://127.0.0.1:${agentControl.address().port}`, organizationId: "acme", agentId: "worker", privateKey };
+  const { part, seenByModel } = await callAsModel(tools(payments.baseUrl, { agent }), "get_budget", {});
+  assert.equal(part.type, "tool-error");
+  assert.equal(part.error.message, "Agent Control budget data is unavailable.");
+  assert.ok(!seenByModel.includes(leaked));
+});

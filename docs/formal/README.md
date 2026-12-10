@@ -33,6 +33,8 @@ A cached snapshot can serve a precheck within the lag bound. A missing or stale 
 
 Run the same TLC command with `PolicyMirror` as the module name. TLC checks snapshot accuracy, the freshness of returned reads, and monotonic mirror and watermark slots. Under weak fairness, a stopped chain's last snapshot and watermark eventually reach the mirror, and every fallback terminates. The model assumes finalized history is immutable and RPC snapshots are accurate. Runtime RPC behavior, database persistence, account scoping and convergence within a production slot budget require implementation tests.
 
+`services/agent-control/src/policy_mirror` implements the model. `PolicyMirror::new` is `Init`, `observe` is `Observe`, `deliver` is `Deliver`, `request` is `Request` and `finish_rpc` is `FinishRPC`. `read_policy` runs `Request` and one `FinishRPC`, and completes a dropped read as cancelled so a fallback never stays pending. The code adds checks the model leaves to the implementation: only finalized snapshots of the requested account are accepted, and `Read::authorize` refuses every read other than a fresh mirror or verified RPC snapshot of an active policy.
+
 ## Settlement reconciliation
 
 The [reconciliation model](Reconciliation.tla) covers the timeout and replay rules for [RS-11](https://github.com/dakewamama/TSIX/issues/43). A timeout exposes an unresolved outcome. A second provider is eligible only after authoritative evidence rules out settlement on the first. A repeated notification can carry the same settlement evidence in a different delivery envelope.

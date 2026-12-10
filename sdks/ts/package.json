@@ -14,11 +14,12 @@
       "types": "./dist/payments.d.ts",
       "default": "./dist/payments.js"
     },
+    "./agent-budget": "./src/agent-budget.js",
     "./vercel-ai": "./src/vercel-ai.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js && node --check src/vercel-ai.js && node --check examples/vercel-ai-agent.js && tsc -p tsconfig.json --noEmit",
+    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/agent-budget.js && node --check src/webhook.js && node --check src/vercel-ai.js && node --check examples/vercel-ai-agent.js && tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test"
   },
   "peerDependencies": {
