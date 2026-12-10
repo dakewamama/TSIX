@@ -1,6 +1,6 @@
 # 0016. Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority
 
-- Status: Accepted (decided by RS-02, accepted by PP-03)
+- Status: Accepted
 - Date: 2026-12-08
 - Accepted: 2026-12-10
 - Deciders: Dake, Alex, Jeremy
@@ -29,9 +29,24 @@ The program has no native fee split, and editing the plan terms after publicatio
 
 - A plan publishes `amount_per_period = invoice_amount + keeper_fee`. The subscriber authorizes that total once, so the fee is visible in the terms they sign.
 - The merchant address and the TSIX keeper address are both entries in the owner-keyed `Plan.destinations`. The merchant invoice constant stays separate from the fee constant in `crates/tsix_subscriptions`.
-- The keeper submits one partial transfer per share in the same billing cycle: the invoice to the merchant associated token account and the fee to the keeper associated token account. The adapter's pull policy (`PlanSpec::pull_plan`) treats the cycle as full-cycle-or-nothing and refuses a pull unless the whole cycle remains uncollected.
+- The keeper collects both shares of a billing cycle in one transaction: two `TransferSubscription` instructions, the invoice to the merchant associated token account and the fee to the keeper associated token account (`PlanSpec::pull_cycle_instructions`). The shares land or fail together, so a failure cannot leave a half-collected period.
+- The adapter's pull policy (`PlanSpec::pull_plan`) treats the cycle as full-cycle-or-nothing against the decoded on-chain plan and subscription and the cluster clock. It mirrors the program's period rollover, plan end and cancellation checks, and refuses a pull unless the whole cycle remains uncollected in the period the program will bill.
 - The program's own per-period cap stays the hard bound. A second full collection in one period is refused on-chain with `400`, so the off-chain policy is consistency, not the only guard.
 - Changing the fee for an existing plan means publishing a new plan; subscribers opt in again.
+- The plan accepts both SPL Token and Token-2022 mints; the adapter takes the mint's token program per mint.
+
+#### Trust assumption: the keeper key
+
+The TSIX keeper is the only `Plan.pullers` entry and is also a whitelisted `Plan.destinations` entry. The program bounds a pull by the period amount and the destination whitelist only; nothing on-chain caps how much of the period amount goes to each destination. A compromised keeper key can therefore pull the full `invoice_amount + keeper_fee` of the current period from every subscription of every plan it serves into its own account, once per period, and the merchant receives nothing for that period. The invoice and fee split is enforced only off-chain, by `PlanSpec::pull_plan` in the keeper itself, so it gives no protection against the key that runs it.
+
+The design relies on these mitigations, none of which prevents the first period's loss:
+
+- Exposure is bounded by the program to at most one `amount_per_period` per subscription per period.
+- Detection: every pull emits a `SubscriptionTransferEvent` with the receiver and amount, which `chain-indexer` ingests; `PC-17` reconciliation must flag a period whose keeper-destination total exceeds `keeper_fee`.
+- Containment: the merchant (plan owner) can remove the keeper from `Plan.pullers` with `UpdatePlan`, which permits removing pullers but not adding them, so resuming collection needs a new plan with a new keeper and subscribers opting in again. Subscribers can stop pulls with `CancelSubscriptionNow` or `RevokeSubscriptionAuthority`.
+- Key custody for the keeper is a `PC-17` concern and is not designed yet.
+
+Until `PC-17` ships the reconciliation check and keeper key custody, this is an accepted known risk.
 
 ## Alternatives considered
 
