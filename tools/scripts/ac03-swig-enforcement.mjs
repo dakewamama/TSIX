@@ -1,11 +1,13 @@
 // AC-03 on-chain proof: Swig enforces an agent spending limit and revocation.
 //
 // The Swig instructions are produced by the Rust adapter in
-// services/agent-control/src/swig through the test-only `swig-encode` binary.
+// services/agent-control/src/swig through the `swig-encode` development binary.
 // The harness forks devnet with Surfpool, creates a wallet and a mint, grants an
 // agent a token limit, then checks:
 //   - a payment inside the limit succeeds;
 //   - a payment that would exceed the limit is refused on-chain (3011);
+//   - Approve or SetAuthority on the Swig token account is refused (43);
+//   - CloseAccount and a transfer of a second mint are refused (3006);
 //   - after revocation the next payment is refused on-chain (12).
 //
 // Usage: node tools/scripts/ac03-swig-enforcement.mjs
@@ -128,6 +130,46 @@ function transferCheckedIx(source, mint, destination, authority, amount) {
     { address: destination, role: AccountRole.WRITABLE },
     { address: authority, role: AccountRole.READONLY },
   ], Buffer.concat([Buffer.from([12]), u64(amount), Buffer.from([DECIMALS])]));
+}
+
+function approveIx(source, delegate, owner, amount) {
+  return instruction(TOKEN_PROGRAM, [
+    { address: source, role: AccountRole.WRITABLE },
+    { address: delegate, role: AccountRole.READONLY },
+    { address: owner, role: AccountRole.READONLY },
+  ], Buffer.concat([Buffer.from([4]), u64(amount)]));
+}
+
+function setOwnerIx(account, currentOwner, newOwner) {
+  const data = Buffer.alloc(35);
+  data.writeUInt8(6, 0);
+  data.writeUInt8(2, 1);
+  data.writeUInt8(1, 2);
+  putAddress(data, 3, newOwner);
+  return instruction(TOKEN_PROGRAM, [
+    { address: account, role: AccountRole.WRITABLE },
+    { address: currentOwner, role: AccountRole.READONLY },
+  ], data);
+}
+
+function closeAccountIx(account, destination, owner) {
+  return instruction(TOKEN_PROGRAM, [
+    { address: account, role: AccountRole.WRITABLE },
+    { address: destination, role: AccountRole.WRITABLE },
+    { address: owner, role: AccountRole.READONLY },
+  ], Buffer.from([9]));
+}
+
+function toEncoderInner(kitInstruction) {
+  return {
+    program: kitInstruction.programAddress,
+    accounts: kitInstruction.accounts.map((account) => ({
+      pubkey: account.address,
+      is_signer: false,
+      is_writable: account.role === AccountRole.WRITABLE,
+    })),
+    data: Buffer.from(kitInstruction.data).toString("base64"),
+  };
 }
 
 function toKitInstruction(encoded) {
@@ -334,6 +376,33 @@ async function main() {
       mintToIx(mint.address, swigAta, root, FUNDED),
     ]);
     assert.equal(await tokenAmount(rpc, swigAta), FUNDED);
+
+    const ataOf = async (owner, mintAddress) =>
+      (
+        await getProgramDerivedAddress({
+          programAddress: ATA_PROGRAM,
+          seeds: [addressEncoder.encode(owner), addressEncoder.encode(TOKEN_PROGRAM), addressEncoder.encode(mintAddress)],
+        })
+      )[0];
+    const otherMint = await generateKeyPairSigner();
+    const emptyMint = await generateKeyPairSigner();
+    const swigOtherAta = await ataOf(wallet, otherMint.address);
+    const merchantOtherAta = await ataOf(merchant.address, otherMint.address);
+    const swigEmptyAta = await ataOf(wallet, emptyMint.address);
+    await send(rpc, sendAndConfirm, root, [
+      createAccountIx(root, otherMint, mintRent, 82n, TOKEN_PROGRAM),
+      initializeMint2Ix(otherMint.address, root.address),
+      createAccountIx(root, emptyMint, mintRent, 82n, TOKEN_PROGRAM),
+      initializeMint2Ix(emptyMint.address, root.address),
+    ], [otherMint, emptyMint]);
+    await send(rpc, sendAndConfirm, root, [
+      createAssociatedTokenIx(root, swigOtherAta, wallet, otherMint.address),
+      createAssociatedTokenIx(root, merchantOtherAta, merchant.address, otherMint.address),
+      createAssociatedTokenIx(root, swigEmptyAta, wallet, emptyMint.address),
+      mintToIx(otherMint.address, swigOtherAta, root, FUNDED),
+    ]);
+    assert.equal(await tokenAmount(rpc, swigOtherAta), FUNDED);
+    assert.equal(await tokenAmount(rpc, swigEmptyAta), 0n);
     console.log(`ENV swig=${swig} wallet=${wallet} mint=${mint.address} create=${createSignature}`);
 
     const addAuthority = toKitInstruction(
@@ -354,7 +423,7 @@ async function main() {
     const agentRole = 1;
     console.log(`PASS add_agent_authority role=${agentRole} sig=${addSignature}`);
 
-    const pay = (amount) =>
+    const asAgent = (inner) =>
       toKitInstruction(
         encode(encoder, {
           kind: "sign_v2",
@@ -362,20 +431,11 @@ async function main() {
           wallet,
           authority: agent.address,
           role_id: agentRole,
-          inner: [
-            {
-              program: TOKEN_PROGRAM,
-              accounts: [
-                { pubkey: swigAta, is_signer: false, is_writable: true },
-                { pubkey: mint.address, is_signer: false, is_writable: false },
-                { pubkey: merchantAta, is_signer: false, is_writable: true },
-                { pubkey: wallet, is_signer: false, is_writable: false },
-              ],
-              data: Buffer.from(transferCheckedIx(swigAta, mint.address, merchantAta, wallet, amount).data).toString("base64"),
-            },
-          ],
+          inner: [toEncoderInner(inner)],
         }),
       );
+    const pay = (amount) =>
+      asAgent(transferCheckedIx(swigAta, mint.address, merchantAta, wallet, amount));
 
     const withinSignature = await send(rpc, sendAndConfirm, root, [pay(WITHIN_LIMIT)], [agent]);
     assert.equal(await tokenAmount(rpc, swigAta), FUNDED - WITHIN_LIMIT);
@@ -384,6 +444,25 @@ async function main() {
 
     await expectRefused(rpc, root, [pay(OVER_LIMIT)], [agent], 3011);
     console.log(`REFUSED [PASS] over_limit amount=${OVER_LIMIT} error=3011`);
+
+    // The agent holds Program(TokenProgram), so any SPL Token instruction
+    // reaches Swig. Each of these would sidestep the TokenLimit if allowed.
+    const bypasses = [
+      ["approve_delegate", approveIx(swigAta, agent.address, wallet, FUNDED), 43],
+      ["set_owner", setOwnerIx(swigAta, wallet, agent.address), 43],
+      ["close_empty_account", closeAccountIx(swigEmptyAta, agent.address, wallet), 3006],
+      [
+        "second_mint_transfer",
+        transferCheckedIx(swigOtherAta, otherMint.address, merchantOtherAta, wallet, WITHIN_LIMIT),
+        3006,
+      ],
+    ];
+    for (const [label, inner, error] of bypasses) {
+      await expectRefused(rpc, root, [asAgent(inner)], [agent], error);
+      console.log(`REFUSED [PASS] ${label} error=${error}`);
+    }
+    assert.equal(await tokenAmount(rpc, swigAta), FUNDED - WITHIN_LIMIT);
+    assert.equal(await tokenAmount(rpc, swigOtherAta), FUNDED);
 
     const remove = toKitInstruction(
       encode(encoder, {

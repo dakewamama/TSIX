@@ -9,9 +9,10 @@
 `agent-control` encodes Swig instructions directly in Rust and proves the two AC-03 outcomes against the deployed Swig program on a devnet fork:
 
 - a payment that would exceed the agent's token limit is refused on-chain with custom error `3011`;
-- after the agent role is removed, the next payment is refused on-chain with custom error `12`.
+- after the agent role is removed, the next payment is refused on-chain with custom error `12`;
+- the agent cannot sidestep the token limit through other SPL Token instructions on Swig-owned accounts (`Approve`, `SetAuthority`, `CloseAccount`, a transfer of a second mint).
 
-No AGPL crate is linked and the server binary gains no new dependency. The encoder is a pure module plus a test-only JSON bridge binary.
+No AGPL crate is linked and the server binary gains no new dependency. The encoder is a pure module plus a development JSON bridge binary that the server binary does not include.
 
 ## Implementation
 
@@ -21,7 +22,7 @@ No AGPL crate is linked and the server binary gains no new dependency. The encod
 | `services/agent-control/src/swig/pda.rs` | `swig` and `swig-wallet-address` PDA derivation |
 | `services/agent-control/src/swig/actions.rs` | `All`, `Program`, `TokenLimit`, `TokenRecurringLimit`, `TokenDestinationLimit` actions |
 | `services/agent-control/src/swig/instruction.rs` | `CreateV1`, `AddAuthorityV1`, `RemoveAuthorityV1`, `CreateSessionV1`, `SignV2` |
-| `services/agent-control/src/bin/swig-encode.rs` | Test-only JSON to base64 instruction bridge |
+| `services/agent-control/src/bin/swig-encode.rs` | Development JSON to base64 instruction bridge, separate from the server binary |
 | `services/agent-control/tests/fixtures/swig/instructions.json` | Frozen reference instructions |
 | `tools/scripts/ac03-swig-enforcement.mjs` | Surfpool proof of limit refusal and revocation |
 
@@ -82,17 +83,35 @@ The harness:
 4. calls the Rust `add_authority_v1` encoder to grant the agent `TokenLimit 100` on that mint and a `Program` allowlist for the token program;
 5. sends a `40` token payment through the Rust `sign_v2` encoder, then checks both token balances;
 6. simulates a `70` token payment that would exceed the limit and asserts the Swig refusal;
-7. calls the Rust `remove_authority_v1` encoder to revoke the agent role;
-8. simulates another payment and asserts the next-transaction refusal.
+7. simulates the token-limit bypass attempts below and asserts each Swig refusal, then checks that neither Swig token account balance moved;
+8. calls the Rust `remove_authority_v1` encoder to revoke the agent role;
+9. simulates another payment and asserts the next-transaction refusal.
 
-Recorded run on 2026-12-09 (`surfpool 1.5.0`):
+### Token-limit bypass attempts
+
+The agent role holds `Program(TokenProgram)`, so Swig forwards any SPL Token instruction the agent wraps in `SignV2`. The harness checks that this grant does not let the agent move value outside `TokenLimit`. Each attempt is simulated as the agent and must fail at the Swig instruction with the Swig program as the first failing program:
+
+| Attempt | Inner SPL Token instruction | Result |
+|---|---|---|
+| `approve_delegate` | `Approve` the agent as delegate for the full balance of the Swig wallet's token account | Refused, `custom program error: 0x2b` (`43`) |
+| `set_owner` | `SetAuthority` (`AccountOwner`) moving the Swig wallet's token account to the agent | Refused, `custom program error: 0x2b` (`43`) |
+| `close_empty_account` | `CloseAccount` on an empty Swig-owned token account, rent to the agent | Refused, `custom program error: 0xbbe` (`3006`, `PermissionDeniedMissingPermission`) |
+| `second_mint_transfer` | `TransferChecked` of `40` tokens of a second mint the role has no limit for | Refused, `custom program error: 0xbbe` (`3006`, `PermissionDeniedMissingPermission`) |
+
+Swig refused every attempt, so the adapter keeps the `TokenLimit` plus `Program(TokenProgram)` grant unchanged. Error `43` is recorded by code only; this run did not map it to a Swig error name.
+
+Recorded run on 2026-12-10 (`surfpool 1.6.1`, Agave `3.1.14`):
 
 ```text
-ENV swig=3BkMV5rcLWvz8h6pDQNc9iJNTGyNazbR1kaJzGYQqhwC wallet=DKzL56njvbVE4j3ugvRz9SZC3ge2nZToGuJ9taMqhNVP mint=Cg7Z9JnUuCQmPEYg88sss2mhspwkht2xmEgBWbBtwqP2 create=5rCP1s4m4JppxEBCZQRD8B9ezfKQV3PuwznJ97qTekR8QKMoEaAwRyRpZfYdttR8nEhzQJjNNKxQ7dejrC5ycAzg
-PASS add_agent_authority role=1 sig=2e3j9iWgKjJQN5kM29SNVUt3wLqBiBCPfj5xxJFLM84UKWiRFehUSbPeeDLEpzDrrS1YbvGHMCU9u3CZZXGCEMtQ
-PASS within_limit amount=40000000 sig=TyfmQc5dV33crgYDxAEM9k9MKS4uvF2NfjxZi6sPaEoar959RGMYvXbkqQD8ZFPxUTxVmBPp5AoZQRbaF647uoG
+ENV swig=9Si7SkQWCyRWegh8yhcaf14AUPZXyJX2ta5PJqtYbo9E wallet=AUgpuXghdnxoKLfdQ466zywnD6tyVBqaBzqn2wJZAkbg mint=3T35R7zS7QjbGq3L1es3WkbExhNf4H2MSuFUsivg6aNi create=3X5bfgBGqt3o1ZvuvhdvyZ458GsDV3EorREdnoBX5ng27xQ1av3s5KgKzXE2rUtLTbqC283Qmbh5PSCoQgLprgNK
+PASS add_agent_authority role=1 sig=4W5iZgcjMSwJ2R9qfquuDLFmGomHAo3SFDng74AUFL1385yH7a4ABKJfuNa3qDngtGqXepXEgwoQK1uvFJFU6Qdg
+PASS within_limit amount=40000000 sig=2fcGd6vQn6ZLULWwS2whrWobAfJZVWGd4KBuqtP2PBHLkoG1hUdFFshwWaePuJ4uCNPKLq6mzirCFdn89eZFZaKj
 REFUSED [PASS] over_limit amount=70000000 error=3011
-PASS revoke_agent role=1 sig=5eSHzTqqoXWMx1QWurS4FMVivZFsCeJ4Qj1gNZK1qWqDomow1XcJswMATcsrDDjcaZw4cjquWgKKY71KNWJDmujo
+REFUSED [PASS] approve_delegate error=43
+REFUSED [PASS] set_owner error=43
+REFUSED [PASS] close_empty_account error=3006
+REFUSED [PASS] second_mint_transfer error=3006
+PASS revoke_agent role=1 sig=4AknNxwixwsXyYYm6fVncz1ssc5B8ER2si4SXbnewmdzSsbocTSdC5uwT2NhZwNF23ddbRahPeFL89Ce4ECrcVgS
 REFUSED [PASS] revoked_next_transaction amount=10000000 error=12
 ALL CHECKS PASSED
 ```
@@ -106,9 +125,11 @@ The hermetic tests run in `mise run test:rust`:
 - action encoding matches the reference bytes for `All`, `TokenLimit`, `TokenRecurringLimit` and `TokenDestinationLimit`;
 - PDA derivation matches the reference `create_v1` account addresses;
 - `SignV2` account compaction and bytes match the reference fixture;
-- all seven reference fixtures match the Rust encoder byte for byte.
+- all seven reference fixtures match the Rust encoder byte for byte;
+- every narrowing field (action count and length, inner instruction count, account index, data and payload length) returns a typed `EncodeError` on overflow instead of truncating;
+- `SignV2` never marks the Swig account or wallet PDA as an outer signer.
 
-`mise run test:ac03` is separate from `mise run test` because it needs Surfpool and a devnet fork. Hosted CI for this repository is currently locked at the account level (GitHub billing), so the CI check cannot be shown green until the account owner clears the lock. The AC-03 acceptance box is therefore left open with that reason rather than checked.
+`mise run test:ac03` is separate from `mise run test` because it needs Surfpool and a devnet fork. The on-chain acceptance criteria are met by the run above. Hosted CI is pending: GitHub Actions for this repository is locked at the account level by a billing issue, so the CI check cannot run until the account owner clears the lock.
 
 ## Limitations
 
