@@ -6,7 +6,7 @@ import {
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { createServer } from "./index.js";
 
-export const SCOPES_SUPPORTED = ["payments:read"];
+export const SCOPES_SUPPORTED = ["payments:read", "budget:read"];
 const ALGORITHMS = ["RS256", "PS256", "ES256", "EdDSA"];
 const MAX_REQUEST_BODY_SIZE = 65_536;
 
@@ -40,7 +40,7 @@ export function createTokenVerifier({ issuer, resourceUrl, jwks }) {
   };
 }
 
-export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, merchantKeyReads = false, host = "127.0.0.1" }) {
+export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, agent, merchantKeyReads = false, host = "127.0.0.1" }) {
   const metadata = buildOAuthProtectedResourceMetadata({
     oauthMetadata: { issuer },
     resourceServerUrl: resourceUrl,
@@ -53,7 +53,11 @@ export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, me
     expectedResource: resourceUrl,
     resourceMetadataUrl,
   });
-  const handler = createMcpHandler(() => createServer(merchantKeyReads ? { baseUrl, token } : {}));
+  const agentSubject = agent && `${agent.organizationId}/${agent.agentId}`;
+  const handler = createMcpHandler(({ authInfo }) => createServer({
+    ...(merchantKeyReads ? { baseUrl, token } : {}),
+    agent: agentSubject && authInfo?.extra?.subject === agentSubject ? agent : undefined,
+  }));
   const app = createMcpHonoApp({ host, allowedHosts: [resourceUrl.hostname], maxRequestBodySize: MAX_REQUEST_BODY_SIZE });
 
   app.get(new URL(resourceMetadataUrl).pathname, (c) => c.json(metadata, 200, { "Access-Control-Allow-Origin": "*" }));

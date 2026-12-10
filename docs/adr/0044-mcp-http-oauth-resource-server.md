@@ -41,6 +41,7 @@
 
 - [ADR 0019](0019-mcp-server-design.md)
 - [ADR 0043](0043-mcp-stdio-read-credential.md)
+- [ADR 0048](0048-agent-budget-read-and-mcp-agent-credential.md) amends the no-signing-keys consequence: the HTTP server may hold one agent's Agent Control request key for `get_budget`
 - [MCP authorization, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
 - [SDK authorization guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.4.0/docs/serving/authorization.md)
 - [SDK Hono guide](https://github.com/modelcontextprotocol/typescript-sdk/blob/v2.4.0/docs/serving/hono.md)
