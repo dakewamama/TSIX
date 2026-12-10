@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-07
+- Accepted: 2026-12-10
 - Deciders: Dake, Alex, Jeremy
 - Owner: Jeremy
 - Roadmap issue: RS-01
