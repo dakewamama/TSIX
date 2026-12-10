@@ -54,3 +54,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0046](0046-kora-fee-payer-relayer.md) | Fee payment and relayer: Kora sidecar versus custom payments-core relayer | Proposed | Jeremy | RS-05 |
 | [0047](0047-payment-channels-metered-sessions.md) | Payment Channels v1 for metered sessions and shared exposure experiments | Proposed | Jeremy | RS-03 |
 | [0048](0048-agent-budget-read-and-mcp-agent-credential.md) | Agent budget read endpoint and the MCP agent request key | Accepted | Alex | AP-04, AP-05 |
+| [0049](0049-agent-control-solana-rpc-client.md) | Agent Control reads Swig policy over Solana JSON-RPC with reqwest | Accepted | Alex | AC-04 |

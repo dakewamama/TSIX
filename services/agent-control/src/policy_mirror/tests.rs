@@ -22,6 +22,7 @@ fn active(per_payment_limit: u64, available: u64, committed: u64) -> PolicyState
             available,
             committed,
             settled: 250_000,
+            window_slots: None,
         }],
         max_priority_fee_lamports: 5_000,
     })
@@ -562,6 +563,7 @@ fn authorize_refuses_a_record_with_a_duplicate_mint() {
         available: 1_000_000,
         committed: 0,
         settled: 0,
+        window_slots: None,
     };
     let second = MintBudget {
         mint: SECOND_MINT,
