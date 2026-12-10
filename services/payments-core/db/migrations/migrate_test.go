@@ -78,6 +78,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyRiverSchema(t, ctx, pool)
 	verifyJobsCommitWithState(t, ctx, pool)
 	verifyOutboxOrder(t, dsn)
+	verifyStoredIntents(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
 	if err != nil {
@@ -105,6 +106,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left ledger entries table: %v", err)
 	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_intents.intents') IS NOT NULL").Scan(&exists); err != nil || exists {
+		t.Fatalf("rollback left payment intents table: %v", err)
+	}
 	if err := PrepareRuntime(ctx, pool, true); err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +124,9 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyRiverSchema(t, ctx, pool)
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_outbox.events') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate the outbox: %v", err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_intents.intents') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		t.Fatalf("reapply did not recreate payment intents: %v", err)
 	}
 }
 

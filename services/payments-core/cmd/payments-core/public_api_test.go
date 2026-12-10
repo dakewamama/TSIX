@@ -4,23 +4,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
+	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestPaymentIntentContractRoutes(t *testing.T) {
 	router := chi.NewRouter()
 	registerPublicRoutes(router, nil, "test", func(context.Context, string, string, string) (merchants.Principal, error) {
 		return merchants.Principal{}, nil
-	}, nil)
+	}, nil, paymentIntents{})
 	const create = "/v1/payment_intents"
 	for _, tc := range []struct {
 		name, method, path, key, body, code string
@@ -82,7 +87,7 @@ func TestPaymentRetryResponsesUseAuthenticatedScopeAndExactBody(t *testing.T) {
 				}
 				return idempotency.Response{Status: 201, Body: []byte(tc.response)}, tc.err
 			}
-			registerPublicRoutes(router, nil, "live", authorize, run)
+			registerPublicRoutes(router, nil, "live", authorize, run, paymentIntents{})
 			request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader(body))
 			request.Header.Set("Authorization", "Bearer fixture")
 			request.Header.Set("Idempotency-Key", "payment-1")
@@ -149,7 +154,7 @@ func TestPaymentIntentAuthenticationRunsBeforeBodyBinding(t *testing.T) {
 		default:
 			return merchants.Principal{}, errors.New("database down")
 		}
-	}, nil)
+	}, nil, paymentIntents{})
 	for _, tc := range []struct {
 		name    string
 		headers []string
@@ -189,7 +194,7 @@ func TestReadIntentRequiresReadScope(t *testing.T) {
 			return merchants.Principal{}, merchants.ErrForbidden
 		}
 		return merchants.Principal{MerchantID: "fixture"}, nil
-	}, nil)
+	}, nil, paymentIntents{})
 	for _, tc := range []struct {
 		token  string
 		status int
@@ -207,5 +212,111 @@ func TestReadIntentRequiresReadScope(t *testing.T) {
 		if response.Code != tc.status {
 			t.Fatalf("status %d, want %d for %q", response.Code, tc.status, tc.token)
 		}
+	}
+}
+
+func TestReadStoredPaymentIntent(t *testing.T) {
+	const intentID = "0196c9b0-0000-7000-8000-000000000001"
+	const missingID = "0196c9b0-0000-7000-8000-000000000002"
+	const malformedID = "0196c9b0x0000-7000-8000-000000000001"
+	const notFound = "{\"code\":\"payment_intent_not_found\",\"message\":\"The payment intent was not found.\"}"
+	const unavailable = "{\"code\":\"payment_intents_unavailable\",\"message\":\"Payment intent operations are unavailable in this deployment.\"}"
+	const maxAmount = "18446744073709551615"
+	var id pgtype.UUID
+	if err := id.Scan(intentID); err != nil {
+		t.Fatal(err)
+	}
+	var amount pgtype.Numeric
+	if err := amount.Scan(maxAmount + ".000"); err != nil {
+		t.Fatal(err)
+	}
+	expiresAt := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	stored := paymentsdb.PaymentsIntentsIntent{
+		IntentID:       id,
+		MerchantID:     "merchant-a",
+		KeyMode:        "live",
+		Amount:         amount,
+		Asset:          "So11111111111111111111111111111111111111112",
+		Network:        "solana-devnet",
+		Destination:    "11111111111111111111111111111111",
+		Purpose:        pgtype.Text{String: "invoice", Valid: true},
+		IdempotencyKey: "request-1",
+		ExpiresAt:      pgtype.Timestamptz{Time: expiresAt, Valid: true},
+		Status:         "succeeded",
+		Version:        3,
+	}
+	for _, tc := range []struct {
+		name, pathID, token, merchant, mode string
+		storeErr                            error
+		status                              int
+		body                                string
+		queries                             int
+	}{
+		{"found", intentID, "read", "merchant-a", "live", nil, 200, "", 1},
+		{"missing", missingID, "read", "merchant-a", "live", nil, 404, notFound, 1},
+		{"other merchant", intentID, "read", "merchant-b", "live", nil, 404, notFound, 1},
+		{"other mode", intentID, "read", "merchant-a", "test", nil, 404, notFound, 1},
+		{"malformed", malformedID, "read", "merchant-a", "live", nil, 404, notFound, 0},
+		{"unauthenticated malformed", malformedID, "", "", "", nil, 401, "", 0},
+		{"forbidden malformed", malformedID, "write-only", "", "", nil, 403, "", 0},
+		{"missing table", intentID, "read", "merchant-a", "live", fmt.Errorf("query: %w", &pgconn.PgError{Code: "42P01", Message: "private table"}), 501, unavailable, 1},
+		{"missing schema", intentID, "read", "merchant-a", "live", &pgconn.PgError{Code: "3F000", Message: "private schema"}, 501, unavailable, 1},
+		{"unexpected error", intentID, "read", "merchant-a", "live", &pgconn.PgError{Code: "42703", Message: "private column"}, 500, "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := chi.NewRouter()
+			authorize := func(_ context.Context, _, token, scope string) (merchants.Principal, error) {
+				if scope != merchants.IntentsRead {
+					t.Fatalf("scope = %q, want %q", scope, merchants.IntentsRead)
+				}
+				if token == "write-only" {
+					return merchants.Principal{}, merchants.ErrForbidden
+				}
+				return merchants.Principal{MerchantID: tc.merchant, Mode: tc.mode}, nil
+			}
+			queries := 0
+			get := func(_ context.Context, params paymentsdb.GetStoredPaymentIntentParams) (paymentsdb.PaymentsIntentsIntent, error) {
+				queries++
+				if params.IntentID.String() != tc.pathID || params.MerchantID != tc.merchant || params.KeyMode != tc.mode {
+					t.Fatalf("unexpected lookup params: %+v", params)
+				}
+				if tc.storeErr != nil {
+					return paymentsdb.PaymentsIntentsIntent{}, tc.storeErr
+				}
+				if params.IntentID != stored.IntentID || params.MerchantID != stored.MerchantID || params.KeyMode != stored.KeyMode {
+					return paymentsdb.PaymentsIntentsIntent{}, pgx.ErrNoRows
+				}
+				return stored, nil
+			}
+			registerPublicRoutes(router, nil, "test", authorize, nil, paymentIntents{get: get})
+			request := httptest.NewRequest(http.MethodGet, "/v1/payment_intents/"+tc.pathID, nil)
+			if tc.token != "" {
+				request.Header.Set("Authorization", "Bearer "+tc.token)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != tc.status || queries != tc.queries {
+				t.Fatalf("got status %d and %d queries, want %d and %d", response.Code, queries, tc.status, tc.queries)
+			}
+			switch tc.status {
+			case http.StatusOK:
+				var body gen.PaymentIntentResponse
+				if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+					t.Fatal(err)
+				}
+				intent := body.Intent
+				if body.Status != gen.Succeeded || intent.Amount != maxAmount || intent.Revision != 3 ||
+					intent.OrganizationId != stored.MerchantID || intent.IntentId != intentID || intent.PaymentMode != gen.Immediate ||
+					intent.Asset != stored.Asset || string(intent.Network) != stored.Network || intent.Destination != stored.Destination ||
+					intent.IdempotencyKey != stored.IdempotencyKey || !intent.ExpiresAt.Equal(expiresAt) ||
+					intent.Purpose == nil || *intent.Purpose != stored.Purpose.String || intent.AgentId != nil {
+					t.Fatalf("unexpected payment response: %s", response.Body.String())
+				}
+			case http.StatusNotFound, http.StatusNotImplemented, http.StatusInternalServerError:
+				if got := strings.TrimSpace(response.Body.String()); got != tc.body {
+					t.Fatalf("body = %q, want %q", got, tc.body)
+				}
+			}
+		})
 	}
 }
