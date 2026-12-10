@@ -124,6 +124,34 @@ curl --request PUT http://localhost:8081/v1/organizations/example-org/agents/exa
 - `409` Agent ID already denotes a different identity
 - `503` Registry is unavailable
 
+### `/v1/organizations/{organization_id}/agents/{agent_id}/budget`
+
+#### `GET /v1/organizations/{organization_id}/agents/{agent_id}/budget`
+
+Read the authenticated agent budget
+
+Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
+
+**Required request headers**
+
+- `X-TSIX-Timestamp`
+- `X-TSIX-Nonce`
+- `X-TSIX-Signature`
+
+```sh
+curl --request GET http://localhost:8081/v1/organizations/example-org/agents/example-agent/budget \
+  --header 'X-TSIX-Timestamp: YOUR_UNIX_TIMESTAMP_SECONDS' \
+  --header 'X-TSIX-Nonce: YOUR_FRESH_NONCE' \
+  --header 'X-TSIX-Signature: YOUR_BASE58_SIGNATURE'
+```
+
+**Responses**
+
+- `200` Agent budget
+- `401` Invalid, expired or replayed authentication
+- `404` No budget is configured for this agent
+- `503` Registry or budget source is unavailable
+
 ## TSIX Payments API
 
 Payments Core health probes and payment intent operations.
