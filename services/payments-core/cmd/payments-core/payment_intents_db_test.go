@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,9 +16,11 @@ import (
 	"github.com/dakewamama/TSIX/services/payments-core/internal/gen"
 	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/intents"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -304,5 +308,129 @@ func TestCreatePaymentIntentUnavailableBeforeMigration9(t *testing.T) {
 	var reserved int
 	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM payments_idempotency.requests WHERE status_code IS NOT NULL").Scan(&reserved); err != nil || reserved != 0 {
 		t.Fatalf("unavailable create stored a replay: %d, %v", reserved, err)
+	}
+}
+
+func TestCreatePaymentIntentRejectsUnknownFieldsAndTrailingJSON(t *testing.T) {
+	pool := intentDatabase(t)
+	router := intentRouter(t, pool)
+	const invalid = `{"code":"invalid_request","message":"The request could not be parsed."}` + "\n"
+	valid := intentBody(`"42"`)
+	for _, tc := range []struct{ name, body string }{
+		{"unknown field", `{"bogus":1,` + valid[1:]},
+		{"trailing JSON", valid + `{"x":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", "strict-"+tc.name, tc.body); got != (intentCall{400, invalid}) {
+				t.Fatalf("got %d %s, want 400 invalid_request", got.status, got.body)
+			}
+		})
+	}
+	var intents, events int
+	if err := pool.QueryRow(context.Background(), `SELECT
+		(SELECT count(*) FROM payments_intents.intents),
+		(SELECT count(*) FROM payments_outbox.events)`).Scan(&intents, &events); err != nil {
+		t.Fatal(err)
+	}
+	if intents != 0 || events != 0 {
+		t.Fatalf("rejected bodies stored %d intents and %d events, want 0 and 0", intents, events)
+	}
+}
+
+func TestRecordConfirmationRefusesReusedSignature(t *testing.T) {
+	pool := intentDatabase(t)
+	router := intentRouter(t, pool)
+	ctx := context.Background()
+	var ids [2]pgtype.UUID
+	for i, key := range []string{"sig-1", "sig-2"} {
+		created := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", key, intentBody(`"42"`))
+		if created.status != http.StatusCreated {
+			t.Fatalf("create %s: %d %s", key, created.status, created.body)
+		}
+		if err := ids[i].Scan(decodeIntent(t, created).Intent.IntentId); err != nil {
+			t.Fatal(err)
+		}
+	}
+	confirm := func(id pgtype.UUID) (paymentsdb.PaymentsIntentsIntent, error) {
+		return intents.RecordConfirmation(ctx, pool, paymentsdb.RecordPaymentConfirmationParams{
+			IntentID: id, MerchantID: "merchant-a", KeyMode: "test", ExpectedVersion: 1,
+			Signature:  pgtype.Text{String: strings.Repeat("A", 88), Valid: true},
+			ExecutedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		})
+	}
+	if first, err := confirm(ids[0]); err != nil || first.Status != "processing" {
+		t.Fatalf("first confirmation: %+v, %v", first, err)
+	}
+	if _, err := confirm(ids[1]); !errors.Is(err, intents.ErrSignatureReused) {
+		t.Fatalf("second confirmation with the same signature: %v, want ErrSignatureReused", err)
+	}
+	second, err := paymentsdb.New(pool).GetStoredPaymentIntent(ctx, paymentsdb.GetStoredPaymentIntentParams{
+		IntentID: ids[1], MerchantID: "merchant-a", KeyMode: "test",
+	})
+	if err != nil || second.Status != "requires_payment" || second.Version != 1 || second.SettlementSignature.Valid {
+		t.Fatalf("refused confirmation changed the intent: %+v, %v", second, err)
+	}
+}
+
+func TestCreatePaymentIntentConcurrentRetriesCreateOnce(t *testing.T) {
+	pool := intentDatabase(t)
+	router := intentRouter(t, pool)
+	const n = 20
+	bodies := [2]string{intentBody(`"42"`), intentBody(`"43"`)}
+	calls := make([]intentCall, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			request := httptest.NewRequest(http.MethodPost, "/v1/payment_intents", strings.NewReader(bodies[i%2]))
+			request.Header.Set("Authorization", "Bearer a-test")
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Idempotency-Key", "race")
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			calls[i] = intentCall{status: response.Code, body: response.Body.String()}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	created := ""
+	for i, call := range calls {
+		switch call.status {
+		case http.StatusCreated:
+			if created == "" {
+				created = call.body
+			} else if call.body != created {
+				t.Fatalf("call %d replayed a different body:\n%s\nfirst:\n%s", i, call.body, created)
+			}
+		case http.StatusConflict, http.StatusUnprocessableEntity:
+			var body gen.PaymentError
+			if err := json.Unmarshal([]byte(call.body), &body); err != nil {
+				t.Fatalf("call %d: %v", i, err)
+			}
+			allowed := body.Code == "idempotency_in_progress"
+			if call.status == http.StatusUnprocessableEntity {
+				allowed = body.Code == "idempotency_mismatch" || body.Code == "idempotency_key_reused"
+			}
+			if !allowed {
+				t.Fatalf("call %d: %d %s", i, call.status, call.body)
+			}
+		default:
+			t.Fatalf("call %d: %d %s", i, call.status, call.body)
+		}
+	}
+	if created == "" {
+		t.Fatal("no request created the intent")
+	}
+	var intentRows, events int
+	if err := pool.QueryRow(context.Background(), `SELECT
+		(SELECT count(*) FROM payments_intents.intents),
+		(SELECT count(*) FROM payments_outbox.events)`).Scan(&intentRows, &events); err != nil {
+		t.Fatal(err)
+	}
+	if intentRows != 1 || events != 1 {
+		t.Fatalf("concurrent retries stored %d intents and %d events, want 1 and 1", intentRows, events)
 	}
 }
