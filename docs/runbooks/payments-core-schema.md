@@ -50,6 +50,10 @@ GRANT USAGE ON SCHEMA payments_intents TO payments_core_runtime;
 GRANT SELECT, INSERT ON payments_intents.intents TO payments_core_runtime;
 ```
 
+These grants cover only what this release runs: intent creation and reads. The confirmation, finality and expiry queries in the store update intents, but no runtime path calls them yet. Grant `UPDATE ON payments_intents.intents` in the release that wires those transitions to the runtime (the rail work after #149), not before, so the runtime role keeps least privilege until it needs to change intent state.
+
+A settlement signature can confirm at most one intent. Migration 9 enforces this with the partial unique index `intents_settlement_signature`.
+
 Creation stores the intent, its `payment_intent.created` outbox event and the relay job in the idempotency transaction. Each merchant, key mode and idempotency key creates at most one intent. A key reused after its 24 hour replay window returns HTTP 422 `idempotency_key_reused`.
 
 Both intent endpoints return HTTP 501 when the intent, outbox or River tables are absent. The remaining API routes can start against a compatible earlier schema, so the startup minimum stays at migration 4. This release does not run the outbox relay, so relay jobs wait in `river_job` until a release adds the worker.
