@@ -9,6 +9,14 @@ mod identity;
     )
 )]
 mod inspection;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "inspection endpoints adopt the policy mirror with AC-08"
+    )
+)]
+mod policy_mirror;
 mod request_auth;
 #[allow(unused_imports)]
 #[cfg_attr(

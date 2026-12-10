@@ -1,0 +1,345 @@
+//! Slot-tagged policy mirror with an RPC fallback (AC-04).
+//!
+//! The on-chain policy account is authoritative. The mirror caches the latest finalized snapshot
+//! of each account and serves a precheck only while it is within `max_lag` slots of the latest
+//! observed finalized slot (the watermark). A missing or stale snapshot triggers one RPC read, and
+//! anything that cannot be verified against the watermark is refused.
+//!
+//! The rules follow `docs/formal/PolicyMirror.tla`. Each transition names the model action it
+//! implements: `Observe`, `Deliver`, `Request` and `FinishRPC`.
+
+#[cfg(test)]
+mod tests;
+
+use std::{
+    collections::HashMap,
+    future::Future,
+    sync::{Mutex, MutexGuard},
+};
+
+use crate::inspection::{Address, MintLimit, PolicySnapshot};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Slot(pub u64);
+
+/// Only `Finalized` snapshots enter the mirror or answer a fallback. The model assumes finalized
+/// history is immutable; a confirmed snapshot can still be rolled back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Commitment {
+    Confirmed,
+    Finalized,
+}
+
+/// One mint's budget at the snapshot slot, in integer base units of `mint`. `available` and
+/// `settled` come from the account; `committed` is reserved by executions not yet finalized.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MintBudget {
+    pub mint: Address,
+    pub per_payment_limit: u64,
+    pub available: u64,
+    pub committed: u64,
+    pub settled: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyRecord {
+    pub mints: Vec<MintBudget>,
+    pub max_priority_fee_lamports: u64,
+}
+
+/// The model's `Policies`. A finalized closure is a valid snapshot that denies every request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PolicyState {
+    Active(PolicyRecord),
+    Revoked,
+    Closed,
+}
+
+/// The model's `Snapshot(slot, policy)`, scoped to one policy account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountSnapshot {
+    pub account: Address,
+    pub slot: Slot,
+    pub commitment: Commitment,
+    pub state: PolicyState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceError {
+    Unreachable,
+    Undecodable,
+    Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unavailable {
+    SourceFailed(SourceError),
+    NotFinalized,
+    WrongAccount,
+    BehindWatermark { snapshot: Slot, watermark: Slot },
+    BehindMirror { snapshot: Slot, mirror: Slot },
+    NoFallbackPending,
+    FallbackInFlight,
+    MirrorPoisoned,
+}
+
+/// The model's `result`. Only `Mirror` and `Rpc` carry a policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Read {
+    Mirror {
+        snapshot: AccountSnapshot,
+        watermark: Slot,
+    },
+    Rpc {
+        snapshot: AccountSnapshot,
+        watermark: Slot,
+        /// The RPC snapshot replaced a cached snapshot whose policy differed.
+        divergent: bool,
+    },
+    Unavailable {
+        reason: Unavailable,
+        watermark: Slot,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Unavailable(Unavailable),
+    Revoked,
+    Closed,
+    CommittedExceedsAvailable { mint: Address },
+}
+
+impl Read {
+    /// Fails closed: only a fresh mirror read or a verified RPC read of an active policy yields a
+    /// precheck policy. Each mint's limit is the smaller of its per-payment limit and the amount
+    /// not yet committed.
+    pub fn authorize(&self) -> Result<PolicySnapshot, Refusal> {
+        let snapshot = match self {
+            Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot,
+            Read::Unavailable { reason, .. } => return Err(Refusal::Unavailable(*reason)),
+        };
+        let record = match &snapshot.state {
+            PolicyState::Active(record) => record,
+            PolicyState::Revoked => return Err(Refusal::Revoked),
+            PolicyState::Closed => return Err(Refusal::Closed),
+        };
+        let mut mints = Vec::with_capacity(record.mints.len());
+        for budget in &record.mints {
+            let uncommitted = budget
+                .available
+                .checked_sub(budget.committed)
+                .ok_or(Refusal::CommittedExceedsAvailable { mint: budget.mint })?;
+            mints.push(MintLimit {
+                mint: budget.mint,
+                per_payment_limit: budget.per_payment_limit.min(uncommitted),
+            });
+        }
+        Ok(PolicySnapshot {
+            mints,
+            max_priority_fee_lamports: record.max_priority_fee_lamports,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Applied,
+    IgnoredRegression,
+    NotFinalized,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Lookup {
+    Served(Read),
+    Fallback,
+    InFlight(Read),
+}
+
+#[derive(Default)]
+struct Entry {
+    snapshot: Option<AccountSnapshot>,
+    pending: bool,
+}
+
+pub struct PolicyMirror {
+    max_lag: u64,
+    watermark: Slot,
+    entries: HashMap<Address, Entry>,
+}
+
+impl PolicyMirror {
+    /// `Init`: the mirror starts empty at an observed finalized slot.
+    pub fn new(max_lag: u64, watermark: Slot) -> Self {
+        Self {
+            max_lag,
+            watermark,
+            entries: HashMap::new(),
+        }
+    }
+
+    pub fn watermark(&self) -> Slot {
+        self.watermark
+    }
+
+    pub fn cached(&self, account: &Address) -> Option<&AccountSnapshot> {
+        self.entries.get(account)?.snapshot.as_ref()
+    }
+
+    /// `Observe(slot)`: the watermark comes from a finalized-slot source separate from deliveries
+    /// and never moves backwards.
+    pub fn observe(&mut self, slot: Slot) {
+        if slot > self.watermark {
+            self.watermark = slot;
+        }
+    }
+
+    /// `Deliver(slot)`: a finalized snapshot replaces the cache only when it is newer. Duplicate,
+    /// reordered and older deliveries are ignored (`NeverRollBack`).
+    pub fn deliver(&mut self, snapshot: AccountSnapshot) -> Delivery {
+        if snapshot.commitment != Commitment::Finalized {
+            return Delivery::NotFinalized;
+        }
+        let entry = self.entries.entry(snapshot.account).or_default();
+        if entry
+            .snapshot
+            .as_ref()
+            .is_some_and(|cached| snapshot.slot <= cached.slot)
+        {
+            return Delivery::IgnoredRegression;
+        }
+        entry.snapshot = Some(snapshot);
+        Delivery::Applied
+    }
+
+    /// `Request`: serve the cache when `Fresh`, otherwise mark a fallback pending. The model
+    /// disables `Request` while a fallback is pending, so a concurrent request is refused.
+    pub fn request(&mut self, account: Address) -> Lookup {
+        let watermark = self.watermark;
+        let max_lag = self.max_lag;
+        let entry = self.entries.entry(account).or_default();
+        if entry.pending {
+            return Lookup::InFlight(Read::Unavailable {
+                reason: Unavailable::FallbackInFlight,
+                watermark,
+            });
+        }
+        if let Some(snapshot) = &entry.snapshot {
+            if watermark.0 <= snapshot.slot.0.saturating_add(max_lag) {
+                return Lookup::Served(Read::Mirror {
+                    snapshot: snapshot.clone(),
+                    watermark,
+                });
+            }
+        }
+        entry.pending = true;
+        Lookup::Fallback
+    }
+
+    /// `FinishRPC(slot)`: accept the RPC snapshot only when it is finalized, for this account, at
+    /// or after the current watermark and at or after the cached slot. It then replaces the cache.
+    /// Anything else is unavailable and leaves the cache unchanged.
+    pub fn finish_rpc(
+        &mut self,
+        account: Address,
+        outcome: Result<AccountSnapshot, SourceError>,
+    ) -> Read {
+        let watermark = self.watermark;
+        let unavailable = |reason| Read::Unavailable { reason, watermark };
+        let entry = self.entries.entry(account).or_default();
+        if !entry.pending {
+            return unavailable(Unavailable::NoFallbackPending);
+        }
+        entry.pending = false;
+        let snapshot = match outcome {
+            Ok(snapshot) => snapshot,
+            Err(error) => return unavailable(Unavailable::SourceFailed(error)),
+        };
+        if snapshot.commitment != Commitment::Finalized {
+            return unavailable(Unavailable::NotFinalized);
+        }
+        if snapshot.account != account {
+            return unavailable(Unavailable::WrongAccount);
+        }
+        if snapshot.slot < watermark {
+            return unavailable(Unavailable::BehindWatermark {
+                snapshot: snapshot.slot,
+                watermark,
+            });
+        }
+        let divergent = match &entry.snapshot {
+            Some(cached) if snapshot.slot < cached.slot => {
+                return unavailable(Unavailable::BehindMirror {
+                    snapshot: snapshot.slot,
+                    mirror: cached.slot,
+                })
+            }
+            Some(cached) => cached.state != snapshot.state,
+            None => false,
+        };
+        entry.snapshot = Some(snapshot.clone());
+        Read::Rpc {
+            snapshot,
+            watermark,
+            divergent,
+        }
+    }
+}
+
+/// Reads a policy account over RPC at finalized commitment.
+pub trait PolicySource {
+    fn read_finalized(
+        &self,
+        account: Address,
+    ) -> impl Future<Output = Result<AccountSnapshot, SourceError>> + Send;
+}
+
+/// Runs `Request` and, on a miss or stale cache, one `FinishRPC` against `source`. If the caller
+/// drops this future mid-read, the fallback finishes as cancelled so it never stays pending
+/// (`EveryFallbackCompletes`).
+pub async fn read_policy<S: PolicySource>(
+    mirror: &Mutex<PolicyMirror>,
+    source: &S,
+    account: Address,
+) -> Read {
+    match lock(mirror).map(|mut mirror| mirror.request(account)) {
+        Ok(Lookup::Served(read) | Lookup::InFlight(read)) => return read,
+        Ok(Lookup::Fallback) => {}
+        Err(read) => return read,
+    }
+    let mut fallback = PendingFallback {
+        mirror,
+        account,
+        done: false,
+    };
+    let outcome = source.read_finalized(account).await;
+    fallback.done = true;
+    match lock(mirror) {
+        Ok(mut mirror) => mirror.finish_rpc(account, outcome),
+        Err(read) => read,
+    }
+}
+
+fn lock(mirror: &Mutex<PolicyMirror>) -> Result<MutexGuard<'_, PolicyMirror>, Read> {
+    mirror.lock().map_err(|poisoned| Read::Unavailable {
+        reason: Unavailable::MirrorPoisoned,
+        watermark: poisoned.get_ref().watermark,
+    })
+}
+
+struct PendingFallback<'a> {
+    mirror: &'a Mutex<PolicyMirror>,
+    account: Address,
+    done: bool,
+}
+
+impl Drop for PendingFallback<'_> {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        if let Ok(mut mirror) = self.mirror.lock() {
+            mirror.finish_rpc(self.account, Err(SourceError::Cancelled));
+        }
+    }
+}
