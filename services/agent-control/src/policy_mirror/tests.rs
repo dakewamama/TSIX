@@ -74,7 +74,7 @@ impl PolicySource for Stalled {
 
 #[tokio::test]
 async fn fresh_mirror_is_served_up_to_the_lag_bound_without_rpc() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100), 4).unwrap());
     let source = Source::new(Err(SourceError::Unreachable));
     {
         let mut mirror = mirror.lock().unwrap();
@@ -109,7 +109,7 @@ async fn fresh_mirror_is_served_up_to_the_lag_bound_without_rpc() {
 
 #[tokio::test]
 async fn stale_mirror_reads_rpc_and_fails_closed_when_rpc_fails() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100), 4).unwrap());
     let source = Source::new(Err(SourceError::Unreachable));
     {
         let mut mirror = mirror.lock().unwrap();
@@ -141,7 +141,7 @@ async fn stale_mirror_reads_rpc_and_fails_closed_when_rpc_fails() {
 
 #[tokio::test]
 async fn mirror_miss_reads_rpc_once_then_serves_from_the_mirror() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(105)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(105), 4).unwrap());
     let source = Source::new(Ok(finalized(105, active(300_000, 1_000_000, 0))));
 
     let first = read_policy(&mirror, &source, ACCOUNT).await;
@@ -167,7 +167,7 @@ async fn mirror_miss_reads_rpc_once_then_serves_from_the_mirror() {
 
 #[tokio::test]
 async fn rpc_wins_when_it_diverges_from_the_mirror() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100), 4).unwrap());
     let source = Source::new(Ok(finalized(110, PolicyState::Revoked)));
     {
         let mut mirror = mirror.lock().unwrap();
@@ -194,7 +194,7 @@ async fn rpc_wins_when_it_diverges_from_the_mirror() {
 
 #[tokio::test]
 async fn rpc_snapshot_older_than_the_watermark_is_refused() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(110)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(110), 4).unwrap());
     let source = Source::new(Ok(finalized(108, active(800_000, 1_000_000, 0))));
 
     let read = read_policy(&mirror, &source, ACCOUNT).await;
@@ -214,7 +214,7 @@ async fn rpc_snapshot_older_than_the_watermark_is_refused() {
 
 #[test]
 fn watermark_advanced_during_the_rpc_read_refuses_the_older_snapshot() {
-    let mut mirror = PolicyMirror::new(2, Slot(120));
+    let mut mirror = PolicyMirror::new(2, Slot(120), 4).unwrap();
     mirror.deliver(finalized(117, active(800_000, 1_000_000, 0)));
     assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
     mirror.observe(Slot(124));
@@ -239,7 +239,7 @@ fn watermark_advanced_during_the_rpc_read_refuses_the_older_snapshot() {
 
 #[test]
 fn rpc_snapshot_older_than_a_delivery_made_during_the_read_is_refused() {
-    let mut mirror = PolicyMirror::new(2, Slot(126));
+    let mut mirror = PolicyMirror::new(2, Slot(126), 4).unwrap();
     mirror.deliver(finalized(120, active(800_000, 1_000_000, 0)));
     assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
     assert_eq!(
@@ -267,7 +267,7 @@ fn rpc_snapshot_older_than_a_delivery_made_during_the_read_is_refused() {
 
 #[test]
 fn slot_regressions_are_ignored() {
-    let mut mirror = PolicyMirror::new(2, Slot(100));
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
     assert_eq!(
         mirror.deliver(finalized(100, active(800_000, 1_000_000, 0))),
         Delivery::Applied
@@ -292,7 +292,7 @@ fn slot_regressions_are_ignored() {
 
 #[test]
 fn confirmed_snapshots_never_enter_the_mirror_or_answer_a_fallback() {
-    let mut mirror = PolicyMirror::new(2, Slot(100));
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
     let confirmed = AccountSnapshot {
         commitment: Commitment::Confirmed,
         ..finalized(101, active(800_000, 1_000_000, 0))
@@ -314,7 +314,7 @@ fn confirmed_snapshots_never_enter_the_mirror_or_answer_a_fallback() {
 
 #[test]
 fn rpc_snapshot_for_another_account_is_refused() {
-    let mut mirror = PolicyMirror::new(2, Slot(100));
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
     assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
     let snapshot = AccountSnapshot {
         account: OTHER_ACCOUNT,
@@ -332,7 +332,7 @@ fn rpc_snapshot_for_another_account_is_refused() {
 
 #[test]
 fn mirror_converges_once_the_tip_is_delivered_and_observed() {
-    let mut mirror = PolicyMirror::new(1, Slot(1));
+    let mut mirror = PolicyMirror::new(1, Slot(1), 4).unwrap();
     for slot in 2..=4 {
         mirror.observe(Slot(slot));
     }
@@ -367,7 +367,7 @@ fn mirror_converges_once_the_tip_is_delivered_and_observed() {
 
 #[test]
 fn a_second_request_during_a_fallback_fails_closed() {
-    let mut mirror = PolicyMirror::new(2, Slot(100));
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
     assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
 
     assert_eq!(
@@ -382,7 +382,7 @@ fn a_second_request_during_a_fallback_fails_closed() {
 
 #[test]
 fn finishing_without_a_pending_fallback_is_refused() {
-    let mut mirror = PolicyMirror::new(2, Slot(100));
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
 
     assert_eq!(
         mirror.finish_rpc(ACCOUNT, Ok(finalized(100, PolicyState::Closed))),
@@ -396,7 +396,7 @@ fn finishing_without_a_pending_fallback_is_refused() {
 
 #[test]
 fn dropped_fallback_is_completed_as_cancelled() {
-    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100)));
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100), 4).unwrap());
     {
         let mut read = pin!(read_policy(&mirror, &Stalled, ACCOUNT));
         let mut context = Context::from_waker(Waker::noop());
@@ -442,4 +442,165 @@ fn authorize_refuses_a_closed_account_and_overcommitted_budget() {
         overcommitted.authorize(),
         Err(Refusal::CommittedExceedsAvailable { mint: MINT })
     );
+}
+
+const THIRD_ACCOUNT: Address = Address([9; 32]);
+const SECOND_MINT: Address = Address([2; 32]);
+
+fn snapshot_for(account: Address, slot: u64, state: PolicyState) -> AccountSnapshot {
+    AccountSnapshot {
+        account,
+        ..finalized(slot, state)
+    }
+}
+
+#[test]
+fn new_rejects_a_zero_watermark_and_a_zero_capacity() {
+    assert_eq!(
+        PolicyMirror::new(2, Slot(0), 4).err(),
+        Some(ConfigError::ZeroWatermark)
+    );
+    assert_eq!(
+        PolicyMirror::new(2, Slot(1), 0).err(),
+        Some(ConfigError::ZeroCapacity)
+    );
+}
+
+#[test]
+fn a_slot_zero_snapshot_is_never_fresh() {
+    let mut mirror = PolicyMirror::new(2, Slot(1), 4).unwrap();
+    assert_eq!(
+        mirror.deliver(finalized(0, active(800_000, 1_000_000, 0))),
+        Delivery::Applied
+    );
+
+    assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
+}
+
+#[test]
+fn watermark_at_the_lag_bound_is_fresh_and_one_past_it_falls_back() {
+    let mut mirror = PolicyMirror::new(2, Slot(100), 4).unwrap();
+    mirror.deliver(finalized(100, active(800_000, 1_000_000, 0)));
+    mirror.observe(Slot(102));
+
+    assert_eq!(
+        mirror.request(ACCOUNT),
+        Lookup::Served(Read::Mirror {
+            snapshot: finalized(100, active(800_000, 1_000_000, 0)),
+            watermark: Slot(102),
+        })
+    );
+
+    mirror.observe(Slot(103));
+
+    assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
+}
+
+#[test]
+fn a_full_mirror_refuses_new_accounts_and_keeps_existing_ones() {
+    let mut mirror = PolicyMirror::new(2, Slot(100), 2).unwrap();
+    assert_eq!(
+        mirror.deliver(finalized(100, active(800_000, 1_000_000, 0))),
+        Delivery::Applied
+    );
+    assert_eq!(mirror.request(OTHER_ACCOUNT), Lookup::Fallback);
+
+    assert_eq!(
+        mirror.request(THIRD_ACCOUNT),
+        Lookup::Refused(Read::Unavailable {
+            reason: Unavailable::CapacityExhausted,
+            watermark: Slot(100),
+        })
+    );
+    assert_eq!(
+        mirror.deliver(snapshot_for(THIRD_ACCOUNT, 100, PolicyState::Closed)),
+        Delivery::CapacityExhausted
+    );
+    assert_eq!(mirror.tracked(), 2);
+    assert_eq!(
+        mirror.deliver(finalized(101, PolicyState::Revoked)),
+        Delivery::Applied
+    );
+    assert_eq!(
+        mirror.finish_rpc(
+            OTHER_ACCOUNT,
+            Ok(snapshot_for(OTHER_ACCOUNT, 100, PolicyState::Closed))
+        ),
+        Read::Rpc {
+            snapshot: snapshot_for(OTHER_ACCOUNT, 100, PolicyState::Closed),
+            watermark: Slot(100),
+            divergent: false,
+        }
+    );
+}
+
+#[test]
+fn a_failed_fallback_frees_its_entry_and_finish_never_inserts() {
+    let mut mirror = PolicyMirror::new(2, Slot(100), 1).unwrap();
+
+    assert_eq!(
+        mirror.finish_rpc(ACCOUNT, Err(SourceError::Unreachable)),
+        Read::Unavailable {
+            reason: Unavailable::NoFallbackPending,
+            watermark: Slot(100),
+        }
+    );
+    assert_eq!(mirror.tracked(), 0);
+    assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
+    assert_eq!(mirror.tracked(), 1);
+    mirror.finish_rpc(ACCOUNT, Err(SourceError::Unreachable));
+    assert_eq!(mirror.tracked(), 0);
+
+    assert_eq!(mirror.request(OTHER_ACCOUNT), Lookup::Fallback);
+}
+
+#[test]
+fn authorize_refuses_a_record_with_a_duplicate_mint() {
+    let budget = |per_payment_limit| MintBudget {
+        mint: MINT,
+        per_payment_limit,
+        available: 1_000_000,
+        committed: 0,
+        settled: 0,
+    };
+    let second = MintBudget {
+        mint: SECOND_MINT,
+        ..budget(500_000)
+    };
+    let read = Read::Mirror {
+        snapshot: finalized(
+            100,
+            PolicyState::Active(PolicyRecord {
+                mints: vec![budget(800_000), second, budget(900_000)],
+                max_priority_fee_lamports: 5_000,
+            }),
+        ),
+        watermark: Slot(100),
+    };
+
+    assert_eq!(read.authorize(), Err(Refusal::DuplicateMint { mint: MINT }));
+}
+
+struct Panicking;
+
+impl PolicySource for Panicking {
+    async fn read_finalized(&self, _account: Address) -> Result<AccountSnapshot, SourceError> {
+        panic!("policy source panicked")
+    }
+}
+
+#[test]
+fn a_panicking_source_leaves_no_pending_fallback() {
+    let mirror = Mutex::new(PolicyMirror::new(2, Slot(100), 4).unwrap());
+
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut read = pin!(read_policy(&mirror, &Panicking, ACCOUNT));
+        let mut context = Context::from_waker(Waker::noop());
+        let _ = read.as_mut().poll(&mut context);
+    }));
+
+    assert!(outcome.is_err());
+    assert!(!mirror.is_poisoned());
+    assert_eq!(mirror.lock().unwrap().tracked(), 0);
+    assert_eq!(mirror.lock().unwrap().request(ACCOUNT), Lookup::Fallback);
 }
