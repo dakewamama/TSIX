@@ -39,7 +39,7 @@ The [reconciliation model](Reconciliation.tla) covers the timeout and replay rul
 
 Run the same TLC command with `Reconciliation` as the module name. TLC checks one intent with two provider attempts and two possible delivery IDs per outcome. The evidence key represents a verified result for the attempt. The model assumes terminal evidence is truthful and irreversible. Once evidence exists, observation eventually runs. An ambiguous outcome can otherwise remain unresolved indefinitely. Recording evidence, updating the attempt, and posting settlement happen atomically.
 
-Payments Core currently stores signed notifications by delivery ID. Its PostgreSQL ledger can replay the same scoped reference and entries. The service still needs to apply verified settlement evidence to intent state and the ledger in one transaction, then expose the reconciliation result. The sandbox experiment in RS-11 remains open until it verifies that path.
+Payments Core stores signed notifications by delivery ID. The RS-11 replay test in `services/payments-core/internal/intents/reconciliation_replay_test.go` drives duplicate, concurrent, conflicting, expired and out-of-order observations through the inbox, the version-checked intent transitions and the ledger in one PostgreSQL transaction, and maps each case to an action or invariant of this model. The [RS-11 record](../research/rs-11-reconciliation.md) lists the results and the open gaps: no exception queue for refused ambiguous evidence (PC-16), no authoritative failure transition, and no production component that applies verified evidence.
 
 ## Outbox order
 
