@@ -25,9 +25,10 @@ type Resolver interface {
 var nonPublic = func() []netip.Prefix {
 	var prefixes []netip.Prefix
 	for _, prefix := range []string{
-		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15",
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15",
 		"198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/32", "2001:db8::/32", "2002::/16",
+		"::/96", "::ffff:0:0:0/96", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001::/23",
+		"2001:db8::/32", "2002::/16", "3fff::/20", "5f00::/16", "fec0::/10",
 	} {
 		prefixes = append(prefixes, netip.MustParsePrefix(prefix))
 	}
@@ -35,8 +36,9 @@ var nonPublic = func() []netip.Prefix {
 }()
 
 // PublicAddr reports whether a is a global unicast address outside private,
-// shared, loopback, link-local, documentation, benchmarking, reserved and
-// IPv4-embedding ranges.
+// shared, loopback, link-local, site-local, documentation, benchmarking,
+// reserved, IETF protocol assignment (2001::/23) and IPv4-embedding ranges of
+// the IANA IPv4 and IPv6 special-purpose address registries.
 func PublicAddr(a netip.Addr) bool {
 	a = a.Unmap()
 	if !a.IsValid() || a.Zone() != "" || !a.IsGlobalUnicast() || a.IsPrivate() {
