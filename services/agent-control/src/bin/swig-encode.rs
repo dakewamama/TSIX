@@ -1,8 +1,9 @@
-//! Test-only bridge that encodes Swig instructions from JSON.
+//! Development bridge that encodes Swig instructions from JSON.
 //!
 //! The on-chain harness in `tools/scripts` feeds it instructions and submits
 //! the result, so the Rust adapter is exercised against the deployed program.
-//! The production server binary is unchanged.
+//! It is built as a separate binary of this package; the server binary does not
+//! include it.
 
 #[allow(dead_code, unused_imports)]
 #[path = "../swig/mod.rs"]
@@ -100,14 +101,15 @@ impl Input {
                 acting_role_id,
                 new_authority,
                 actions,
-            } => Ok(swig::add_authority_v1(
+            } => swig::add_authority_v1(
                 parse_pubkey(&swig)?,
                 parse_pubkey(&payer)?,
                 parse_pubkey(&acting_authority)?,
                 acting_role_id,
                 parse_pubkey(&new_authority)?,
                 &build_actions(&actions)?,
-            )),
+            )
+            .map_err(|err| format!("add_authority_v1: {err}")),
 
             Self::RemoveAuthorityV1 {
                 swig,
@@ -150,13 +152,14 @@ impl Input {
                     .into_iter()
                     .map(InnerInput::encode)
                     .collect::<Result<Vec<_>>>()?;
-                Ok(swig::sign_v2(
+                swig::sign_v2(
                     parse_pubkey(&swig)?,
                     parse_pubkey(&wallet)?,
                     parse_pubkey(&authority)?,
                     role_id,
                     &inner,
-                ))
+                )
+                .map_err(|err| format!("sign_v2: {err}"))
             }
         }
     }

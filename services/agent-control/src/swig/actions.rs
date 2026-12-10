@@ -4,9 +4,70 @@
 //! `permission: u16`, `length: u16`, `boundary: u32`, payload. The boundary is
 //! the offset just past the action in the full actions buffer.
 
-use super::Pubkey;
+use std::fmt;
+
+use super::{PdaError, Pubkey};
 
 const ACTION_HEADER_LEN: usize = 8;
+
+/// A value does not fit the width of its field in the Swig wire format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeError {
+    /// More actions than a `u8` count can hold.
+    TooManyActions { count: usize },
+    /// The encoded actions do not fit their `u16` length or `u32` boundary.
+    ActionsTooLong { len: usize },
+    /// More inner instructions than a `u8` count can hold.
+    TooManyInstructions { count: usize },
+    /// An inner instruction has more accounts than a `u8` count can hold.
+    TooManyInnerAccounts { count: usize },
+    /// An outer account index does not fit a `u8`.
+    AccountIndexOutOfRange { index: usize },
+    /// Inner instruction data does not fit its `u16` length.
+    InstructionDataTooLong { len: usize },
+    /// The compact instruction payload does not fit its `u16` length.
+    PayloadTooLong { len: usize },
+    /// A program address could not be derived.
+    Pda(PdaError),
+}
+
+impl fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooManyActions { count } => write!(f, "{count} actions exceed 255"),
+            Self::ActionsTooLong { len } => {
+                write!(f, "encoded actions of {len} bytes are too long")
+            }
+            Self::TooManyInstructions { count } => {
+                write!(f, "{count} inner instructions exceed 255")
+            }
+            Self::TooManyInnerAccounts { count } => {
+                write!(f, "{count} accounts in one inner instruction exceed 255")
+            }
+            Self::AccountIndexOutOfRange { index } => {
+                write!(f, "account index {index} exceeds 255")
+            }
+            Self::InstructionDataTooLong { len } => {
+                write!(f, "inner instruction data of {len} bytes exceeds 65535")
+            }
+            Self::PayloadTooLong { len } => {
+                write!(
+                    f,
+                    "compact instruction payload of {len} bytes exceeds 65535"
+                )
+            }
+            Self::Pda(err) => err.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for EncodeError {}
+
+impl From<PdaError> for EncodeError {
+    fn from(err: PdaError) -> Self {
+        Self::Pda(err)
+    }
+}
 
 const PERMISSION_PROGRAM: u16 = 3;
 const PERMISSION_TOKEN_LIMIT: u16 = 5;
@@ -148,24 +209,29 @@ impl Actions {
         self
     }
 
-    pub fn count(&self) -> u8 {
-        debug_assert!(self.actions.len() <= usize::from(u8::MAX));
-        self.actions.len() as u8
+    pub fn count(&self) -> Result<u8, EncodeError> {
+        u8::try_from(self.actions.len()).map_err(|_| EncodeError::TooManyActions {
+            count: self.actions.len(),
+        })
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub fn encode(&self) -> Result<Vec<u8>, EncodeError> {
         let mut data = Vec::new();
         let mut cursor = 0usize;
         for action in &self.actions {
             let payload = action.encode_payload();
             let boundary = cursor + ACTION_HEADER_LEN + payload.len();
+            let payload_len = u16::try_from(payload.len())
+                .map_err(|_| EncodeError::ActionsTooLong { len: boundary })?;
+            let boundary_field = u32::try_from(boundary)
+                .map_err(|_| EncodeError::ActionsTooLong { len: boundary })?;
             data.extend_from_slice(&action.permission().to_le_bytes());
-            data.extend_from_slice(&(payload.len() as u16).to_le_bytes());
-            data.extend_from_slice(&(boundary as u32).to_le_bytes());
+            data.extend_from_slice(&payload_len.to_le_bytes());
+            data.extend_from_slice(&boundary_field.to_le_bytes());
             data.extend_from_slice(&payload);
             cursor = boundary;
         }
-        data
+        Ok(data)
     }
 }
 
@@ -182,7 +248,7 @@ mod tests {
 
     #[test]
     fn all_is_a_single_zero_length_action() {
-        let encoded = Actions::new().all().encode();
+        let encoded = Actions::new().all().encode().expect("encode");
         assert_eq!(encoded, vec![7, 0, 0, 0, 8, 0, 0, 0]);
     }
 
@@ -191,7 +257,8 @@ mod tests {
         let encoded = Actions::new()
             .token_limit(key(WRAPPED_SOL), 100_000_000)
             .program(key(TOKEN_PROGRAM))
-            .encode();
+            .encode()
+            .expect("encode");
         let expected = hex(
             "0500280030000000069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f0000000000100e1f50500000000\
              030020005800000006ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9",
@@ -203,7 +270,8 @@ mod tests {
     fn recurring_limit_seeds_current_amount() {
         let encoded = Actions::new()
             .token_recurring_limit(key(WRAPPED_SOL), 8, 50_000_000)
-            .encode();
+            .encode()
+            .expect("encode");
         let expected = hex(
             "0600400048000000069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f00000000001\
              080000000000000080f0fa020000000080f0fa02000000000000000000000000",
@@ -215,13 +283,29 @@ mod tests {
     fn destination_limit_matches_reference_bytes() {
         let encoded = Actions::new()
             .token_destination_limit(key(WRAPPED_SOL), key(TOKEN_PROGRAM), 100_000_000)
-            .encode();
+            .encode()
+            .expect("encode");
         let expected = hex(
             "1200480050000000069b8857feab8184fb687f634618c035dac439dc1aeb3b5598a0f00000000001\
              06ddf6e1d765a193d9cbe146ceeb79ac1cb485ed5f5b37913a8cf5857eff00a9\
              00e1f50500000000",
         );
         assert_eq!(encoded, expected);
+    }
+
+    #[test]
+    fn count_rejects_more_than_255_actions() {
+        let actions = (0..256).fold(Actions::new(), |actions, _| actions.all());
+        assert_eq!(
+            actions.count(),
+            Err(EncodeError::TooManyActions { count: 256 })
+        );
+        assert_eq!(
+            (0..255)
+                .fold(Actions::new(), |actions, _| actions.all())
+                .count(),
+            Ok(255)
+        );
     }
 
     fn hex(text: &str) -> Vec<u8> {

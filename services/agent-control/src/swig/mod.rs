@@ -10,7 +10,7 @@ mod instruction;
 mod pda;
 mod pubkey;
 
-pub use actions::{Action, Actions};
+pub use actions::{Action, Actions, EncodeError};
 pub use instruction::{
     add_authority_v1, create_session_v1, create_v1, remove_authority_v1, sign_v2, AccountMeta,
     Instruction,
