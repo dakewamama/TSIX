@@ -27,7 +27,7 @@ _.path = [
   "~/.local/share/agave/v3.1.14/solana-release/bin",
 ]
 TSIX_PLATFORM_TOOLS = "v1.52"
-TSIX_SBPF_ARCH = "v0"
+TSIX_SBPF_ARCH = "v2"
 
 [tasks.setup]
 description = "Check external toolchains, install dependencies and git hooks"

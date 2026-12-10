@@ -16,7 +16,7 @@ env:
   AGAVE_VERSION: v3.1.14
   ANCHOR_VERSION: 1.2.2
   PLATFORM_TOOLS: v1.52
-  SBPF_ARCH: v0
+  SBPF_ARCH: v2
 
 jobs:
   changes:

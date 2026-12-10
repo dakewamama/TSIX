@@ -45,7 +45,7 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PLATFORM_TOOLS = "v1.52";
-const SBPF_ARCH = "v0";
+const SBPF_ARCH = "v2";
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
 
