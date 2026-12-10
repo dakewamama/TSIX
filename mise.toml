@@ -104,6 +104,10 @@ run = "pnpm -r --if-present test"
 description = "Python SDK"
 run = "uv run --all-packages pytest sdks/python"
 
+[tasks."test:ac03"]
+description = "AC-03 on-chain proof: Swig spending limit and revocation on a devnet fork (needs Surfpool)"
+run = "node tools/scripts/ac03-swig-enforcement.mjs"
+
 [tasks."test:pp03"]
 description = "PP-03 on-chain proof: Solana Subscriptions collection and keeper fee on a devnet fork (needs Surfpool)"
 run = "node tools/scripts/pp03-subscriptions.mjs"
