@@ -30,6 +30,10 @@ pnpm --dir /tmp/kora-rs05-sdk add @solana/kora@0.3.0 @solana/kit@8.6.0 @solana-p
 node docs/research/rs-05-kora.mjs --sdk-dir /tmp/kora-rs05-sdk --kora-bin /tmp/kora-rs05/target/debug/kora --url surfpool
 ```
 
+Toolchain discrepancy: the build command above overrides the toolchain with `cargo +1.98.1`, while Kora `v3.0.0` pins `nightly-2026-07-13` in `rust-toolchain.toml` and its `Dockerfile` builds with `rust:1.97`. This record does not capture which `rustc` produced the `kora` binary used for the evidence below, so the toolchain for the observed run is unconfirmed. The next rerun should record `rustc --version` alongside the results.
+
+The harness accepts `--url surfpool` (default, spawns a local Surfpool fork) or a loopback RPC URL (`127.0.0.1` or `localhost`) and refuses anything else, because it airdrops to the target RPC.
+
 Every Kora refusal is asserted via `assertKoraRefusal` in [rs-05-refusal.mjs](rs-05-refusal.mjs) (exact numeric JSON-RPC error code, `data.error_type`, and expected message substring, or HTTP status code for auth rejections). Regression unit tests for the refusal matcher live in `tools/scripts/test/rs05-refusal.test.mjs`.
 
 ## Observed test evidence
