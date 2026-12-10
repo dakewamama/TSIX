@@ -19,7 +19,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 7 | 2026-12-09 23:36:07 - 23:37:18 WAT | `7b89a3d` | Three-way ledger check, repeatable verification harness, final session sign-off | PASS (`./docs/formal/spending_authority/verify.sh` exit 0, all gates green) |
 | Step 8 | 2026-12-10 10:14:22 - 2026-12-10 10:19:50 WAT | `8c25964` | Lean 4 evaluator binary and Rust-vs-Lean differential equivalence gate | PASS (2,596 steps, 818 ok, 1,778 err, 22 distinct errors, 0 mismatches, `verify.sh` exit 0) |
 | Sync | 2026-12-10 10:30:53 WAT | `b5545a5` | Merge `main` (`a4923f3`), align ADR 0015 Accepted status, verify workspace | PASS (`verify.sh` + CI Rust checks green against `a4923f3`) |
-| RS-10 C1 | 2026-12-10 11:25:13 - 2026-12-10 11:27:01 WAT | pending (this commit) | Lean 4 RS-10 shared-exposure proofs and Swig monotonic counterexample (5 theorems, 31 total) | PASS (`lake build` 27 jobs, 31/31 axioms clean, `verify.sh` exit 0) |
+| RS-10 C1 | 2026-12-10 11:25:13 - 2026-12-10 11:27:01 WAT | `6f04b25` | Lean 4 RS-10 shared-exposure proofs and Swig monotonic counterexample (5 theorems, 31 total) | PASS (`lake build` 27 jobs, 31/31 axioms clean, `verify.sh` exit 0) |
+| RS-10 C2 | 2026-12-10 11:28:25 - 2026-12-10 11:30:19 WAT | pending (this commit) | Rust RS-10 parity + Lean differential check and RS-10 / Velon reuse decision memo | PASS (59 Rust targets, 28 RS-10 + 2,596 fuzz diff steps, `verify.sh` exit 0) |
 
 ---
 
@@ -366,3 +367,14 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 - **Commands run and results**:
   - `lake build && lake env lean SpendingAuthority/Verdict.lean` -> PASS (27 jobs, 0 errors, 0 warnings, 31/31 theorems depend only on standard Lean kernel axioms or none; `swig_monotonic_limit_burns_unspent_refund` uses zero axioms).
   - `./docs/formal/spending_authority/verify.sh` -> PASS (exit 0).
+
+### RS-10 Commit 2: Rust RS-10 Parity, Differential Oracle Check, and Velon Bridge Memo
+
+- **Start time**: `2026-12-10 11:28:25 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **End time**: `2026-12-10 11:30:19 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Deliverables added**:
+  - `crates/spending_engine/tests/rs10_shared_exposure.rs`: 5 Rust tests covering RS-10 Scenarios 1 through 3, multi-agent shared-budget contention across oversubscribed grants with revocation and expiry release, and strict step-by-step Lean differential execution (`rs10_differential_against_lean_oracle`: 28 steps, 24 ok, 4 err, 4 resets, 0 mismatches; skips cleanly when `SPENDING_AUTHORITY_LEAN_BIN` is unset).
+  - `docs/formal/spending_authority/RS10_DECISION_NOTE.md`: engineering memo tying Issue #42 (`RS-10`), Issue #44 (`RS-12`), Accepted ADR 0015, and read-only Velon reuse boundaries (ARM `0.1`, Squads/SPL adapter semantics, Cataloger sBPF execution identity, and Console action protocol).
+  - Updated `docs/formal/spending_authority/verify.mjs` to enforce strict RS-10 differential execution alongside the 2,596-step adversarial differential suite.
+- **Commands run and results**:
+  - `./docs/formal/spending_authority/verify.sh` -> PASS (exit 0: 31/31 Lean theorems, 10 Lean files with 0 `sorry`/`admit`/`axiom`, 50/50 ledger entries, `cargo fmt` PASS, `clippy -D warnings` PASS, 59 Rust test targets in CI mode + strict 2,596-step general differential + strict 28-step RS-10 differential, `programs/` untouched, `agents:check ok`, 34 files style hygiene 0 violations, all branch commits valid).
