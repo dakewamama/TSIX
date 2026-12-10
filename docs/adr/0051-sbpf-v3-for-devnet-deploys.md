@@ -38,6 +38,7 @@ This supersedes the build flag line of the ADR 0009 addendum. The rest of ADR 00
 
 - Recorded 2026-12-10 in WSL Ubuntu with Agave 3.1.14: `cargo build-sbf --tools-version v1.56 --arch v3` builds `tsix_payments` (`e_flags` 3) and its 10 LiteSVM tests pass against that build. The same flags build `tsix_agent_payments` (`e_flags` 3) and its 23 tests pass, including the REQ-18 fuzz test.
 - Machines that build programs need platform-tools v1.56. `cargo build-sbf` downloads it on first use.
+- Deploying needs an Agave 4.x CLI. The 3.1.14 CLI (solana-sbpf 0.13) refuses the V3 ELF before sending anything: with feature verification it reports the version as not enabled, and with `--skip-feature-verify` it fails with `invalid file header`. The deployer puts Agave `4.5.0-rc.1` (the devnet version, installed side by side) first on `PATH` and keeps 3.1.14 after it for `cargo build-sbf`, which the 4.5 release does not ship. Recorded 2026-12-10 on a local `4.5.0-rc.1` test validator: the V3 `tsix_payments` build deploys, and the v0 build is refused with `enabled: v3 to v3`.
 - The deployed capstone program stays v0 until someone upgrades it.
 
 ## References

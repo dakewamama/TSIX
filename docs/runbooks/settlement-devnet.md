@@ -20,7 +20,7 @@ The mint defaults to the capstone test mint in `deploy/devnet/capstone.json`. Th
 
 ## Prerequisites
 
-- WSL Ubuntu with Agave 3.1.14 first on `PATH` (`solana`, `solana-keygen`, `spl-token`, `cargo build-sbf`). Anchor is not needed.
+- WSL Ubuntu with the Agave 4.5.0-rc.1 CLI first on `PATH` and Agave 3.1.14 after it: `export PATH="$HOME/.local/share/solana/install/releases/4.5.0-rc.1/solana-release/bin:$HOME/.local/share/solana/install/releases/3.1.14/solana-release/bin:$PATH"`. Devnet accepts only SBPF V3 deploys ([ADR 0051](../adr/0051-sbpf-v3-for-devnet-deploys.md)) and the 3.1.14 CLI cannot parse a V3 ELF; the 4.5 release has no `cargo-build-sbf`, so the build still comes from 3.1.14. Anchor is not needed.
 - `pnpm install` done (the script uses `@solana/kit` from `apps/capstone-cli` to send `initialize_config`).
 - A devnet keypair file as the wallet, by default `~/.config/solana/id.json`. `initialize_config` must be signed by the upgrade authority in the script's process, so the script refuses `usb://ledger`, `prompt://` and other signer URIs at the start, before it spends any SOL.
 - About 4.5 SOL for a first deploy (program data rent plus a temporary buffer of the same size, about 2.25 SOL each for a 320 KB build). The buffer rent comes back after the deploy. The script computes the exact amount from rent and stops before deploying if the wallet has less.
