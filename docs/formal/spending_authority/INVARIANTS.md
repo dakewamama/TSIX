@@ -83,3 +83,16 @@ The Lean 4 proofs establish properties of the abstract state machine only. End-t
 - **Token-2022 compatibility**: Token-2022 mints, transfer hooks, transfer fees, and permanent delegates are explicitly rejected by protocol design.
 - **Off-chain commercial delivery**: on-chain settlement proves token movement to the pinned recipient token account, not off-chain fulfillment of goods or services.
 - **Protection against compromised active keys within policy bounds**: a compromised active agent key can still spend up to its remaining grant and policy limits to its pinned recipient until revoked, and a compromised owner key has full policy owner authority.
+
+## Agent Control Policy and Budget Invariants
+
+`properties.json` lists 21 Agent Control invariants (`AC-INV-01` to `AC-INV-21`) under `agent_control_invariants`. They cover the Swig-side budget read path in `services/agent-control/`: the policy mirror, the Swig account decoder, the Solana RPC reader, the budget endpoint and the transaction inspector. `check_ledger.mjs` fails when a referenced Rust test is not a `#[test]` or `#[tokio::test]` function in the named file, or when a referenced TLA+ name is not defined in `docs/formal/<module>.tla`.
+
+Status values:
+
+- `rust_tested_tla_modeled` (6 entries): enforced in Rust, covered by named tests, and mapped to an action or property of `docs/formal/PolicyMirror.tla` checked by TLC.
+- `rust_tested` (15 entries): enforced in Rust and covered by named tests, with no TLA+ counterpart. The model is single-account and has no authorize action, capacity bound, finalized-commitment filter or HTTP layer.
+
+None of these invariants has a Lean theorem, and `lean_theorems` is required to be empty for them. A TLC model or a Rust test is not a proof over unbounded state: the TLA+ checks cover the finite instance in `PolicyMirror.cfg` and the Rust tests cover the cases they name.
+
+Relation to the shared-budget model: the mirror's `available` and `committed` amounts (`AC-INV-08`, `AC-INV-13`) are the Swig-side view of one budget. The RS-10 result in `RS10_DECISION_NOTE.md` shows that Swig `TokenLimit` is monotonic and cannot release unspent refunds from a payment channel (`swig_monotonic_limit_burns_unspent_refund`). The per-mint limit therefore can understate headroom after a refund but is computed with checked subtraction and never exceeds `available - committed`. An active Swig authorization lock fails closed (`AC-INV-11`), which stays the safe behavior while the RS-10 question about releasable shared capacity is open. The Spending Authority state machine proven in Lean does not model the Swig counters, so this link is documentary and not a refinement proof.
