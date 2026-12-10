@@ -1,7 +1,8 @@
 # 0040. Program settlement for one-time payment intents
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-05
+- Accepted: 2026-12-10
 - Issue: [#64](https://github.com/dakewamama/TSIX/issues/64) (PP-01)
 - Deciders: Dake, Alex, Jeremy
 - Supersedes: none

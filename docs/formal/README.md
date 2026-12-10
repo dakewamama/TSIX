@@ -15,7 +15,7 @@ java -cp <path-to-tla2tools.jar> tlc2.TLC -workers 1 -metadir <temporary-state-p
 
 ## One-time payment intent settlement
 
-The [payment intent model](PaymentIntent.tla) describes the proposed transition in [ADR 0040](../adr/0040-direct-payment-intent-rail.md). A successful transaction applies the source debit, merchant and treasury credits, and paid transition atomically. Refused transactions leave the state unchanged. TLC checks two intent identifiers, two expiry values, and a three-unit payment with a one-unit fee. It checks at most one settlement per intent, conservation of the fee split, immutable terminal records, and refusal at or after expiry.
+The [payment intent model](PaymentIntent.tla) describes the transition accepted in [ADR 0040](../adr/0040-direct-payment-intent-rail.md). A successful transaction applies the source debit, merchant and treasury credits, and paid transition atomically. Refused transactions leave the state unchanged. TLC checks two intent identifiers, two expiry values, and a three-unit payment with a one-unit fee. It checks at most one settlement per intent, conservation of the fee split, immutable terminal records, and refusal at or after expiry.
 
 Use the same TLC command with `PaymentIntent` as the module name. The model abstracts away signer verification, account derivation and the token program. It does not replace tests of those implementation boundaries.
 
