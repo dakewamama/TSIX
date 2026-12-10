@@ -14,8 +14,8 @@ use solana_instruction::Instruction;
 use subscriptions::accounts::SubscriptionAuthority;
 use tsix_subscriptions::{
     cancel_subscription_instruction, init_subscription_authority_instruction,
-    subscribe_instruction, subscription_authority_pda, transfer_subscription_instruction, LivePlan,
-    PlanSpec, SubscriptionAccounts, SubscriptionSnapshot,
+    subscribe_instruction, subscription_authority_pda, transfer_subscription_instruction,
+    CycleAccounts, LivePlan, PlanSpec, SubscriptionAccounts, SubscriptionSnapshot, TokenProgram,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -54,6 +54,8 @@ enum Input {
         owner: String,
         mint: String,
         user_ata: String,
+        #[serde(default)]
+        token_program: Option<String>,
     },
     Subscribe {
         plan_data: String,
@@ -70,6 +72,8 @@ enum Input {
         caller: String,
         mint: String,
         amount: String,
+        #[serde(default)]
+        token_program: Option<String>,
     },
     CancelSubscription {
         subscriber: String,
@@ -88,9 +92,81 @@ enum Input {
     PullPlan {
         invoice_amount: String,
         keeper_fee: String,
-        period_hours: u64,
-        amount_pulled_in_period: String,
+        now: i64,
+        plan: PlanJson,
+        subscription: SubscriptionJson,
     },
+    PullCycle {
+        invoice_amount: String,
+        keeper_fee: String,
+        now: i64,
+        plan: PlanJson,
+        subscription: SubscriptionJson,
+        subscription_pda: String,
+        subscription_authority: String,
+        delegator: String,
+        delegator_ata: String,
+        merchant_ata: String,
+        keeper_ata: String,
+        caller: String,
+        #[serde(default)]
+        token_program: Option<String>,
+    },
+}
+
+/// A plan as `decode_plan` reports it.
+#[derive(Debug, Deserialize)]
+struct PlanJson {
+    owner: String,
+    plan_id: u64,
+    bump: u8,
+    mint: String,
+    amount: String,
+    period_hours: u64,
+    created_at: i64,
+    end_ts: i64,
+}
+
+impl PlanJson {
+    fn live(&self) -> Result<LivePlan> {
+        Ok(LivePlan {
+            owner: address(&self.owner)?,
+            plan_id: self.plan_id,
+            bump: self.bump,
+            mint: address(&self.mint)?,
+            amount: amount(&self.amount, "plan.amount")?,
+            period_hours: self.period_hours,
+            created_at: self.created_at,
+            end_ts: self.end_ts,
+        })
+    }
+}
+
+/// A subscription as `decode_subscription` reports it.
+#[derive(Debug, Deserialize)]
+struct SubscriptionJson {
+    amount: String,
+    period_hours: u64,
+    created_at: i64,
+    amount_pulled_in_period: String,
+    current_period_start_ts: i64,
+    expires_at_ts: i64,
+}
+
+impl SubscriptionJson {
+    fn snapshot(&self) -> Result<SubscriptionSnapshot> {
+        Ok(SubscriptionSnapshot {
+            amount: amount(&self.amount, "subscription.amount")?,
+            period_hours: self.period_hours,
+            created_at: self.created_at,
+            amount_pulled_in_period: amount(
+                &self.amount_pulled_in_period,
+                "subscription.amount_pulled_in_period",
+            )?,
+            current_period_start_ts: self.current_period_start_ts,
+            expires_at_ts: self.expires_at_ts,
+        })
+    }
 }
 
 fn run(raw: &str) -> Result<String> {
@@ -131,11 +207,16 @@ fn run(raw: &str) -> Result<String> {
             owner,
             mint,
             user_ata,
+            token_program,
         } => {
             let owner = address(&owner)?;
             let mint = address(&mint)?;
-            let instruction =
-                init_subscription_authority_instruction(owner, mint, address(&user_ata)?);
+            let instruction = init_subscription_authority_instruction(
+                owner,
+                mint,
+                address(&user_ata)?,
+                token_program_for(token_program.as_deref())?,
+            );
             json!({
                 "instruction": instruction_json(&instruction),
                 "subscription_authority": subscription_authority_pda(owner, mint).to_string(),
@@ -171,6 +252,7 @@ fn run(raw: &str) -> Result<String> {
             caller,
             mint,
             amount: amount_text,
+            token_program,
         } => {
             let accounts = SubscriptionAccounts {
                 subscription: address(&subscription)?,
@@ -181,6 +263,7 @@ fn run(raw: &str) -> Result<String> {
                 receiver_ata: address(&receiver_ata)?,
                 caller: address(&caller)?,
                 mint: address(&mint)?,
+                token_program: token_program_for(token_program.as_deref())?,
             };
             let instruction =
                 transfer_subscription_instruction(&accounts, amount(&amount_text, "amount")?);
@@ -208,6 +291,7 @@ fn run(raw: &str) -> Result<String> {
                 "amount": live.amount.to_string(),
                 "period_hours": live.period_hours,
                 "created_at": live.created_at,
+                "end_ts": live.end_ts,
             })
         }
         Input::DecodeSubscription { data } => {
@@ -215,6 +299,7 @@ fn run(raw: &str) -> Result<String> {
             json!({
                 "amount": snapshot.amount.to_string(),
                 "period_hours": snapshot.period_hours,
+                "created_at": snapshot.created_at,
                 "amount_pulled_in_period": snapshot.amount_pulled_in_period.to_string(),
                 "current_period_start_ts": snapshot.current_period_start_ts,
                 "expires_at_ts": snapshot.expires_at_ts,
@@ -232,34 +317,56 @@ fn run(raw: &str) -> Result<String> {
         Input::PullPlan {
             invoice_amount,
             keeper_fee,
-            period_hours,
-            amount_pulled_in_period,
+            now,
+            plan,
+            subscription,
         } => {
-            let mut spec = spec_for(&LivePlan {
-                owner: Address::default(),
-                plan_id: 0,
-                bump: 0,
-                mint: Address::default(),
-                amount: 0,
-                period_hours,
-                created_at: 0,
-            });
-            spec.invoice_amount = amount(&invoice_amount, "invoice_amount")?;
-            spec.keeper_fee = amount(&keeper_fee, "keeper_fee")?;
-            let snapshot = SubscriptionSnapshot {
-                amount: spec.amount_per_period().map_err(stringify)?,
-                period_hours,
-                amount_pulled_in_period: amount(
-                    &amount_pulled_in_period,
-                    "amount_pulled_in_period",
-                )?,
-                current_period_start_ts: 0,
-                expires_at_ts: 0,
-            };
-            let shares = spec.pull_plan(&snapshot).map_err(stringify)?;
+            let live = plan.live()?;
+            let spec = pull_spec(&live, &invoice_amount, &keeper_fee)?;
+            let shares = spec
+                .pull_plan(&live, &subscription.snapshot()?, now)
+                .map_err(stringify)?;
             json!({
                 "merchant": shares.merchant.to_string(),
                 "keeper": shares.keeper.to_string(),
+            })
+        }
+        Input::PullCycle {
+            invoice_amount,
+            keeper_fee,
+            now,
+            plan,
+            subscription,
+            subscription_pda,
+            subscription_authority,
+            delegator,
+            delegator_ata,
+            merchant_ata,
+            keeper_ata,
+            caller,
+            token_program,
+        } => {
+            let live = plan.live()?;
+            let spec = pull_spec(&live, &invoice_amount, &keeper_fee)?;
+            let accounts = CycleAccounts {
+                subscription: address(&subscription_pda)?,
+                plan: live.plan_pda(),
+                subscription_authority: address(&subscription_authority)?,
+                delegator: address(&delegator)?,
+                delegator_ata: address(&delegator_ata)?,
+                merchant_ata: address(&merchant_ata)?,
+                keeper_ata: address(&keeper_ata)?,
+                caller: address(&caller)?,
+                mint: live.mint,
+                token_program: token_program_for(token_program.as_deref())?,
+            };
+            let (shares, instructions) = spec
+                .pull_cycle_instructions(&live, &subscription.snapshot()?, now, &accounts)
+                .map_err(stringify)?;
+            json!({
+                "merchant": shares.merchant.to_string(),
+                "keeper": shares.keeper.to_string(),
+                "instructions": instructions.iter().map(instruction_json).collect::<Vec<_>>(),
             })
         }
     };
@@ -278,6 +385,20 @@ fn spec_for(live: &LivePlan) -> PlanSpec {
         keeper_destination: Address::new_from_array([2; 32]),
         keeper_puller: Address::new_from_array([3; 32]),
         metadata_uri: String::new(),
+    }
+}
+
+fn pull_spec(live: &LivePlan, invoice_amount: &str, keeper_fee: &str) -> Result<PlanSpec> {
+    let mut spec = spec_for(live);
+    spec.invoice_amount = amount(invoice_amount, "invoice_amount")?;
+    spec.keeper_fee = amount(keeper_fee, "keeper_fee")?;
+    Ok(spec)
+}
+
+fn token_program_for(value: Option<&str>) -> Result<TokenProgram> {
+    match value {
+        None => Ok(TokenProgram::default()),
+        Some(value) => TokenProgram::try_from(address(value)?).map_err(stringify),
     }
 }
 
@@ -346,44 +467,90 @@ mod tests {
         assert!(err.contains("invalid input"));
     }
 
+    const SYSTEM: &str = "11111111111111111111111111111111";
+    const START: i64 = 1_700_000_000;
+
+    fn pull_input(subscription_amount: &str, pulled: &str, now: i64) -> serde_json::Value {
+        json!({
+            "kind": "pull_plan",
+            "invoice_amount": "50000000",
+            "keeper_fee": "500000",
+            "now": now,
+            "plan": {
+                "owner": SYSTEM,
+                "plan_id": 1,
+                "bump": 255,
+                "mint": SYSTEM,
+                "amount": "50500000",
+                "period_hours": 1,
+                "created_at": START,
+                "end_ts": 0,
+            },
+            "subscription": {
+                "amount": subscription_amount,
+                "period_hours": 1,
+                "created_at": START,
+                "amount_pulled_in_period": pulled,
+                "current_period_start_ts": START,
+                "expires_at_ts": 0,
+            },
+        })
+    }
+
     #[test]
     fn rejects_bad_amounts() {
-        let err = run(r#"{
-            "kind":"pull_plan",
-            "invoice_amount":"1.5",
-            "keeper_fee":"0",
-            "period_hours":24,
-            "amount_pulled_in_period":"0"
-        }"#)
-        .unwrap_err();
+        let mut input = pull_input("50500000", "0", START);
+        input["invoice_amount"] = json!("1.5");
+        let err = run(&input.to_string()).unwrap_err();
         assert!(err.contains("invoice_amount"));
         assert_eq!(decode_data(DATA).unwrap(), vec![1, 2, 3]);
     }
 
     #[test]
     fn pull_plan_reports_both_shares() {
-        let output = run(r#"{
-            "kind":"pull_plan",
-            "invoice_amount":"50000000",
-            "keeper_fee":"500000",
-            "period_hours":24,
-            "amount_pulled_in_period":"0"
-        }"#)
-        .unwrap();
+        let output = run(&pull_input("50500000", "0", START).to_string()).unwrap();
         assert_eq!(output, r#"{"keeper":"500000","merchant":"50000000"}"#);
     }
 
     #[test]
     fn pull_plan_reports_the_refusal() {
-        let err = run(r#"{
-            "kind":"pull_plan",
-            "invoice_amount":"50000000",
-            "keeper_fee":"500000",
-            "period_hours":24,
-            "amount_pulled_in_period":"50500000"
-        }"#)
-        .unwrap_err();
+        let err = run(&pull_input("50500000", "50500000", START + 3_599).to_string()).unwrap_err();
         assert!(err.contains("already collected"));
+        let output = run(&pull_input("50500000", "50500000", START + 3_600).to_string()).unwrap();
+        assert_eq!(output, r#"{"keeper":"500000","merchant":"50000000"}"#);
+    }
+
+    #[test]
+    fn pull_plan_reports_a_terms_mismatch_from_the_snapshot() {
+        let err = run(&pull_input("50000000", "0", START).to_string()).unwrap_err();
+        assert!(err.contains("terms do not match"));
+    }
+
+    #[test]
+    fn pull_cycle_returns_both_transfers() {
+        let mut input = pull_input("50500000", "0", START);
+        let object = input.as_object_mut().unwrap();
+        object.insert("kind".into(), json!("pull_cycle"));
+        for field in [
+            "subscription_pda",
+            "subscription_authority",
+            "delegator",
+            "delegator_ata",
+            "merchant_ata",
+            "keeper_ata",
+            "caller",
+        ] {
+            object.insert(field.into(), json!(SYSTEM));
+        }
+        let output: serde_json::Value =
+            serde_json::from_str(&run(&input.to_string()).unwrap()).unwrap();
+        assert_eq!(output["merchant"], "50000000");
+        assert_eq!(output["keeper"], "500000");
+        assert_eq!(output["instructions"].as_array().unwrap().len(), 2);
+
+        input["token_program"] = json!(SYSTEM);
+        let err = run(&input.to_string()).unwrap_err();
+        assert!(err.contains("token program"));
     }
 
     #[test]

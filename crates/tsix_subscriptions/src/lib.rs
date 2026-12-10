@@ -3,8 +3,9 @@
 //! The adapter models the fixed keeper fee as a second destination inside the
 //! plan amount. A plan collects `invoice_amount + keeper_fee` per period: the
 //! merchant and the TSIX keeper are both whitelisted destinations, and the
-//! keeper submits one partial transfer per share. The on-chain period cap is
-//! the hard bound, so a second full collection in the same period is refused.
+//! keeper submits both shares as two transfers in one atomic transaction
+//! ([`PlanSpec::pull_cycle_instructions`]). The on-chain period cap is the hard
+//! bound, so a second full collection in the same period is refused.
 //!
 //! The module only builds instructions and evaluates on-chain state. It never
 //! signs or submits, and it is not linked into a deployed binary.
@@ -28,9 +29,48 @@ pub const MAX_PLAN_PERIOD_HOURS: u64 = 8_760;
 /// Maximum metadata URI length in the plan account.
 pub const MAX_METADATA_URI_LEN: usize = 128;
 
-/// Classic SPL Token program used by the PP-03 proof and MVP plans.
+/// Seconds per plan hour, as the program converts `period_hours`.
+pub const SECS_PER_HOUR: u64 = 3_600;
+
+/// Classic SPL Token program.
 pub const TOKEN_PROGRAM_ID: Address =
     solana_address::address!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+
+/// SPL Token-2022 program.
+pub const TOKEN_2022_PROGRAM_ID: Address =
+    solana_address::address!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb");
+
+/// The token program that owns a mint. The program refuses a transfer whose
+/// token program does not own the mint and both token accounts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TokenProgram {
+    #[default]
+    Spl,
+    Token2022,
+}
+
+impl TokenProgram {
+    pub const fn id(self) -> Address {
+        match self {
+            Self::Spl => TOKEN_PROGRAM_ID,
+            Self::Token2022 => TOKEN_2022_PROGRAM_ID,
+        }
+    }
+}
+
+impl TryFrom<Address> for TokenProgram {
+    type Error = PlanError;
+
+    fn try_from(id: Address) -> Result<Self, Self::Error> {
+        if id == TOKEN_PROGRAM_ID {
+            Ok(Self::Spl)
+        } else if id == TOKEN_2022_PROGRAM_ID {
+            Ok(Self::Token2022)
+        } else {
+            Err(PlanError::UnsupportedTokenProgram)
+        }
+    }
+}
 
 /// The two shares of one full billing cycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +80,10 @@ pub struct PlanShares {
 }
 
 impl PlanShares {
-    pub const fn total(self) -> u64 {
-        self.merchant + self.keeper
+    pub fn total(self) -> Result<u64, PlanError> {
+        self.merchant
+            .checked_add(self.keeper)
+            .ok_or(PlanError::AmountOverflow)
     }
 }
 
@@ -121,27 +163,80 @@ impl PlanSpec {
 
     /// Full-cycle policy: collect the invoice and the fee, or collect nothing.
     /// This is what keeps an invoice from being split across two collections.
-    pub fn pull_plan(&self, snapshot: &SubscriptionSnapshot) -> Result<PlanShares, PullError> {
-        let shares = self.shares().map_err(|_| PullError::TermsMismatch)?;
-        if snapshot.amount != shares.total() || snapshot.period_hours != self.period_hours {
+    ///
+    /// `now` is the cluster `Clock::unix_timestamp` the pull will execute at.
+    /// The checks follow `TransferSubscription` in the order the program runs
+    /// them, so a pull this refuses is one the program would refuse or one that
+    /// would leave the period half collected.
+    pub fn pull_plan(
+        &self,
+        live: &LivePlan,
+        snapshot: &SubscriptionSnapshot,
+        now: i64,
+    ) -> Result<PlanShares, PullError> {
+        let shares = self.shares()?;
+        let total = shares.total()?;
+        if live.mint != self.mint || live.amount != total || live.period_hours != self.period_hours
+        {
             return Err(PullError::TermsMismatch);
         }
-        let remaining = shares
-            .total()
-            .saturating_sub(snapshot.amount_pulled_in_period);
+        if live.end_ts != 0 && now > live.end_ts {
+            return Err(PullError::PlanExpired);
+        }
+        if snapshot.created_at != live.created_at
+            || snapshot.amount != live.amount
+            || snapshot.period_hours != live.period_hours
+        {
+            return Err(PullError::TermsMismatch);
+        }
+        if snapshot.expires_at_ts != 0 && now >= snapshot.expires_at_ts {
+            return Err(PullError::SubscriptionCancelled);
+        }
+        let period = snapshot.period_at(live.end_ts, now)?;
+        let remaining = snapshot
+            .amount
+            .checked_sub(period.amount_pulled)
+            .ok_or(PullError::PulledExceedsAmount)?;
         if remaining == 0 {
             return Err(PullError::PeriodExhausted);
         }
-        if remaining < shares.total() {
+        if remaining < total {
             return Err(PullError::PartialPeriod { remaining });
         }
         Ok(shares)
+    }
+
+    /// Both shares of one cycle as two transfers for a single transaction.
+    /// Sent together they land or fail together, so a failure cannot leave a
+    /// half-collected period that [`Self::pull_plan`] would then refuse.
+    pub fn pull_cycle_instructions(
+        &self,
+        live: &LivePlan,
+        snapshot: &SubscriptionSnapshot,
+        now: i64,
+        accounts: &CycleAccounts,
+    ) -> Result<(PlanShares, [Instruction; 2]), PullError> {
+        let shares = self.pull_plan(live, snapshot, now)?;
+        if accounts.plan != live.plan_pda() || accounts.mint != live.mint {
+            return Err(PullError::TermsMismatch);
+        }
+        let merchant = transfer_subscription_instruction(
+            &accounts.share(accounts.merchant_ata),
+            shares.merchant,
+        );
+        let keeper =
+            transfer_subscription_instruction(&accounts.share(accounts.keeper_ata), shares.keeper);
+        Ok((shares, [merchant, keeper]))
     }
 
     fn validate(&self) -> Result<(), PlanError> {
         if self.invoice_amount == 0 {
             return Err(PlanError::ZeroInvoice);
         }
+        if self.keeper_fee == 0 {
+            return Err(PlanError::ZeroKeeperFee);
+        }
+        self.amount_per_period()?;
         if self.period_hours == 0 || self.period_hours > MAX_PLAN_PERIOD_HOURS {
             return Err(PlanError::InvalidPeriod);
         }
@@ -165,6 +260,7 @@ pub struct LivePlan {
     pub amount: u64,
     pub period_hours: u64,
     pub created_at: i64,
+    pub end_ts: i64,
 }
 
 impl LivePlan {
@@ -179,6 +275,7 @@ impl LivePlan {
             amount: plan.data.terms.amount,
             period_hours: plan.data.terms.period_hours,
             created_at: plan.data.terms.created_at,
+            end_ts: plan.data.end_ts,
         })
     }
 
@@ -192,6 +289,7 @@ impl LivePlan {
 pub struct SubscriptionSnapshot {
     pub amount: u64,
     pub period_hours: u64,
+    pub created_at: i64,
     pub amount_pulled_in_period: u64,
     pub current_period_start_ts: i64,
     pub expires_at_ts: i64,
@@ -204,11 +302,80 @@ impl SubscriptionSnapshot {
         Ok(Self {
             amount: subscription.terms.amount,
             period_hours: subscription.terms.period_hours,
+            created_at: subscription.terms.created_at,
             amount_pulled_in_period: subscription.amount_pulled_in_period,
             current_period_start_ts: subscription.current_period_start_ts,
             expires_at_ts: subscription.expires_at_ts,
         })
     }
+
+    /// The period the program will bill at `now`, after its own rollover.
+    ///
+    /// Mirrors `validate_recurring_transfer` in program-v0.5.0: whole elapsed
+    /// periods are skipped in one step and the pulled amount resets, and with a
+    /// finite plan `end_ts` the start never advances to or past it.
+    pub fn period_at(&self, plan_end_ts: i64, now: i64) -> Result<BillingPeriod, PullError> {
+        let period_length = self
+            .period_hours
+            .checked_mul(SECS_PER_HOUR)
+            .ok_or(PullError::ArithmeticOverflow)?;
+        let period_length = i64::try_from(period_length).map_err(|_| PullError::InvalidPeriod)?;
+        if period_length == 0 {
+            return Err(PullError::InvalidPeriod);
+        }
+        let current = BillingPeriod {
+            start_ts: self.current_period_start_ts,
+            amount_pulled: self.amount_pulled_in_period,
+        };
+        if now < current.start_ts {
+            return Err(PullError::NotStarted);
+        }
+        let elapsed = now
+            .checked_sub(current.start_ts)
+            .ok_or(PullError::ArithmeticOverflow)?;
+        if elapsed < period_length {
+            return Ok(current);
+        }
+        let candidate = advance(current.start_ts, elapsed, period_length)?;
+        if plan_end_ts == 0 || candidate < plan_end_ts {
+            return Ok(BillingPeriod {
+                start_ts: candidate,
+                amount_pulled: 0,
+            });
+        }
+        let last_billable = plan_end_ts
+            .checked_sub(1)
+            .ok_or(PullError::ArithmeticOverflow)?;
+        if last_billable < current.start_ts {
+            return Ok(current);
+        }
+        let span = last_billable
+            .checked_sub(current.start_ts)
+            .ok_or(PullError::ArithmeticOverflow)?;
+        let last_start = advance(current.start_ts, span, period_length)?;
+        if last_start > current.start_ts {
+            return Ok(BillingPeriod {
+                start_ts: last_start,
+                amount_pulled: 0,
+            });
+        }
+        Ok(current)
+    }
+}
+
+fn advance(start: i64, span: i64, period_length: i64) -> Result<i64, PullError> {
+    span.checked_div(period_length)
+        .ok_or(PullError::InvalidPeriod)?
+        .checked_mul(period_length)
+        .and_then(|increment| start.checked_add(increment))
+        .ok_or(PullError::ArithmeticOverflow)
+}
+
+/// The billing period a pull at a given time falls into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BillingPeriod {
+    pub start_ts: i64,
+    pub amount_pulled: u64,
 }
 
 /// The accounts a keeper needs to pull one share.
@@ -222,6 +389,38 @@ pub struct SubscriptionAccounts {
     pub receiver_ata: Address,
     pub caller: Address,
     pub mint: Address,
+    pub token_program: TokenProgram,
+}
+
+/// The accounts a keeper needs to pull both shares of one cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CycleAccounts {
+    pub subscription: Address,
+    pub plan: Address,
+    pub subscription_authority: Address,
+    pub delegator: Address,
+    pub delegator_ata: Address,
+    pub merchant_ata: Address,
+    pub keeper_ata: Address,
+    pub caller: Address,
+    pub mint: Address,
+    pub token_program: TokenProgram,
+}
+
+impl CycleAccounts {
+    fn share(&self, receiver_ata: Address) -> SubscriptionAccounts {
+        SubscriptionAccounts {
+            subscription: self.subscription,
+            plan: self.plan,
+            subscription_authority: self.subscription_authority,
+            delegator: self.delegator,
+            delegator_ata: self.delegator_ata,
+            receiver_ata,
+            caller: self.caller,
+            mint: self.mint,
+            token_program: self.token_program,
+        }
+    }
 }
 
 /// Initializes the subscriber's `SubscriptionAuthority` for one mint.
@@ -229,6 +428,7 @@ pub fn init_subscription_authority_instruction(
     owner: Address,
     mint: Address,
     user_ata: Address,
+    token_program: TokenProgram,
 ) -> Instruction {
     let (subscription_authority, _) = SubscriptionAuthority::find_pda(&owner, &mint);
     let mut builder = InitSubscriptionAuthorityBuilder::new();
@@ -237,7 +437,7 @@ pub fn init_subscription_authority_instruction(
         .subscription_authority(subscription_authority)
         .token_mint(mint)
         .user_ata(user_ata)
-        .token_program(TOKEN_PROGRAM_ID);
+        .token_program(token_program.id());
     builder.instruction()
 }
 
@@ -302,7 +502,7 @@ pub fn transfer_subscription_instruction(
         .receiver_ata(accounts.receiver_ata)
         .caller(accounts.caller)
         .token_mint(accounts.mint)
-        .token_program(TOKEN_PROGRAM_ID)
+        .token_program(accounts.token_program.id())
         .event_authority(EventAuthority::find_pda().0)
         .self_program(SUBSCRIPTIONS_ID)
         .transfer_data(TransferData {
@@ -333,6 +533,8 @@ pub fn cancel_subscription_instruction(
 pub enum PlanError {
     #[error("invoice amount must be greater than zero")]
     ZeroInvoice,
+    #[error("keeper fee must be greater than zero")]
+    ZeroKeeperFee,
     #[error("plan amount overflow")]
     AmountOverflow,
     #[error("period hours must be between 1 and 8760")]
@@ -341,6 +543,8 @@ pub enum PlanError {
     MetadataTooLong,
     #[error("merchant and keeper destinations must differ")]
     DuplicateDestinations,
+    #[error("token program is neither SPL Token nor Token-2022")]
+    UnsupportedTokenProgram,
     #[error("live plan does not match the planned terms")]
     LivePlanMismatch,
     #[error("encoded account is invalid: {0}")]
@@ -349,8 +553,22 @@ pub enum PlanError {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum PullError {
+    #[error(transparent)]
+    Plan(#[from] PlanError),
     #[error("subscription terms do not match the plan")]
     TermsMismatch,
+    #[error("plan has expired")]
+    PlanExpired,
+    #[error("subscription cancelled and past its last period")]
+    SubscriptionCancelled,
+    #[error("subscription period has not started")]
+    NotStarted,
+    #[error("period hours do not convert to a valid period length")]
+    InvalidPeriod,
+    #[error("amount pulled in period exceeds the period amount")]
+    PulledExceedsAmount,
+    #[error("period arithmetic overflow")]
+    ArithmeticOverflow,
     #[error("subscription has already collected for this period")]
     PeriodExhausted,
     #[error("subscription has only {remaining} base units left this period")]
@@ -389,16 +607,36 @@ mod tests {
             amount: 50_500_000,
             period_hours: 24,
             created_at: 1_700_000_000,
+            end_ts: 0,
         }
     }
+
+    const START: i64 = 1_700_000_000;
+    const DAY: i64 = 86_400;
 
     fn snapshot(pulled: u64) -> SubscriptionSnapshot {
         SubscriptionSnapshot {
             amount: 50_500_000,
             period_hours: 24,
+            created_at: 1_700_000_000,
             amount_pulled_in_period: pulled,
-            current_period_start_ts: 1_700_000_000,
+            current_period_start_ts: START,
             expires_at_ts: 0,
+        }
+    }
+
+    fn cycle_accounts() -> CycleAccounts {
+        CycleAccounts {
+            subscription: addr(10),
+            plan: spec().plan_pda(),
+            subscription_authority: addr(12),
+            delegator: addr(13),
+            delegator_ata: addr(14),
+            merchant_ata: addr(15),
+            keeper_ata: addr(17),
+            caller: addr(5),
+            mint: addr(2),
+            token_program: TokenProgram::Spl,
         }
     }
 
@@ -458,26 +696,259 @@ mod tests {
     }
 
     #[test]
-    fn pull_plan_collects_the_full_cycle_or_nothing() {
+    fn plan_validation_rejects_zero_keeper_fee() {
+        let mut zero = spec();
+        zero.keeper_fee = 0;
+        assert_eq!(zero.plan_data(), Err(PlanError::ZeroKeeperFee));
+        assert_eq!(zero.shares(), Err(PlanError::ZeroKeeperFee));
+    }
+
+    #[test]
+    fn plan_validation_rejects_overflow_at_u64_max() {
+        let mut max = spec();
+        max.invoice_amount = u64::MAX;
+        max.keeper_fee = 1;
+        assert_eq!(max.shares(), Err(PlanError::AmountOverflow));
+        assert_eq!(max.plan_data(), Err(PlanError::AmountOverflow));
         assert_eq!(
-            spec().pull_plan(&snapshot(0)).unwrap(),
+            max.pull_plan(&live(), &snapshot(0), START),
+            Err(PullError::Plan(PlanError::AmountOverflow))
+        );
+
+        let shares = PlanShares {
+            merchant: u64::MAX,
+            keeper: 1,
+        };
+        assert_eq!(shares.total(), Err(PlanError::AmountOverflow));
+        assert_eq!(
+            PlanShares {
+                merchant: u64::MAX - 1,
+                keeper: 1,
+            }
+            .total(),
+            Ok(u64::MAX)
+        );
+    }
+
+    #[test]
+    fn pull_plan_collects_the_full_cycle_or_nothing() {
+        let now = START + 60;
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(0), now).unwrap(),
             spec().shares().unwrap()
         );
         assert_eq!(
-            spec().pull_plan(&snapshot(50_500_000)),
+            spec().pull_plan(&live(), &snapshot(50_500_000), now),
             Err(PullError::PeriodExhausted)
         );
         assert_eq!(
-            spec().pull_plan(&snapshot(50_000_000)),
+            spec().pull_plan(&live(), &snapshot(50_000_000), now),
             Err(PullError::PartialPeriod { remaining: 500_000 })
         );
+    }
+
+    #[test]
+    fn pull_plan_refuses_an_exhausted_period_until_the_last_second() {
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(50_500_000), START + DAY - 1),
+            Err(PullError::PeriodExhausted)
+        );
+    }
+
+    #[test]
+    fn pull_plan_allows_the_first_second_of_the_next_period() {
+        let now = START + DAY;
+        assert_eq!(
+            snapshot(50_500_000).period_at(0, now).unwrap(),
+            BillingPeriod {
+                start_ts: START + DAY,
+                amount_pulled: 0,
+            }
+        );
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(50_500_000), now),
+            Ok(spec().shares().unwrap())
+        );
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(50_000_000), now),
+            Ok(spec().shares().unwrap())
+        );
+    }
+
+    #[test]
+    fn pull_plan_skips_whole_periods_after_a_gap() {
+        let now = START + 3 * DAY + 7_200;
+        assert_eq!(
+            snapshot(50_500_000).period_at(0, now).unwrap(),
+            BillingPeriod {
+                start_ts: START + 3 * DAY,
+                amount_pulled: 0,
+            }
+        );
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(50_500_000), now),
+            Ok(spec().shares().unwrap())
+        );
+    }
+
+    #[test]
+    fn period_never_advances_to_or_past_the_plan_end() {
+        let end = START + 2 * DAY;
+        assert_eq!(
+            snapshot(50_500_000).period_at(end, end).unwrap(),
+            BillingPeriod {
+                start_ts: START + DAY,
+                amount_pulled: 0,
+            }
+        );
+        let mut ending = live();
+        ending.end_ts = end;
+        assert_eq!(
+            spec().pull_plan(&ending, &snapshot(50_500_000), end),
+            Ok(spec().shares().unwrap())
+        );
+        assert_eq!(
+            spec().pull_plan(&ending, &snapshot(0), end + 1),
+            Err(PullError::PlanExpired)
+        );
+    }
+
+    #[test]
+    fn pull_plan_refuses_after_cancellation_expires() {
+        let mut cancelled = snapshot(0);
+        cancelled.expires_at_ts = START + DAY;
+        assert_eq!(
+            spec().pull_plan(&live(), &cancelled, START + DAY - 1),
+            Ok(spec().shares().unwrap())
+        );
+        assert_eq!(
+            spec().pull_plan(&live(), &cancelled, START + DAY),
+            Err(PullError::SubscriptionCancelled)
+        );
+    }
+
+    #[test]
+    fn pull_plan_refuses_before_the_period_starts() {
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(0), START - 1),
+            Err(PullError::NotStarted)
+        );
+    }
+
+    #[test]
+    fn pull_plan_reports_pulled_above_the_period_amount() {
+        assert_eq!(
+            spec().pull_plan(&live(), &snapshot(u64::MAX), START),
+            Err(PullError::PulledExceedsAmount)
+        );
+    }
+
+    #[test]
+    fn period_at_reports_overflow_instead_of_wrapping() {
+        let mut huge = snapshot(0);
+        huge.period_hours = u64::MAX;
+        assert_eq!(huge.period_at(0, START), Err(PullError::ArithmeticOverflow));
+
+        let mut late = snapshot(0);
+        late.period_hours = 1;
+        late.current_period_start_ts = i64::MAX - 3_600;
+        assert_eq!(
+            late.period_at(0, i64::MAX),
+            Ok(BillingPeriod {
+                start_ts: i64::MAX,
+                amount_pulled: 0,
+            })
+        );
+
+        let mut too_long = snapshot(0);
+        too_long.period_hours = u64::MAX / SECS_PER_HOUR;
+        assert_eq!(too_long.period_at(0, START), Err(PullError::InvalidPeriod));
     }
 
     #[test]
     fn pull_plan_rejects_mismatched_terms() {
         let mut wrong = snapshot(0);
         wrong.period_hours = 1;
-        assert_eq!(spec().pull_plan(&wrong), Err(PullError::TermsMismatch));
+        assert_eq!(
+            spec().pull_plan(&live(), &wrong, START),
+            Err(PullError::TermsMismatch)
+        );
+
+        let mut stale = snapshot(0);
+        stale.created_at += 1;
+        assert_eq!(
+            spec().pull_plan(&live(), &stale, START),
+            Err(PullError::TermsMismatch)
+        );
+
+        let mut repriced = live();
+        repriced.amount += 1;
+        assert_eq!(
+            spec().pull_plan(&repriced, &snapshot(0), START),
+            Err(PullError::TermsMismatch)
+        );
+    }
+
+    #[test]
+    fn pull_cycle_builds_both_transfers_for_one_transaction() {
+        let (shares, [merchant, keeper]) = spec()
+            .pull_cycle_instructions(&live(), &snapshot(0), START, &cycle_accounts())
+            .unwrap();
+        assert_eq!(shares, spec().shares().unwrap());
+        assert_eq!(merchant.program_id, SUBSCRIPTIONS_ID);
+        assert_eq!(merchant.accounts[4].pubkey, addr(15));
+        assert_eq!(keeper.accounts[4].pubkey, addr(17));
+        assert_eq!(merchant.accounts[7].pubkey, TOKEN_PROGRAM_ID);
+        assert_eq!(&merchant.data[1..9], &50_000_000u64.to_le_bytes());
+        assert_eq!(&keeper.data[1..9], &500_000u64.to_le_bytes());
+
+        assert_eq!(
+            spec().pull_cycle_instructions(
+                &live(),
+                &snapshot(50_000_000),
+                START,
+                &cycle_accounts()
+            ),
+            Err(PullError::PartialPeriod { remaining: 500_000 })
+        );
+
+        let mut wrong_plan = cycle_accounts();
+        wrong_plan.plan = addr(11);
+        assert_eq!(
+            spec().pull_cycle_instructions(&live(), &snapshot(0), START, &wrong_plan),
+            Err(PullError::TermsMismatch)
+        );
+    }
+
+    #[test]
+    fn token_program_is_chosen_per_mint() {
+        assert_eq!(TokenProgram::default().id(), TOKEN_PROGRAM_ID);
+        assert_eq!(
+            TokenProgram::try_from(TOKEN_2022_PROGRAM_ID),
+            Ok(TokenProgram::Token2022)
+        );
+        assert_eq!(
+            TokenProgram::try_from(addr(9)),
+            Err(PlanError::UnsupportedTokenProgram)
+        );
+
+        let init = init_subscription_authority_instruction(
+            addr(6),
+            addr(2),
+            addr(14),
+            TokenProgram::Token2022,
+        );
+        assert!(init
+            .accounts
+            .iter()
+            .any(|account| account.pubkey == TOKEN_2022_PROGRAM_ID));
+
+        let mut accounts = cycle_accounts();
+        accounts.token_program = TokenProgram::Token2022;
+        let (_, [merchant, _]) = spec()
+            .pull_cycle_instructions(&live(), &snapshot(0), START, &accounts)
+            .unwrap();
+        assert_eq!(merchant.accounts[7].pubkey, TOKEN_2022_PROGRAM_ID);
     }
 
     #[test]
@@ -508,6 +979,7 @@ mod tests {
             receiver_ata: addr(15),
             caller: addr(16),
             mint: addr(2),
+            token_program: TokenProgram::Spl,
         };
         let transfer = transfer_subscription_instruction(&accounts, 50_000_000);
         assert_eq!(transfer.program_id, SUBSCRIPTIONS_ID);
