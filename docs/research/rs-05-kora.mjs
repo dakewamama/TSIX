@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { assertKoraRefusal } from "./rs-05-refusal.mjs";
+import { assertKoraRefusal, resolveLocalRpcUrl } from "./rs-05-refusal.mjs";
 
 const DECIMALS = 6;
 const SURFPOOL_RPC_PORT = 18997;
@@ -45,6 +45,13 @@ const { values } = parseArgs({
     url: { type: "string", default: "surfpool" },
   },
 });
+
+try {
+  resolveLocalRpcUrl(values.url);
+} catch (err) {
+  console.error(err.message);
+  process.exit(2);
+}
 
 const sdkDir = resolve(values["sdk-dir"]);
 if (!existsSync(join(sdkDir, "package.json"))) {
@@ -442,9 +449,6 @@ enabled = []
 
 [kora.bundle]
 enabled = false
-
-[kora.bundle.jito]
-block_engine_url = "https://mainnet.block-engine.jito.wtf"
 `;
   writeFileSync(path, content, "utf8");
 }

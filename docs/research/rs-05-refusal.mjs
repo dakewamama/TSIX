@@ -49,3 +49,23 @@ export function assertKoraRefusal(thrown, expected) {
     );
   }
 }
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+// The harness airdrops to whatever RPC it is pointed at, so it only accepts
+// the managed Surfpool fork or a loopback validator.
+export function resolveLocalRpcUrl(url) {
+  if (url === "surfpool") return url;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`Refusing --url ${JSON.stringify(url)}: expected "surfpool" or a loopback http(s) URL`);
+  }
+  if (!["http:", "https:"].includes(parsed.protocol) || !LOOPBACK_HOSTS.has(parsed.hostname)) {
+    throw new Error(
+      `Refusing --url ${JSON.stringify(url)}: only "surfpool" or a loopback URL (127.0.0.1, localhost) is allowed`,
+    );
+  }
+  return url;
+}

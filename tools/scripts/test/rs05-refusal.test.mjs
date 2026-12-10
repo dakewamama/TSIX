@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertKoraRefusal, refusalFromKoraError } from "../../../docs/research/rs-05-refusal.mjs";
+import { assertKoraRefusal, refusalFromKoraError, resolveLocalRpcUrl } from "../../../docs/research/rs-05-refusal.mjs";
 
 test("a generic network error does not match a Kora JSON-RPC refusal", () => {
   const err = new Error("fetch failed");
@@ -65,4 +65,20 @@ test("refusalFromKoraError captures HTTP status rejections separately from JSON-
   });
   assertKoraRefusal(httpErr, { httpStatus: 401 });
   assert.throws(() => assertKoraRefusal(httpErr, { httpStatus: 403 }), /Expected HTTP status 403/);
+});
+
+test("resolveLocalRpcUrl accepts surfpool and loopback URLs only", () => {
+  assert.equal(resolveLocalRpcUrl("surfpool"), "surfpool");
+  assert.equal(resolveLocalRpcUrl("http://127.0.0.1:8899"), "http://127.0.0.1:8899");
+  assert.equal(resolveLocalRpcUrl("http://localhost:8899"), "http://localhost:8899");
+  for (const url of [
+    "https://api.devnet.solana.com",
+    "https://api.mainnet-beta.solana.com",
+    "http://127.0.0.1.example.com:8899",
+    "http://10.0.0.5:8899",
+    "ws://127.0.0.1:8900",
+    "not a url",
+  ]) {
+    assert.throws(() => resolveLocalRpcUrl(url), /Refusing --url/, url);
+  }
 });
