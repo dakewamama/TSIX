@@ -56,4 +56,28 @@ A settlement signature can confirm at most one intent. Migration 9 enforces this
 
 Creation stores the intent, its `payment_intent.created` outbox event and the relay job in the idempotency transaction. Each merchant, key mode and idempotency key creates at most one intent. A key reused after its 24 hour replay window returns HTTP 422 `idempotency_key_reused`.
 
-Both intent endpoints return HTTP 501 when the intent, outbox or River tables are absent. The remaining API routes can start against a compatible earlier schema, so the startup minimum stays at migration 4. This release does not run the outbox relay, so relay jobs wait in `river_job` until a release adds the worker.
+Both intent endpoints return HTTP 501 when the intent, outbox or River tables are absent. The remaining API routes can start against a compatible earlier schema, so the startup minimum stays at migration 4.
+
+## Provision merchant webhooks
+
+Migration 10 adds `payments_webhooks.endpoints` and `payments_webhooks.deliveries`, tenant columns on `payments_outbox.events`, and the `webhooks:read` and `webhooks:write` API key scopes. Apply it and these grants, as the migration owner, before starting a release that runs the job worker. The job, outbox and intent grants above are also required.
+
+```sql
+GRANT USAGE ON SCHEMA payments_webhooks TO payments_core_runtime;
+GRANT SELECT, INSERT ON payments_webhooks.endpoints TO payments_core_runtime;
+GRANT UPDATE (disabled_at) ON payments_webhooks.endpoints TO payments_core_runtime;
+GRANT SELECT, INSERT ON payments_webhooks.deliveries TO payments_core_runtime;
+GRANT UPDATE (status, attempts, last_attempt_at, last_response_status, last_error, completed_at)
+    ON payments_webhooks.deliveries TO payments_core_runtime;
+GRANT USAGE ON SEQUENCE payments_webhooks.deliveries_delivery_id_seq TO payments_core_runtime;
+```
+
+The worker uses the River grants above: it updates and deletes `river_job` rows, elects a leader in `river_leader` and reads `river_queue`. Disabling an endpoint is the only endpoint update, so the runtime role gets `UPDATE` on `disabled_at` alone.
+
+Set `PAYMENTS_CORE_WEBHOOK_ENCRYPTION_KEY` to 32 random bytes in base64. Endpoint signing secrets are stored only as AES-256-GCM ciphertext under this key, bound to the endpoint ID. Losing the key makes every stored secret unreadable, so keep it in the secret store with the database credentials. Without the key the webhook routes return HTTP 501. Key rotation is not supported yet.
+
+The job worker starts when the database is reachable at startup and its schema is clean at migration 10 or later. It runs the outbox relay, the webhook deliveries and a sweeper once a minute. On an older schema the service logs a warning, keeps the client insert-only, and jobs wait in `river_job`; restart after migrating. The API startup minimum stays at migration 4 because every route already answers 501 when its tables are absent, and an older schema should keep serving intents and the inbox during a staged rollout. The worker has its own minimum instead (`migrations.WorkerVersion`).
+
+Deliveries retry for about 72 hours over 15 attempts. A delivery that uses every attempt is marked `failed` and the endpoint's next event for the same object proceeds. The sweeper logs at error level `re-armed outbox relays that River discarded` and `recovered webhook deliveries without a live job`; alert on both. Merchants see failed deliveries with `GET /v1/webhook_endpoints/{endpoint_id}/deliveries` and resend one with `POST /v1/webhook_deliveries/{delivery_id}/replay`.
+
+Rolling back migration 10 deletes every endpoint, secret and delivery record, removes the webhook scopes from API keys and deletes keys left without a scope.
