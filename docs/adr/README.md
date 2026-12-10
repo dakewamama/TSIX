@@ -22,7 +22,7 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0013](0013-river-outbox-no-broker.md) | River jobs and transactional outbox instead of a message broker | Accepted | Dake | PC-07 |
 | [0014](0014-ledger-postgres-vs-formance.md) | Ledger: Postgres double-entry versus Formance | Accepted | Dake | RS-07 |
 | [0015](0015-agent-enforcement-swig-vs-vault.md) | Agent spending enforcement: Swig versus custom tsix_agent_vault | Accepted | Jeremy | RS-01 |
-| [0016](0016-recurring-subscriptions-vs-custom.md) | Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority | Proposed (decided by RS-02) | Jeremy | RS-02 |
+| [0016](0016-recurring-subscriptions-vs-custom.md) | Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority | Accepted | Jeremy | RS-02 |
 | [0017](0017-routing-hyperswitch-vs-go.md) | Routing: Hyperswitch versus the Go routing engine | Proposed (decided by RS-06) | Dake | RS-06 |
 | [0018](0018-agent-payment-protocols.md) | Agent payment protocols: Pay Kit reuse versus own x402 facilitator; AP2 deferred | Proposed (decided by RS-04) | Alex | RS-04 |
 | [0019](0019-mcp-server-design.md) | MCP server: stateless Streamable HTTP, OAuth resource server, no keys | Accepted | Alex | AP-04 |
@@ -51,3 +51,6 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0043](0043-mcp-stdio-read-credential.md) | MCP stdio read tool uses a merchant read key | Accepted | Alex | AP-04 |
 | [0044](0044-mcp-http-oauth-resource-server.md) | MCP Streamable HTTP as an OAuth resource server | Accepted | Alex | AP-05 |
 | [0045](0045-payments-rate-limits-and-tracing.md) | Payments Core rate limits and tracing | Accepted | Dake | PC-19 |
+| [0046](0046-kora-fee-payer-relayer.md) | Fee payment and relayer: Kora sidecar versus custom payments-core relayer | Proposed | Jeremy | RS-05 |
+| [0047](0047-payment-channels-metered-sessions.md) | Payment Channels v1 for metered sessions and shared exposure experiments | Proposed | Jeremy | RS-03 |
+>>>>>>> origin/main
