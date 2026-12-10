@@ -36,6 +36,11 @@ const (
 // it never shares state with the fresh-database migration test.
 func intentDatabase(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	return migratedDatabase(t, "payments_intent_api_test")
+}
+
+func migratedDatabase(t *testing.T, name string) *pgxpool.Pool {
+	t.Helper()
 	dsn := os.Getenv("PAYMENTS_MIGRATION_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("requires PAYMENTS_MIGRATION_TEST_DATABASE_URL")
@@ -46,7 +51,6 @@ func intentDatabase(t *testing.T) *pgxpool.Pool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const name = "payments_intent_api_test"
 	drop := func() {
 		if _, err := admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
 			t.Error(err)
@@ -170,15 +174,17 @@ func TestCreatePaymentIntentPersistsExactTermsAndReplays(t *testing.T) {
 	if amount != maxU64 || merchant != "merchant-a" || mode != "test" || key != "order-1" || status != "requires_payment" {
 		t.Fatalf("stored row = %s %s %s %s %s", amount, merchant, mode, key, status)
 	}
-	var eventType, eventID, eventAmount, eventOrg string
+	var eventType, eventID, eventAmount, eventOrg, eventMerchant, eventMode string
 	var sequence int64
-	if err := pool.QueryRow(ctx, `SELECT event_type, sequence, payload->>'id', payload->'data'->>'amount', payload->'data'->>'organization_id'
+	if err := pool.QueryRow(ctx, `SELECT event_type, sequence, payload->>'id', payload->'data'->>'amount', payload->'data'->>'organization_id',
+		merchant_id, key_mode
 		FROM payments_outbox.events WHERE aggregate_type = 'payment_intent' AND aggregate_id = $1`, id).
-		Scan(&eventType, &sequence, &eventID, &eventAmount, &eventOrg); err != nil {
+		Scan(&eventType, &sequence, &eventID, &eventAmount, &eventOrg, &eventMerchant, &eventMode); err != nil {
 		t.Fatal(err)
 	}
-	if eventType != "payment_intent.created" || sequence != 1 || eventID != id+":1" || eventAmount != maxU64 || eventOrg != "merchant-a" {
-		t.Fatalf("outbox event = %s %d %s %s %s", eventType, sequence, eventID, eventAmount, eventOrg)
+	if eventType != "payment_intent.created" || sequence != 1 || eventID != id+":1" || eventAmount != maxU64 || eventOrg != "merchant-a" ||
+		eventMerchant != "merchant-a" || eventMode != "test" {
+		t.Fatalf("outbox event = %s %d %s %s %s %s %s", eventType, sequence, eventID, eventAmount, eventOrg, eventMerchant, eventMode)
 	}
 	if n := count(`SELECT count(*) FROM river_job WHERE kind = 'payments_outbox_relay' AND args->>'aggregate_id' = $1`, id); n != 1 {
 		t.Fatalf("relay jobs = %d, want 1", n)
@@ -308,6 +314,45 @@ func TestCreatePaymentIntentUnavailableBeforeMigration9(t *testing.T) {
 	var reserved int
 	if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM payments_idempotency.requests WHERE status_code IS NOT NULL").Scan(&reserved); err != nil || reserved != 0 {
 		t.Fatalf("unavailable create stored a replay: %d, %v", reserved, err)
+	}
+}
+
+// At schema 9 the outbox has no tenant columns, so creation is unavailable
+// until migration 10 while reads keep working.
+func TestCreatePaymentIntentUnavailableAtSchema9(t *testing.T) {
+	pool := intentDatabase(t)
+	ctx := context.Background()
+	router := intentRouter(t, pool)
+	created := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", "before-rollback", intentBody(`"42"`))
+	if created.status != http.StatusCreated {
+		t.Fatalf("create at schema 10: %d %s", created.status, created.body)
+	}
+	down, err := os.ReadFile("../../db/migrations/000010_merchant_webhooks.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, string(down)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE public.payments_schema_migrations SET version = 9, dirty = false"); err != nil {
+		t.Fatal(err)
+	}
+	const unavailable = `{"code":"payment_intents_unavailable","message":"Payment intent operations are unavailable in this deployment."}` + "\n"
+	if got := callIntents(t, router, http.MethodPost, "/v1/payment_intents", "a-test", "order-9", intentBody(`"42"`)); got != (intentCall{501, unavailable}) {
+		t.Fatalf("create at schema 9 = %d %s, want 501", got.status, got.body)
+	}
+	if got := callIntents(t, router, http.MethodGet, "/v1/payment_intents/"+decodeIntent(t, created).Intent.IntentId, "a-test", "", ""); got.status != http.StatusOK {
+		t.Fatalf("read at schema 9 = %d %s, want 200", got.status, got.body)
+	}
+	var intentRows, events, reserved int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM payments_intents.intents),
+		(SELECT count(*) FROM payments_outbox.events),
+		(SELECT count(*) FROM payments_idempotency.requests WHERE idempotency_key = 'order-9')`).Scan(&intentRows, &events, &reserved); err != nil {
+		t.Fatal(err)
+	}
+	if intentRows != 1 || events != 1 || reserved != 0 {
+		t.Fatalf("unavailable create stored %d intents, %d events and %d retry records, want 1, 1 and 0", intentRows, events, reserved)
 	}
 }
 

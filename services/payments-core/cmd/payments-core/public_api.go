@@ -15,6 +15,7 @@ import (
 	"github.com/dakewamama/TSIX/services/payments-core/internal/intents"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/outbox"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,11 +24,14 @@ import (
 
 type getStoredPaymentIntent func(context.Context, paymentsdb.GetStoredPaymentIntentParams) (paymentsdb.PaymentsIntentsIntent, error)
 
-// paymentIntents enables intent routes. Reads need get. Creation needs jobs and
-// the idempotency transaction that retryPaymentCreation places in the context.
+// paymentIntents enables intent and webhook routes. Reads need get. Creation
+// needs jobs and the idempotency transaction that retryPaymentCreation places
+// in the context. Webhook routes need webhooks and db; replay also needs jobs.
 type paymentIntents struct {
-	get  getStoredPaymentIntent
-	jobs outbox.JobInserter
+	get      getStoredPaymentIntent
+	jobs     outbox.JobInserter
+	webhooks *webhooks.Endpoints
+	db       paymentsdb.DBTX
 }
 
 type publicAPI struct {
@@ -65,7 +69,7 @@ func (api publicAPI) CreatePaymentIntent(ctx context.Context, request gen.Create
 		return gen.CreatePaymentIntent422JSONResponse{Code: "invalid_" + invalid.Field, Message: "The " + invalid.Error() + "."}, nil
 	case errors.Is(err, intents.ErrDuplicateKey):
 		return gen.CreatePaymentIntent422JSONResponse{Code: "idempotency_key_reused", Message: "The key already created a payment intent."}, nil
-	case missingRelation(err):
+	case missingRelation(err), missingOutboxTenant(err):
 		return unavailable, nil
 	case err != nil:
 		return nil, err
@@ -120,6 +124,18 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 func missingRelation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "3F000")
+}
+
+// missingOutboxTenant reports a schema before migration 10, whose outbox has
+// no tenant columns for intent creation to write. Any other missing column is
+// a bug and stays a 500, as it does for reads.
+func missingOutboxTenant(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
+		return false
+	}
+	return strings.Contains(pgErr.Message, `column "merchant_id"`) ||
+		strings.Contains(pgErr.Message, `column "key_mode"`)
 }
 
 func intentResponse(stored paymentsdb.PaymentsIntentsIntent) (gen.PaymentIntentResponse, error) {
@@ -189,6 +205,11 @@ func requireMerchant(mode string, authorize authorizeMerchant) func(http.Handler
 				scope = merchants.IntentsWrite
 			case "GET /v1/payment_intents/{intent_id}":
 				scope = merchants.IntentsRead
+			case "GET /v1/webhook_endpoints", "GET /v1/webhook_endpoints/{endpoint_id}/deliveries":
+				scope = merchants.WebhooksRead
+			case "POST /v1/webhook_endpoints", "GET /v1/webhook_endpoints/{endpoint_id}/secret",
+				"POST /v1/webhook_endpoints/{endpoint_id}/disable", "POST /v1/webhook_deliveries/{delivery_id}/replay":
+				scope = merchants.WebhooksWrite
 			case "GET /healthz", "GET /readyz":
 				next.ServeHTTP(w, r)
 				return
@@ -237,7 +258,15 @@ func limitPublicRequestBody(next http.Handler) http.Handler {
 // JSON value, which the generated decoder does not check.
 func strictPaymentIntentBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || chi.RouteContext(r.Context()).RoutePattern() != "/v1/payment_intents" {
+		var target any
+		switch {
+		case r.Method != http.MethodPost:
+		case chi.RouteContext(r.Context()).RoutePattern() == "/v1/payment_intents":
+			target = &gen.CreatePaymentIntentJSONRequestBody{}
+		case chi.RouteContext(r.Context()).RoutePattern() == "/v1/webhook_endpoints":
+			target = &gen.CreateWebhookEndpointJSONRequestBody{}
+		}
+		if target == nil {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -254,9 +283,8 @@ func strictPaymentIntentBody(next http.Handler) http.Handler {
 		}
 		decoder := json.NewDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
-		var create gen.CreatePaymentIntentJSONRequestBody
 		var trailing json.RawMessage
-		if decoder.Decode(&create) != nil || decoder.Decode(&trailing) != io.EOF {
+		if decoder.Decode(target) != nil || decoder.Decode(&trailing) != io.EOF {
 			writePaymentError(w, http.StatusBadRequest, "invalid_request", "The request could not be parsed.")
 			return
 		}

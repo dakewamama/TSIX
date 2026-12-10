@@ -4,6 +4,8 @@ export type ClientOptions = {
     baseUrl: 'http://localhost:8080' | (string & {});
 };
 
+export type Webhooks = ReceivePaymentEventWebhookRequest;
+
 export type Health = {
     status: 'ok';
 };
@@ -52,10 +54,101 @@ export type PaymentIntentResponse = {
     status: 'requires_payment' | 'processing' | 'requires_action' | 'succeeded' | 'expired' | 'canceled' | 'failed' | 'refund_pending' | 'refunded';
 };
 
+export type EndpointId = string;
+
+/**
+ * Delivery identifier as a decimal string.
+ */
+export type DeliveryId = string;
+
+export type CreateWebhookEndpoint = {
+    /**
+     * An https URL whose host resolves only to public unicast addresses.
+     */
+    url: string;
+    description?: string;
+};
+
+export type WebhookEndpoint = {
+    endpoint_id: EndpointId;
+    url: string;
+    description?: string;
+    status: 'enabled' | 'disabled';
+    created_at: string;
+    disabled_at?: string;
+};
+
+export type WebhookEndpointList = {
+    data: Array<WebhookEndpoint>;
+};
+
+export type WebhookEndpointSecret = {
+    /**
+     * Standard Webhooks signing secret, 32 random bytes in base64.
+     */
+    secret: string;
+};
+
+export type WebhookDelivery = {
+    delivery_id: DeliveryId;
+    /**
+     * The webhook-id header. A replay keeps the original value.
+     */
+    message_id: string;
+    event_type: string;
+    aggregate_type: string;
+    aggregate_id: string;
+    /**
+     * Position of the event among the events of its aggregate.
+     */
+    sequence: number;
+    replay_of?: DeliveryId;
+    /**
+     * failed means every attempt was used or the endpoint was disabled.
+     */
+    status: 'pending' | 'succeeded' | 'failed';
+    attempts: number;
+    last_attempt_at?: string;
+    last_response_status?: number;
+    created_at: string;
+    completed_at?: string;
+};
+
+export type WebhookDeliveryList = {
+    data: Array<WebhookDelivery>;
+};
+
+/**
+ * Body of every webhook delivery. Headers webhook-id, webhook-timestamp and webhook-signature follow Standard Webhooks v1 (HMAC-SHA256 over "id.timestamp.body"). Events of one aggregate arrive in commit order.
+ */
+export type WebhookEvent = {
+    /**
+     * Event type, for example payment_intent.created.
+     */
+    type: string;
+    /**
+     * When the event committed.
+     */
+    timestamp: string;
+    /**
+     * The event record, for example the PaymentIntent event in contracts/events/payment-intent.schema.json. Amounts are base-unit decimal strings.
+     */
+    data: {
+        [key: string]: unknown;
+    };
+};
+
 export type PaymentError = {
     code: string;
     message: string;
 };
+
+/**
+ * Reuse the same key with the same request to replay a completed request.
+ */
+export type IdempotencyKey = string;
+
+export type EndpointId2 = EndpointId;
 
 export type GetHealthData = {
     body?: never;
@@ -207,3 +300,340 @@ export type GetPaymentIntentResponses = {
 };
 
 export type GetPaymentIntentResponse = GetPaymentIntentResponses[keyof GetPaymentIntentResponses];
+
+export type ListWebhookEndpointsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/webhook_endpoints';
+};
+
+export type ListWebhookEndpointsErrors = {
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type ListWebhookEndpointsError = ListWebhookEndpointsErrors[keyof ListWebhookEndpointsErrors];
+
+export type ListWebhookEndpointsResponses = {
+    /**
+     * Registered endpoints, oldest first.
+     */
+    200: WebhookEndpointList;
+};
+
+export type ListWebhookEndpointsResponse = ListWebhookEndpointsResponses[keyof ListWebhookEndpointsResponses];
+
+export type CreateWebhookEndpointData = {
+    body: CreateWebhookEndpoint;
+    headers: {
+        /**
+         * Reuse the same key with the same request to replay a completed request.
+         */
+        'Idempotency-Key': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/webhook_endpoints';
+};
+
+export type CreateWebhookEndpointErrors = {
+    /**
+     * The request could not be parsed.
+     */
+    400: PaymentError;
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * A request with this idempotency key is still in progress.
+     */
+    409: PaymentError;
+    /**
+     * The request body exceeds 8 KiB.
+     */
+    413: PaymentError;
+    /**
+     * The URL is not an https URL that resolves only to public addresses, or the idempotency key was reused with a different request.
+     */
+    422: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type CreateWebhookEndpointError = CreateWebhookEndpointErrors[keyof CreateWebhookEndpointErrors];
+
+export type CreateWebhookEndpointResponses = {
+    /**
+     * Registered endpoint.
+     */
+    201: WebhookEndpoint;
+};
+
+export type CreateWebhookEndpointResponse = CreateWebhookEndpointResponses[keyof CreateWebhookEndpointResponses];
+
+export type GetWebhookEndpointSecretData = {
+    body?: never;
+    path: {
+        endpoint_id: EndpointId;
+    };
+    query?: never;
+    url: '/v1/webhook_endpoints/{endpoint_id}/secret';
+};
+
+export type GetWebhookEndpointSecretErrors = {
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The endpoint or delivery could not be found for the authenticated organization and key mode.
+     */
+    404: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type GetWebhookEndpointSecretError = GetWebhookEndpointSecretErrors[keyof GetWebhookEndpointSecretErrors];
+
+export type GetWebhookEndpointSecretResponses = {
+    /**
+     * The signing secret.
+     */
+    200: WebhookEndpointSecret;
+};
+
+export type GetWebhookEndpointSecretResponse = GetWebhookEndpointSecretResponses[keyof GetWebhookEndpointSecretResponses];
+
+export type DisableWebhookEndpointData = {
+    body?: never;
+    headers: {
+        /**
+         * Reuse the same key with the same request to replay a completed request.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        endpoint_id: EndpointId;
+    };
+    query?: never;
+    url: '/v1/webhook_endpoints/{endpoint_id}/disable';
+};
+
+export type DisableWebhookEndpointErrors = {
+    /**
+     * The request could not be parsed.
+     */
+    400: PaymentError;
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The endpoint or delivery could not be found for the authenticated organization and key mode.
+     */
+    404: PaymentError;
+    /**
+     * A request with this idempotency key is still in progress.
+     */
+    409: PaymentError;
+    /**
+     * The idempotency key was used with a different request.
+     */
+    422: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type DisableWebhookEndpointError = DisableWebhookEndpointErrors[keyof DisableWebhookEndpointErrors];
+
+export type DisableWebhookEndpointResponses = {
+    /**
+     * The disabled endpoint.
+     */
+    200: WebhookEndpoint;
+};
+
+export type DisableWebhookEndpointResponse = DisableWebhookEndpointResponses[keyof DisableWebhookEndpointResponses];
+
+export type ListWebhookDeliveriesData = {
+    body?: never;
+    path: {
+        endpoint_id: EndpointId;
+    };
+    query?: never;
+    url: '/v1/webhook_endpoints/{endpoint_id}/deliveries';
+};
+
+export type ListWebhookDeliveriesErrors = {
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The endpoint or delivery could not be found for the authenticated organization and key mode.
+     */
+    404: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type ListWebhookDeliveriesError = ListWebhookDeliveriesErrors[keyof ListWebhookDeliveriesErrors];
+
+export type ListWebhookDeliveriesResponses = {
+    /**
+     * Recent deliveries.
+     */
+    200: WebhookDeliveryList;
+};
+
+export type ListWebhookDeliveriesResponse = ListWebhookDeliveriesResponses[keyof ListWebhookDeliveriesResponses];
+
+export type ReplayWebhookDeliveryData = {
+    body?: never;
+    headers: {
+        /**
+         * Reuse the same key with the same request to replay a completed request.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        delivery_id: DeliveryId;
+    };
+    query?: never;
+    url: '/v1/webhook_deliveries/{delivery_id}/replay';
+};
+
+export type ReplayWebhookDeliveryErrors = {
+    /**
+     * The request could not be parsed.
+     */
+    400: PaymentError;
+    /**
+     * The API key is missing or invalid.
+     */
+    401: PaymentError;
+    /**
+     * The API key does not permit the operation.
+     */
+    403: PaymentError;
+    /**
+     * The endpoint or delivery could not be found for the authenticated organization and key mode.
+     */
+    404: PaymentError;
+    /**
+     * The delivery is still pending, a replay of the same event is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+     */
+    409: PaymentError;
+    /**
+     * The idempotency key was used with a different request.
+     */
+    422: PaymentError;
+    /**
+     * The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+     */
+    429: PaymentError;
+    /**
+     * Webhook operations are unavailable in this deployment.
+     */
+    501: PaymentError;
+    /**
+     * Merchant authentication is unavailable.
+     */
+    503: PaymentError;
+};
+
+export type ReplayWebhookDeliveryError = ReplayWebhookDeliveryErrors[keyof ReplayWebhookDeliveryErrors];
+
+export type ReplayWebhookDeliveryResponses = {
+    /**
+     * The replay delivery, queued for sending.
+     */
+    202: WebhookDelivery;
+};
+
+export type ReplayWebhookDeliveryResponse = ReplayWebhookDeliveryResponses[keyof ReplayWebhookDeliveryResponses];
+
+export type ReceivePaymentEventWebhookPayload = WebhookEvent;
+
+export type ReceivePaymentEventWebhookRequest = {
+    body: ReceivePaymentEventWebhookPayload;
+    key: 'paymentEvent';
+    path?: never;
+    query?: never;
+};

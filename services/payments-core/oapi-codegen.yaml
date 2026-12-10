@@ -4,3 +4,5 @@ generate:
   chi-server: true
   strict-server: true
 output: services/payments-core/internal/gen/payments.gen.go
+output-options:
+  skip-prune: true

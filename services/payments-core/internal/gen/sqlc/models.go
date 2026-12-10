@@ -135,6 +135,8 @@ type PaymentsOutboxEvent struct {
 	EventType     string
 	Payload       []byte
 	CreatedAt     pgtype.Timestamptz
+	MerchantID    pgtype.Text
+	KeyMode       pgtype.Text
 }
 
 type PaymentsOutboxStream struct {
@@ -147,6 +149,37 @@ type PaymentsWebhooksChainEventInbox struct {
 	DeliveryID string
 	Body       []byte
 	ReceivedAt pgtype.Timestamptz
+}
+
+type PaymentsWebhooksDelivery struct {
+	DeliveryID         int64
+	EndpointID         string
+	MessageID          string
+	AggregateType      string
+	AggregateID        string
+	Sequence           int64
+	EventType          string
+	Body               []byte
+	ReplayOf           pgtype.Int8
+	Status             string
+	Attempts           int32
+	LastAttemptAt      pgtype.Timestamptz
+	LastResponseStatus pgtype.Int4
+	LastError          pgtype.Text
+	CreatedAt          pgtype.Timestamptz
+	CompletedAt        pgtype.Timestamptz
+}
+
+type PaymentsWebhooksEndpoint struct {
+	EndpointID       string
+	MerchantID       string
+	KeyMode          string
+	Url              string
+	Description      pgtype.Text
+	SecretCiphertext []byte
+	IdempotencyKey   string
+	CreatedAt        pgtype.Timestamptz
+	DisabledAt       pgtype.Timestamptz
 }
 
 type RiverJob struct {

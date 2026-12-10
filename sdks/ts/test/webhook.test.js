@@ -37,6 +37,19 @@ test("rejects stale or future deliveries and ambiguous headers", async ({ mock }
   assert.equal(await verifyWebhook(body, headers, secret), false);
 });
 
+test("verifies the Standard Webhooks vector that Payments Core signs", async ({ mock }) => {
+  // Same literals as services/payments-core/internal/webhooks/signature_test.go.
+  mock.method(Date, "now", () => 1614265330_000);
+  const vector = new Headers({
+    "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+    "webhook-timestamp": "1614265330",
+    "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+  });
+  const payload = new TextEncoder().encode('{"test": 2432232314}');
+  assert.equal(await verifyWebhook(payload, vector, "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"), true);
+  assert.equal(await verifyWebhook(payload.subarray(1), vector, "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"), false);
+});
+
 test("rejects malformed and incorrect secrets", async () => {
   const headers = fixture(Math.floor(Date.now() / 1000));
   await assert.rejects(verifyWebhook(body, headers, "whsec_aab="), /invalid TSIX/);

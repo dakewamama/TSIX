@@ -21,10 +21,19 @@ type paymentTransactionKey struct{}
 
 type runPaymentOnce func(context.Context, idempotency.Scope, []byte, func(pgx.Tx) (idempotency.Response, error)) (idempotency.Response, error)
 
+// idempotentOperations names the idempotency scope of each mutating route.
+var idempotentOperations = map[string]string{
+	"/v1/payment_intents":                         "create_payment_intent",
+	"/v1/webhook_endpoints":                       "create_webhook_endpoint",
+	"/v1/webhook_endpoints/{endpoint_id}/disable": "disable_webhook_endpoint",
+	"/v1/webhook_deliveries/{delivery_id}/replay": "replay_webhook_delivery",
+}
+
 func retryPaymentCreation(run runPaymentOnce) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodPost || chi.RouteContext(r.Context()).RoutePattern() != "/v1/payment_intents" {
+			operation, ok := idempotentOperations[chi.RouteContext(r.Context()).RoutePattern()]
+			if r.Method != http.MethodPost || !ok {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -55,9 +64,14 @@ func retryPaymentCreation(run runPaymentOnce) func(http.Handler) http.Handler {
 			}
 			scope := idempotency.Scope{
 				MerchantID: principal.MerchantID, KeyMode: principal.Mode,
-				Operation: "create_payment_intent", IdempotencyKey: key,
+				Operation: operation, IdempotencyKey: key,
 			}
-			response, err := run(r.Context(), scope, body, func(tx pgx.Tx) (idempotency.Response, error) {
+			fingerprint := body
+			if operation != "create_payment_intent" {
+				// The path names the endpoint or delivery, so a key reused on another one is a mismatch.
+				fingerprint = append([]byte(r.URL.EscapedPath()+"\n"), body...)
+			}
+			response, err := run(r.Context(), scope, fingerprint, func(tx pgx.Tx) (idempotency.Response, error) {
 				request := r.WithContext(context.WithValue(r.Context(), paymentTransactionKey{}, tx))
 				request.Body = io.NopCloser(bytes.NewReader(body))
 				buffer := &paymentResponseBuffer{headers: make(http.Header)}

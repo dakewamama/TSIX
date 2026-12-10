@@ -20,6 +20,49 @@
       "path": {
         "intent_id": "YOUR_PAYMENT_INTENT_ID"
       }
+    },
+    "createWebhookEndpoint": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "headers": {
+        "Idempotency-Key": "example-endpoint-001"
+      },
+      "json": {
+        "url": "https://YOUR_PUBLIC_HOST/webhooks/tsix",
+        "description": "Order service"
+      }
+    },
+    "listWebhookEndpoints": {
+      "bearer": "YOUR_MERCHANT_API_KEY"
+    },
+    "getWebhookEndpointSecret": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "path": {
+        "endpoint_id": "YOUR_WEBHOOK_ENDPOINT_ID"
+      }
+    },
+    "disableWebhookEndpoint": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "path": {
+        "endpoint_id": "YOUR_WEBHOOK_ENDPOINT_ID"
+      },
+      "headers": {
+        "Idempotency-Key": "example-disable-001"
+      }
+    },
+    "listWebhookDeliveries": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "path": {
+        "endpoint_id": "YOUR_WEBHOOK_ENDPOINT_ID"
+      }
+    },
+    "replayWebhookDelivery": {
+      "bearer": "YOUR_MERCHANT_API_KEY",
+      "path": {
+        "delivery_id": "YOUR_WEBHOOK_DELIVERY_ID"
+      },
+      "headers": {
+        "Idempotency-Key": "example-replay-001"
+      }
     }
   },
   "agent-control.v1.yaml": {

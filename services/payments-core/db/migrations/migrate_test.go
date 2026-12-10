@@ -79,6 +79,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyJobsCommitWithState(t, ctx, pool)
 	verifyOutboxOrder(t, dsn)
 	verifyStoredIntents(t, ctx, pool)
+	verifyWebhookRollback(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
 	if err != nil {
