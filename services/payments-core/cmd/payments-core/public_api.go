@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -172,7 +174,7 @@ func registerPublicRoutes(router chi.Router, ping func(context.Context) error, m
 		}
 		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
 			BaseRouter:       public,
-			Middlewares:      []gen.MiddlewareFunc{retryPaymentCreation(retries), limitPublicRequestBody},
+			Middlewares:      []gen.MiddlewareFunc{retryPaymentCreation(retries), strictPaymentIntentBody, limitPublicRequestBody},
 			ErrorHandlerFunc: invalidRequest,
 		})
 	})
@@ -227,6 +229,38 @@ func limitPublicRequestBody(next http.Handler) http.Handler {
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxPaymentIntentBody)
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// strictPaymentIntentBody enforces additionalProperties: false and a single
+// JSON value, which the generated decoder does not check.
+func strictPaymentIntentBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || chi.RouteContext(r.Context()).RoutePattern() != "/v1/payment_intents" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		_ = r.Body.Close()
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				writePaymentError(w, http.StatusRequestEntityTooLarge, "request_too_large", "The request body exceeds 8 KiB.")
+				return
+			}
+			writePaymentError(w, http.StatusBadRequest, "invalid_request", "The request could not be parsed.")
+			return
+		}
+		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder.DisallowUnknownFields()
+		var create gen.CreatePaymentIntentJSONRequestBody
+		var trailing json.RawMessage
+		if decoder.Decode(&create) != nil || decoder.Decode(&trailing) != io.EOF {
+			writePaymentError(w, http.StatusBadRequest, "invalid_request", "The request could not be parsed.")
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
 }
