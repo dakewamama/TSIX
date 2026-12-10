@@ -52,3 +52,5 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0044](0044-mcp-http-oauth-resource-server.md) | MCP Streamable HTTP as an OAuth resource server | Accepted | Alex | AP-05 |
 | [0045](0045-payments-rate-limits-and-tracing.md) | Payments Core rate limits and tracing | Accepted | Dake | PC-19 |
 | [0046](0046-kora-fee-payer-relayer.md) | Fee payment and relayer: Kora sidecar versus custom payments-core relayer | Proposed | Jeremy | RS-05 |
+| [0047](0047-payment-channels-metered-sessions.md) | Payment Channels v1 for metered sessions and shared exposure experiments | Proposed | Jeremy | RS-03 |
+>>>>>>> origin/main
