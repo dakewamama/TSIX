@@ -1,7 +1,8 @@
 # 0015. Agent spending enforcement: Swig versus custom tsix_agent_vault
 
-- Status: Proposed (decided by RS-01)
+- Status: Accepted
 - Date: 2026-12-07
+- Accepted: 2026-12-10
 - Deciders: Dake, Alex, Jeremy
 - Owner: Jeremy
 - Roadmap issue: RS-01
@@ -42,5 +43,6 @@ Adopt Swig (`swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`) through a lightweight
 ## References
 
 - Selection gate record: [docs/research/rs-01-swig.md](../research/rs-01-swig.md)
+- AC-03 implementation record: [docs/research/ac-03-swig-adapter.md](../research/ac-03-swig-adapter.md)
 - [docs/architecture/system-design.md](../architecture/system-design.md) sections 0.3 and 4
 - [ADR 0025](0025-build-vs-buy-gate.md) (Build-versus-buy selection gate)

@@ -10,6 +10,15 @@ mod identity;
 )]
 mod inspection;
 mod request_auth;
+#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "endpoints adopt the Swig adapter with AC-08 and AC-09"
+    )
+)]
+mod swig;
 
 use std::{env, io, path::Path};
 
