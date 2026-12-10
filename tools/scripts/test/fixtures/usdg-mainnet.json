@@ -1,0 +1,83 @@
+{
+    "address": "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH",
+    "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "mintAuthority": "8kC6WyMQvcKynL3oXxJdH1aH6sEpuL4KQHX2tY8nDkwy",
+    "supply": "357677732013592",
+    "decimals": 6,
+    "isInitialized": true,
+    "freezeAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+    "extensions": [
+        {
+            "extension": "mintCloseAuthority",
+            "state": {
+                "closeAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk"
+            }
+        },
+        {
+            "extension": "permanentDelegate",
+            "state": {
+                "delegate": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk"
+            }
+        },
+        {
+            "extension": "transferFeeConfig",
+            "state": {
+                "transferFeeConfigAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "withdrawWithheldAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "withheldAmount": 0,
+                "olderTransferFee": {
+                    "epoch": 722,
+                    "maximumFee": 0,
+                    "transferFeeBasisPoints": 0
+                },
+                "newerTransferFee": {
+                    "epoch": 722,
+                    "maximumFee": 0,
+                    "transferFeeBasisPoints": 0
+                }
+            }
+        },
+        {
+            "extension": "confidentialTransferMint",
+            "state": {
+                "authority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "autoApproveNewAccounts": false,
+                "auditorElgamalPubkey": null
+            }
+        },
+        {
+            "extension": "confidentialTransferFeeConfig",
+            "state": {
+                "authority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "withdrawWithheldAuthorityElgamalPubkey": "JtHMep09Cn/hbtk35WhESnMWz/fHSkVULuCwpLLu7m0=",
+                "harvestToMintEnabled": true,
+                "withheldAmount": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+            }
+        },
+        {
+            "extension": "transferHook",
+            "state": {
+                "authority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "programId": null
+            }
+        },
+        {
+            "extension": "metadataPointer",
+            "state": {
+                "authority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "metadataAddress": "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH"
+            }
+        },
+        {
+            "extension": "tokenMetadata",
+            "state": {
+                "updateAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+                "mint": "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH",
+                "name": "Global Dollar",
+                "symbol": "USDG",
+                "uri": "https://token-metadata.paxos.com/usdg_metadata/prod/solana/usdg_metadata.json",
+                "additionalMetadata": []
+            }
+        }
+    ]
+}

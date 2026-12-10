@@ -13,15 +13,30 @@
     "./payments": {
       "types": "./dist/payments.d.ts",
       "default": "./dist/payments.js"
-    }
+    },
+    "./vercel-ai": "./src/vercel-ai.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js && tsc -p tsconfig.json --noEmit",
+    "lint": "node --check src/index.js && node --check src/base58.js && node --check src/agent-auth.js && node --check src/webhook.js && node --check src/vercel-ai.js && node --check examples/vercel-ai-agent.js && tsc -p tsconfig.json --noEmit",
     "test": "pnpm run build && node --test"
   },
+  "peerDependencies": {
+    "ai": "7.1.1",
+    "zod": "4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
   "devDependencies": {
-    "@hey-api/openapi-ts": "0.97.0",
-    "typescript": "5.9.3"
+    "@hey-api/openapi-ts": "0.99.0",
+    "ai": "7.1.1",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
   }
 }

@@ -88,7 +88,7 @@ Boundary from the spec: an off-chain approval or ledger entry is not proof of on
 |---|---|
 | Chain | Solana only, Anchor programs, devnet for the MVP |
 | Custody | Non-custodial. Funds live in program-owned PDAs or customer wallets. Agents sign with scoped session keys held by Turnkey (MPC). TSIX never holds raw private keys. |
-| Stablecoins | USDC and USDT (classic SPL Token) and USDG (Token-2022 with a transfer hook). All token code goes through `token_interface`. |
+| Stablecoins | USDC and USDT (classic SPL Token) and USDG (Token-2022 with mint close, permanent delegate, zero transfer fee, confidential transfer, an inactive transfer hook extension and metadata). All token code goes through `token_interface`. |
 | Ramps | Circle Mint first, behind a `RampProvider` interface |
 | Hosting | Docker Compose locally, Fly.io for deploys |
 | Repo | One polyglot monorepo, team of three with code owners |
@@ -255,7 +255,7 @@ These programs are fallbacks behind the build-versus-buy gate (section 0.3). If 
 
 - **Budgets:** amounts are in 6-decimal USD micro-units across the allowlisted stablecoins, assuming a 1:1 peg (documented in an ADR). Budgets are charged at the gross amount. Delegated child agents charge every ancestor's budget.
 - **Approvals:** at or above the agent's threshold, `execute_payment` reverts with `ApprovalRequired`. The approval PDA binds the full payload, budgets are re-checked at execution, and the PDA is closed after use, so it cannot be replayed.
-- **Token-2022:** each mint's transfer-hook program is pinned in Config. If the hook changes or the fee exceeds `max_fee_bps`, the program fails closed. Net amounts come from token balance deltas.
+- **Token-2022:** each mint's transfer-hook program is pinned in Config; a mint whose hook extension has no program id (USDG on 2026-12-09, [PP-04](../research/pp-04-mints.md)) has no hook. If the hook changes or the fee exceeds `max_fee_bps`, the program fails closed. Net amounts come from token balance deltas.
 - **Kill switches:** the guardian can only pause and the admin unpauses. Owner `withdraw` always works, even while paused. This is the non-custodial guarantee.
 - **Recurring payments:** an SPL token account can have only one delegate, so there are two modes: a prefunded SubVault (default) or a single SubAuthority delegate per subscriber and mint. `collect_subscription` is permissionless, collects at most one cycle per call, and pays a keeper fee. payments-core runs the default keeper as a River periodic job.
 - **Events:** every state change emits an event with `emit_cpi!`, so the indexer reads complete inner-instruction data instead of truncatable logs.
@@ -443,8 +443,8 @@ TSIX/
 
 | Risk | Mitigation |
 |---|---|
-| USDG extension list comes from one secondary source | Self-created mirror mints until an issue verifies the real mint and pins its hook |
-| No official devnet USDT / USDG | Mirror mints on devnet; only USDC is canonical (`4zMMC9...DncDU`) |
+| USDG extension list came from one secondary source | Verified against the mainnet mint in [PP-04](../research/pp-04-mints.md); mirror mints reproduce the extensions and the hook extension has no program id |
+| No official devnet USDT / USDG | Mirror mints on devnet created by `tools/scripts/mirror-mints.mjs` ([PP-04](../research/pp-04-mints.md)); only USDC is canonical (`4zMMC9...DncDU`) |
 | MCP TS SDK v2 may still be beta | Check npm dist-tags and pin in an ADR |
 | Codama Go renderer maturity | Spike issue; fall back to hand-written builders on `solana-go` |
 | Budgets assume a 1:1 stablecoin peg | Documented in an ADR; a depeg circuit breaker is a post-MVP issue |

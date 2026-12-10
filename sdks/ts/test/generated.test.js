@@ -96,3 +96,18 @@ test("payment SDK creates a key by default and accepts it on retry", async () =>
   assert.deepEqual(seen[1], seen[0]);
   assert.notEqual(seen[2].key, seen[0].key);
 });
+
+test("payment SDK refuses conflicting idempotency headers before sending", async () => {
+  await assert.rejects(async () => createPaymentIntent({
+    baseUrl: "https://payments.example",
+    auth: "fixture-merchant",
+    body: {
+      amount: "42",
+      asset: "So11111111111111111111111111111111111111112",
+      network: "solana-devnet",
+      destination: "11111111111111111111111111111111",
+    },
+    headers: { "Idempotency-Key": "original", "idempotency-key": "different" },
+    fetch: async () => assert.fail("ambiguous payment must not be sent"),
+  }), /multiple Idempotency-Key headers/);
+});

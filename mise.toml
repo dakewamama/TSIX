@@ -35,12 +35,21 @@ run = "node tools/scripts/setup.mjs"
 
 [tasks."build:program"]
 description = "Build the capstone program and its IDL"
-run = "anchor build --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+run = "anchor build -p tsix_agent_payments --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
 
 [tasks."test:program"]
 description = "LiteSVM tests for the capstone program"
 depends = ["build:program"]
 run = "cargo test -p tsix_agent_payments"
+
+[tasks."build:settlement"]
+description = "Build the direct settlement program and its IDL for local testing"
+run = "anchor build -p tsix_payments --ignore-keys --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+
+[tasks."test:settlement"]
+description = "LiteSVM tests for direct payment settlement"
+depends = ["build:settlement"]
+run = "cargo test -p tsix_payments"
 
 [tasks.fuzz]
 description = "REQ-18 fuzz invariant: long seeded sequence run against the release build"
@@ -50,7 +59,7 @@ run = "cargo test -p tsix_agent_payments --release --test req_18_fuzz"
 
 [tasks."test:rust"]
 description = "Rust services and crates"
-run = "cargo test --workspace --exclude tsix_agent_payments"
+run = "cargo test --workspace --exclude tsix_agent_payments --exclude tsix_payments"
 
 [tasks."test:go"]
 description = "payments-core tests"
@@ -64,6 +73,14 @@ run = "node tools/scripts/devnet.mjs --url devnet"
 [tasks."deploy:localnet"]
 description = "Human only: same as deploy:devnet against a running solana-test-validator"
 run = "node tools/scripts/devnet.mjs --url localnet"
+
+[tasks."deploy:mirrors"]
+description = "Human only: create the USDT and USDG mirror mints on devnet and record them (PP-04)"
+run = "node tools/scripts/mirror-mints.mjs --url devnet"
+
+[tasks."test:mirrors"]
+description = "PP-04: clone the mainnet USDT and USDG mints into a local validator and verify the mirror shape"
+run = "node tools/scripts/pp04-clone-check.mjs"
 
 [tasks."e2e:localnet"]
 description = "Capstone end to end on a throwaway local validator (Linux, macOS or WSL)"
@@ -96,9 +113,17 @@ run = "pnpm -r --if-present test"
 description = "Python SDK"
 run = "uv run --all-packages pytest sdks/python"
 
+[tasks."test:ac03"]
+description = "AC-03 on-chain proof: Swig spending limit and revocation on a devnet fork (needs Surfpool)"
+run = "node tools/scripts/ac03-swig-enforcement.mjs"
+
+[tasks."test:pp03"]
+description = "PP-03 on-chain proof: Solana Subscriptions collection and keeper fee on a devnet fork (needs Surfpool)"
+run = "node tools/scripts/pp03-subscriptions.mjs"
+
 [tasks.test]
 description = "All tests"
-depends = ["test:program", "test:rust", "test:go", "test:ts", "test:python", "test:scripts"]
+depends = ["test:program", "test:settlement", "test:rust", "test:go", "test:ts", "test:python", "test:scripts", "test:api-reference"]
 
 [tasks."lint:rust"]
 run = ["cargo fmt --all -- --check", "cargo clippy --workspace --all-targets -- -D warnings"]
@@ -128,6 +153,14 @@ run = "node tools/scripts/gen.mjs"
 [tasks."gen:check"]
 description = "Fail if generated code is out of date"
 run = "node tools/scripts/gen-check.mjs"
+
+[tasks."gen:api-reference"]
+description = "Generate the public API reference, or check it with -- --check"
+run = "uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python tools/scripts/gen-api-reference.py"
+
+[tasks."test:api-reference"]
+description = "Test public API reference generation"
+run = "uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python -B -m unittest discover -s tools/scripts/test -p test_gen_api_reference.py"
 
 [tasks.dev]
 description = "Start the local Compose stack"

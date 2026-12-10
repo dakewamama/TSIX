@@ -13,11 +13,16 @@ import (
 	"syscall"
 	"time"
 
+	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/ratelimit"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/telemetry"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 )
 
 func main() {
@@ -58,7 +63,13 @@ func run(ctx context.Context, args []string) error {
 	}
 	var keys merchants.Keys
 	var retries runPaymentOnce
+	var intentStore paymentIntents
 	if db != nil {
+		jobs, err := river.NewClient(riverpgxv5.New(db), &river.Config{})
+		if err != nil {
+			return fmt.Errorf("configure job insertion: %w", err)
+		}
+		intentStore = paymentIntents{get: paymentsdb.New(db).GetStoredPaymentIntent, jobs: jobs}
 		keys = merchants.NewKeys(db)
 		store := idempotency.NewStore(db)
 		retries = store.Run
@@ -74,8 +85,25 @@ func run(ctx context.Context, args []string) error {
 		}()
 	}
 
+	rateConfig, err := rateLimitConfigFromEnv()
+	if err != nil {
+		return err
+	}
+	tracerProvider, shutdownTracing, err := telemetry.Setup(ctx)
+	if err != nil {
+		return fmt.Errorf("tracing startup failed: %w", err)
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracing(flush); err != nil {
+			slog.Warn("could not flush traces", "err", err)
+		}
+	}()
+
 	mux := chi.NewRouter()
-	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries)
+	mux.Use(telemetry.Middleware(tracerProvider))
+	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries, intentStore, limitRequests(ratelimit.New(rateConfig, nil)))
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		migrationMode := os.Getenv("PAYMENTS_CORE_MIGRATION_MODE")
 		if migrationMode != "" && migrationMode != "auto" && migrationMode != "external" {

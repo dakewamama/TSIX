@@ -48,6 +48,7 @@ jobs:
               - 'clients/**'
               - 'tools/scripts/gen*.mjs'
               - 'tools/scripts/e2e-localnet.mjs'
+              - 'tools/scripts/e2e-settlement-localnet.mjs'
               - 'apps/capstone-cli/**'
               - '.github/workflows/ci.yml'
               - 'package.json'
@@ -88,6 +89,10 @@ jobs:
               - 'contracts/**'
               - '.github/workflows/ci.yml'
               - 'tools/scripts/gen*.mjs'
+              - 'tools/scripts/gen-api-reference.py'
+              - 'tools/scripts/test/test_gen_api_reference.py'
+              - 'docs/api-reference.md'
+              - 'mise.toml'
               - 'services/payments-core/internal/gen/payments.gen.go'
               - 'services/payments-core/oapi-codegen.yaml'
               - 'services/payments-core/go.*'
@@ -129,9 +134,9 @@ jobs:
         # The program keypair is not committed, so CI skips the keypair/declare_id check.
         run: anchor build --ignore-keys --tools-version "$PLATFORM_TOOLS" --arch "$SBPF_ARCH"
       - name: Test program
-        run: cargo test -p tsix_agent_payments
+        run: cargo test -p tsix_agent_payments -p tsix_payments
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -144,6 +149,8 @@ jobs:
           node tools/scripts/e2e-localnet.mjs
       - name: Verify the direct payment baseline
         run: node tools/scripts/e2e-localnet.mjs --direct-baseline
+      - name: Verify one-time program settlement
+        run: node tools/scripts/e2e-settlement-localnet.mjs
 
   rust:
     needs: changes
@@ -208,7 +215,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/payments-core/go.mod
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Generated SQL matches the migrations and queries
@@ -227,7 +234,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
@@ -243,7 +250,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.10.6"
       - run: uv sync --all-packages --locked
@@ -256,26 +263,30 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/payments-core/go.mod
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.10.6"
       - run: pnpm install --frozen-lockfile
       - run: npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml
       - name: Generated OpenAPI code matches its contracts
         run: node tools/scripts/gen-check.mjs --openapi-only
+      - name: Public API reference matches its contracts
+        run: uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python tools/scripts/gen-api-reference.py --check
+      - name: Public API reference tests
+        run: uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python -B -m unittest discover -s tools/scripts/test -p test_gen_api_reference.py
 
   agents-check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: node tools/scripts/check-agents-drift.mjs
@@ -331,7 +342,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - run: docker compose -p tsix-rs07-form -f docs/research/rs-07-formance.compose.yaml up -d --wait
