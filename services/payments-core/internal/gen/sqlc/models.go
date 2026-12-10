@@ -72,6 +72,23 @@ type PaymentsIdempotencyRequest struct {
 	ResponseBody   []byte
 }
 
+type PaymentsIntentsIntent struct {
+	IntentID            pgtype.UUID
+	MerchantID          string
+	KeyMode             string
+	Amount              pgtype.Numeric
+	Asset               string
+	Network             string
+	Destination         string
+	Purpose             pgtype.Text
+	IdempotencyKey      string
+	CreatedAt           pgtype.Timestamptz
+	ExpiresAt           pgtype.Timestamptz
+	Status              string
+	Version             int64
+	SettlementSignature pgtype.Text
+}
+
 type PaymentsLedgerEntry struct {
 	TransactionID int64
 	Position      int32
