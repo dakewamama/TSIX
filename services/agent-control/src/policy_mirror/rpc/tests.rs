@@ -10,7 +10,10 @@ use axum::{
 use tokio::{net::TcpListener, task::JoinHandle};
 
 use super::*;
-use crate::policy_mirror::swig_account::{decode_role, tests::agent_account};
+use crate::policy_mirror::swig_account::{
+    decode_role,
+    tests::{agent_account, AGENT},
+};
 
 pub(crate) type Reply = fn(&Value) -> (u16, Value);
 
@@ -70,6 +73,7 @@ pub(crate) fn account_value(owner: &str, data: &[u8]) -> Value {
 pub(crate) fn chain(body: &Value, value: Value) -> (u16, Value) {
     let result = match body["method"].as_str() {
         Some("getSlot") => json!(FINALIZED_SLOT),
+        Some("getGenesisHash") => json!(DEVNET_GENESIS_HASH),
         Some("getAccountInfo") => {
             json!({"context": {"apiVersion": "3.1.14", "slot": CONTEXT_SLOT}, "value": value})
         }
@@ -86,7 +90,7 @@ pub(crate) fn active_agent(body: &Value) -> (u16, Value) {
 }
 
 fn source(stub: &Stub) -> RpcPolicySource {
-    RpcPolicySource::new(stub.url.clone(), HashMap::from([(ACCOUNT, 1)])).unwrap()
+    RpcPolicySource::new(stub.url.clone(), HashMap::from([(ACCOUNT, AGENT)])).unwrap()
 }
 
 #[tokio::test]
@@ -104,7 +108,7 @@ async fn reads_a_finalized_base64_account_at_the_response_context_slot() {
             account: ACCOUNT,
             slot: Slot(CONTEXT_SLOT),
             commitment: Commitment::Finalized,
-            state: decode_role(&agent_account(), 1, Slot(CONTEXT_SLOT)).unwrap(),
+            state: decode_role(&agent_account(), AGENT, Slot(CONTEXT_SLOT)).unwrap(),
         }
     );
     assert!(matches!(snapshot.state, PolicyState::Active(_)));
@@ -202,7 +206,12 @@ async fn failed_or_foreign_reads_are_named_errors() {
         let source = source(&stub);
         assert_eq!(source.read(ACCOUNT).await, Err(expected));
         assert_eq!(source.read_finalized(ACCOUNT).await, Err(mapped));
-        assert_eq!(stub.requests.lock().unwrap().len(), 2, "{expected}");
+        let requests = stub.requests.lock().unwrap().clone();
+        assert_eq!(requests[0]["method"], "getSlot", "{expected}");
+        assert!(requests
+            .iter()
+            .filter(|request| request["method"] == "getAccountInfo")
+            .all(|request| request["params"][1]["minContextSlot"] == FINALIZED_SLOT));
     }
 }
 
@@ -218,7 +227,7 @@ async fn unbound_accounts_and_unreachable_servers_never_yield_a_snapshot() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let closed = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
     drop(listener);
-    let source = RpcPolicySource::new(closed, HashMap::from([(ACCOUNT, 1)])).unwrap();
+    let source = RpcPolicySource::new(closed, HashMap::from([(ACCOUNT, AGENT)])).unwrap();
     assert_eq!(source.read(ACCOUNT).await, Err(RpcReadError::Transport));
     assert_eq!(source.finalized_slot().await, Err(SourceError::Unreachable));
 }
@@ -240,4 +249,132 @@ fn rpc_urls_naming_mainnet_or_without_http_are_refused() {
         "https://api.devnet.solana.com/"
     );
     assert!(rpc_url("http://127.0.0.1:8899").is_ok());
+}
+
+#[tokio::test]
+async fn a_read_without_an_observed_slot_fetches_one_and_requires_it() {
+    let stub = stub(active_agent).await;
+    let snapshot = source(&stub).read(ACCOUNT).await.unwrap();
+    assert_eq!(snapshot.slot, Slot(CONTEXT_SLOT));
+    let requests = stub.requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["method"], "getSlot");
+    assert_eq!(requests[1]["params"][1]["minContextSlot"], FINALIZED_SLOT);
+}
+
+#[tokio::test]
+async fn a_context_slot_below_the_requested_minimum_is_refused() {
+    let behind = stub(|body| {
+        let (status, mut reply) = active_agent(body);
+        if body["method"] == "getAccountInfo" {
+            reply["result"]["context"]["slot"] = (FINALIZED_SLOT - 1).into();
+        }
+        (status, reply)
+    })
+    .await;
+    let source = source(&behind);
+    assert_eq!(source.read(ACCOUNT).await, Err(RpcReadError::ContextBehind));
+    assert_eq!(
+        source.read_finalized(ACCOUNT).await,
+        Err(SourceError::Unreachable)
+    );
+
+    let exact = stub(|body| {
+        let (status, mut reply) = active_agent(body);
+        if body["method"] == "getAccountInfo" {
+            reply["result"]["context"]["slot"] = FINALIZED_SLOT.into();
+        }
+        (status, reply)
+    })
+    .await;
+    assert_eq!(
+        self::source(&exact).read(ACCOUNT).await.unwrap().slot,
+        Slot(FINALIZED_SLOT)
+    );
+}
+
+#[tokio::test]
+async fn connect_proves_the_cluster_by_genesis_hash() {
+    let devnet = stub(active_agent).await;
+    let (_, cluster) = RpcPolicySource::connect(devnet.url.clone(), HashMap::new(), false)
+        .await
+        .unwrap();
+    assert_eq!(cluster, Cluster::Devnet);
+    assert_eq!(
+        devnet.requests.lock().unwrap()[0],
+        json!({"jsonrpc": "2.0", "id": 1, "method": "getGenesisHash", "params": []})
+    );
+
+    let cases: [(Reply, Result<Cluster, RpcConfigError>); 5] = [
+        (
+            |_| {
+                (
+                    200,
+                    json!({"jsonrpc": "2.0", "id": 1, "result": MAINNET_GENESIS_HASH}),
+                )
+            },
+            Err(RpcConfigError::MainnetCluster),
+        ),
+        (
+            |_| {
+                (
+                    200,
+                    json!({"jsonrpc": "2.0", "id": 1, "result": LOCAL_GENESIS_HASH}),
+                )
+            },
+            Ok(Cluster::Localnet),
+        ),
+        (
+            |_| (200, json!({"jsonrpc": "2.0", "id": 1, "result": 7})),
+            Err(RpcConfigError::GenesisUnreadable),
+        ),
+        (
+            |_| {
+                (
+                    200,
+                    json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32601}}),
+                )
+            },
+            Err(RpcConfigError::GenesisUnreadable),
+        ),
+        (|_| (503, json!({})), Err(RpcConfigError::GenesisUnreadable)),
+    ];
+    for (reply, expected) in cases {
+        let stub = stub(reply).await;
+        for allow_localnet in [false, true] {
+            let connected =
+                RpcPolicySource::connect(stub.url.clone(), HashMap::new(), allow_localnet)
+                    .await
+                    .map(|(_, cluster)| cluster);
+            assert_eq!(connected, expected);
+        }
+    }
+}
+
+const LOCAL_GENESIS_HASH: &str = "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3zQawwpjk2NsNY";
+
+#[test]
+fn only_devnet_or_an_allowed_local_validator_is_accepted() {
+    assert_eq!(classify(DEVNET_GENESIS_HASH, false), Ok(Cluster::Devnet));
+    assert_eq!(
+        classify(MAINNET_GENESIS_HASH, true),
+        Err(RpcConfigError::MainnetCluster)
+    );
+    assert_eq!(classify(LOCAL_GENESIS_HASH, true), Ok(Cluster::Localnet));
+    assert_eq!(
+        classify(LOCAL_GENESIS_HASH, false),
+        Err(RpcConfigError::UnknownCluster)
+    );
+    for (url, loopback) in [
+        ("http://127.0.0.1:8899", true),
+        ("http://127.8.0.1:8899", true),
+        ("http://[::1]:8899", true),
+        ("http://LocalHost:8899", true),
+        ("https://api.devnet.solana.com", false),
+        ("http://validator:8899", false),
+        ("http://localhost.example.com:8899", false),
+        ("http://10.0.0.1:8899", false),
+    ] {
+        assert_eq!(is_loopback(&Url::parse(url).unwrap()), loopback, "{url}");
+    }
 }

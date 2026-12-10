@@ -4,6 +4,12 @@
 //! `c6412783`): a 48-byte header, then roles. Each role is a 16-byte position, its authority and
 //! its actions. Role boundaries are offsets into the roles region; action boundaries are offsets
 //! into the role's actions. Anything this decoder cannot account for is an error, never a guess.
+//!
+//! Bytes after the last role are the account tail (`state/src/tail/mod.rs`): typed entries with
+//! an 8-byte header (kind, version, value length, 4 payload bytes). The tail is validated as
+//! strictly as the program's `validate_strict`. An authorization lock reserves wallet funds that
+//! SignV2 then refuses to let other roles spend, which a role's limits alone cannot express, so a
+//! lock still active at the snapshot slot fails the read closed.
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -28,6 +34,23 @@ const PERMISSION_TOKEN_RECURRING_LIMIT: u16 = 6;
 const PERMISSION_ALL: u16 = 7;
 const PERMISSION_MANAGE_AUTHORITY: u16 = 8;
 const PERMISSION_ALL_BUT_MANAGE_AUTHORITY: u16 = 15;
+
+const TAIL_HEADER_LEN: usize = 8;
+const TAIL_RENT_CLAIMER: u8 = 1;
+const TAIL_ACTIVE_SUB_ACCOUNT_COUNT: u8 = 2;
+const TAIL_AUTHORIZATION_LOCKS: u8 = 3;
+const TAIL_CONFIG_SEED_PREFIX: u8 = 4;
+const TAIL_VERSION: u8 = 1;
+const LOCK_LEN: usize = 88;
+const MAX_AUTHORIZATION_LOCKS: usize = 32;
+const MAX_SEED_PREFIX_LEN: usize = 32;
+
+/// The role a binding names: its id and the root Ed25519 key of its authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoleBinding {
+    pub role_id: u32,
+    pub authority: Address,
+}
 
 /// Why a Swig account could not be decoded into a policy. Every variant fails closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +91,18 @@ pub enum SwigDecodeError {
     ZeroWindow(Address),
     /// A recurring limit whose current amount exceeds its limit.
     CurrentExceedsLimit(Address),
+    /// The role's authority key is not the one the binding names.
+    AuthorityMismatch,
+    /// A tail entry header or value runs past the account data.
+    TruncatedTail { offset: usize },
+    /// A tail entry kind the program at `c6412783` does not define.
+    UnknownTailKind(u8),
+    /// A tail kind that appears more than once.
+    DuplicateTailKind(u8),
+    /// A known tail entry with a bad version, length, reserved bytes or lock ids.
+    BadTailEntry(u8),
+    /// An authorization lock still reserves funds at the snapshot slot.
+    ActiveAuthorizationLock { lock_id: u32 },
 }
 
 impl fmt::Display for SwigDecodeError {
@@ -113,6 +148,18 @@ impl fmt::Display for SwigDecodeError {
             Self::CurrentExceedsLimit(_) => {
                 f.write_str("swig recurring limit holds more than its limit")
             }
+            Self::AuthorityMismatch => {
+                f.write_str("swig role authority is not the bound authority")
+            }
+            Self::TruncatedTail { offset } => {
+                write!(f, "swig tail entry at {offset} is truncated")
+            }
+            Self::UnknownTailKind(kind) => write!(f, "unknown swig tail kind {kind}"),
+            Self::DuplicateTailKind(kind) => write!(f, "swig tail kind {kind} appears twice"),
+            Self::BadTailEntry(kind) => write!(f, "swig tail entry of kind {kind} is invalid"),
+            Self::ActiveAuthorizationLock { lock_id } => {
+                write!(f, "swig authorization lock {lock_id} still reserves funds")
+            }
         }
     }
 }
@@ -145,12 +192,18 @@ struct Role<'a> {
     authority_type: u16,
     authority_length: u16,
     num_actions: u16,
+    authority: &'a [u8],
     actions: &'a [u8],
 }
 
-/// Decodes `role_id` of a Swig account at `slot`. A closed account is `Closed`; a role the
-/// account issued but no longer holds is `Revoked`.
-pub fn decode_role(data: &[u8], role_id: u32, slot: Slot) -> Result<PolicyState, SwigDecodeError> {
+/// Decodes the bound role of a Swig account at `slot`. A closed account is `Closed`; a role the
+/// account issued but no longer holds is `Revoked`. The role's authority must be the bound key.
+pub fn decode_role(
+    data: &[u8],
+    binding: RoleBinding,
+    slot: Slot,
+) -> Result<PolicyState, SwigDecodeError> {
+    let role_id = binding.role_id;
     let header = data
         .get(..HEADER_LEN)
         .ok_or(SwigDecodeError::TruncatedHeader)?;
@@ -191,18 +244,103 @@ pub fn decode_role(data: &[u8], role_id: u32, slot: Slot) -> Result<PolicyState,
                 authority_type,
                 authority_length,
                 num_actions,
+                authority: &roles[cursor + POSITION_LEN..actions_start],
                 actions: &roles[actions_start..boundary],
             });
         }
         cursor = boundary;
     }
+    check_tail(&roles[cursor..], HEADER_LEN + cursor, slot)?;
     match found {
-        Some(role) => decode_actions(role, slot).map(PolicyState::Active),
+        Some(role) => decode_actions(role, &binding.authority, slot).map(PolicyState::Active),
         None => Ok(PolicyState::Revoked),
     }
 }
 
-fn decode_actions(role: Role<'_>, slot: Slot) -> Result<PolicyRecord, SwigDecodeError> {
+/// Validates the tail like the program's `validate_strict` at `c6412783`: each known kind at most
+/// once, version 1, zero reserved bytes, exact value lengths; unknown kinds fail. A lock is active
+/// while its amount is non-zero and `expiry_slot > slot` (`AuthorizationLock::is_active`); SignV2
+/// only ever runs at a slot at or after the snapshot, so a lock expired here stays expired.
+fn check_tail(tail: &[u8], base: usize, slot: Slot) -> Result<(), SwigDecodeError> {
+    let mut seen = [false; 5];
+    let mut cursor = 0usize;
+    while cursor < tail.len() {
+        let truncated = SwigDecodeError::TruncatedTail {
+            offset: base + cursor,
+        };
+        let header = tail
+            .get(cursor..cursor + TAIL_HEADER_LEN)
+            .ok_or(truncated)?;
+        let kind = header[0];
+        let version = header[1];
+        let value_len = usize::from(u16_at(header, 2).ok_or(truncated)?);
+        let payload = &header[4..TAIL_HEADER_LEN];
+        let start = cursor + TAIL_HEADER_LEN;
+        let value = tail.get(start..start + value_len).ok_or(truncated)?;
+        if !matches!(
+            kind,
+            TAIL_RENT_CLAIMER
+                | TAIL_ACTIVE_SUB_ACCOUNT_COUNT
+                | TAIL_AUTHORIZATION_LOCKS
+                | TAIL_CONFIG_SEED_PREFIX
+        ) {
+            return Err(SwigDecodeError::UnknownTailKind(kind));
+        }
+        if std::mem::replace(&mut seen[usize::from(kind)], true) {
+            return Err(SwigDecodeError::DuplicateTailKind(kind));
+        }
+        let bad = SwigDecodeError::BadTailEntry(kind);
+        if version != TAIL_VERSION {
+            return Err(bad);
+        }
+        let zero_payload = payload == [0; 4];
+        let valid = match kind {
+            TAIL_RENT_CLAIMER => zero_payload && value_len == 32,
+            TAIL_ACTIVE_SUB_ACCOUNT_COUNT => zero_payload && value_len == 8 && value[4..] == [0; 4],
+            TAIL_CONFIG_SEED_PREFIX => {
+                zero_payload && (1..=MAX_SEED_PREFIX_LEN).contains(&value_len)
+            }
+            _ => {
+                let next_lock_id = u32_at(payload, 0).ok_or(bad)?;
+                check_locks(value, next_lock_id, slot)?
+            }
+        };
+        if !valid {
+            return Err(bad);
+        }
+        cursor = start + value_len;
+    }
+    Ok(())
+}
+
+/// Lock records hold asset account, mint, amount, expiry slot, role id and lock id. Stored ids
+/// are strictly increasing and below the entry's next id.
+fn check_locks(value: &[u8], next_lock_id: u32, slot: Slot) -> Result<bool, SwigDecodeError> {
+    if value.len() % LOCK_LEN != 0 || value.len() > LOCK_LEN * MAX_AUTHORIZATION_LOCKS {
+        return Ok(false);
+    }
+    let mut previous = None;
+    for record in value.chunks_exact(LOCK_LEN) {
+        let bad = SwigDecodeError::BadTailEntry(TAIL_AUTHORIZATION_LOCKS);
+        let amount = u64_at(record, 64).ok_or(bad)?;
+        let expiry_slot = u64_at(record, 72).ok_or(bad)?;
+        let lock_id = u32_at(record, 84).ok_or(bad)?;
+        if previous.is_some_and(|previous| lock_id <= previous) || lock_id >= next_lock_id {
+            return Ok(false);
+        }
+        previous = Some(lock_id);
+        if amount != 0 && expiry_slot > slot.0 {
+            return Err(SwigDecodeError::ActiveAuthorizationLock { lock_id });
+        }
+    }
+    Ok(true)
+}
+
+fn decode_actions(
+    role: Role<'_>,
+    authority: &Address,
+    slot: Slot,
+) -> Result<PolicyRecord, SwigDecodeError> {
     let expected_length = match role.authority_type {
         AUTHORITY_ED25519 => 32,
         AUTHORITY_ED25519_SESSION => 80,
@@ -213,6 +351,9 @@ fn decode_actions(role: Role<'_>, slot: Slot) -> Result<PolicyRecord, SwigDecode
             authority_type: role.authority_type,
             length: role.authority_length,
         });
+    }
+    if role.authority.get(..32) != Some(authority.0.as_slice()) {
+        return Err(SwigDecodeError::AuthorityMismatch);
     }
     let actions = role.actions;
     let mut cursor = 0usize;

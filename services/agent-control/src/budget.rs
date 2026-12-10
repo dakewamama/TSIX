@@ -22,7 +22,8 @@ use crate::{
     identity::valid_id,
     inspection::Address,
     policy_mirror::{
-        read_policy, PolicyMirror, PolicySource, PolicyState, Read, Slot, WatermarkSource,
+        read_policy, PolicyMirror, PolicySource, PolicyState, Read, RoleBinding, Slot,
+        WatermarkSource,
     },
     request_auth::Proof,
 };
@@ -64,19 +65,19 @@ impl<S: BudgetSource> BudgetSource for Option<S> {
     }
 }
 
-/// One agent's Swig account and the id of its role in that account.
+/// One agent's Swig account, the id of its role in that account and the role's authority key.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub organization_id: String,
     pub agent_id: String,
     pub account: Address,
-    pub role_id: u32,
+    pub role: RoleBinding,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BindingError {
     Empty,
-    /// Entry `n` (from zero) is not `organization/agent=ACCOUNT#ROLE`.
+    /// Entry `n` (from zero) is not `organization/agent=ACCOUNT#ROLE@AUTHORITY`.
     Malformed(usize),
     DuplicateAgent(usize),
     /// The mirror holds one policy per account, so two agents cannot share one.
@@ -89,7 +90,7 @@ impl fmt::Display for BindingError {
             Self::Empty => f.write_str("AGENT_CONTROL_SWIG_BINDINGS lists no agents"),
             Self::Malformed(n) => write!(
                 f,
-                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is not organization/agent=ACCOUNT#ROLE"
+                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is not organization/agent=ACCOUNT#ROLE@AUTHORITY"
             ),
             Self::DuplicateAgent(n) => {
                 write!(f, "AGENT_CONTROL_SWIG_BINDINGS entry {n} repeats an agent")
@@ -110,6 +111,7 @@ fn parse_binding(entry: &str) -> Option<Binding> {
     let (agent, target) = entry.split_once('=')?;
     let (organization_id, agent_id) = agent.split_once('/')?;
     let (account, role) = target.split_once('#')?;
+    let (role, authority) = role.split_once('@')?;
     if !valid_id(organization_id)
         || !valid_id(agent_id)
         || !role.bytes().all(|b| b.is_ascii_digit())
@@ -117,15 +119,20 @@ fn parse_binding(entry: &str) -> Option<Binding> {
         return None;
     }
     let account: [u8; 32] = bs58::decode(account).into_vec().ok()?.try_into().ok()?;
+    let authority: [u8; 32] = bs58::decode(authority).into_vec().ok()?.try_into().ok()?;
     Some(Binding {
         organization_id: organization_id.into(),
         agent_id: agent_id.into(),
         account: Address(account),
-        role_id: role.parse().ok()?,
+        role: RoleBinding {
+            role_id: role.parse().ok()?,
+            authority: Address(authority),
+        },
     })
 }
 
-/// Parses comma-separated `organization/agent=ACCOUNT#ROLE` entries, with the account in base58.
+/// Parses comma-separated `organization/agent=ACCOUNT#ROLE@AUTHORITY` entries, with the account
+/// and the role's Ed25519 authority key in base58. A role held by any other key fails the read.
 pub fn parse_bindings(text: &str) -> Result<Vec<Binding>, BindingError> {
     let mut bindings = Vec::new();
     let mut agents = HashSet::new();
@@ -450,19 +457,21 @@ mod tests {
         use crate::policy_mirror::{
             rpc::tests::{account_value, active_agent, chain, stub, Stub, ACCOUNT},
             swig_account::tests::{
-                agent_account, swig_account, RECURRING_CURRENT, RECURRING_LAST_RESET,
+                agent_account, swig_account, AGENT, RECURRING_CURRENT, RECURRING_LAST_RESET,
             },
             RpcPolicySource,
         };
         use crate::swig::{Actions, SWIG_PROGRAM_ID};
         use serde_json::Value;
 
-        const BINDINGS: &str =
-            "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1, acme/other=11111111111111111111111111111111#4";
+        const BINDINGS: &str = concat!(
+            "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2, ",
+            "acme/other=11111111111111111111111111111111#4@3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3"
+        );
 
         fn mirror_budget(stub: &Stub) -> MirrorBudget<RpcPolicySource> {
             let bindings = parse_bindings(BINDINGS).unwrap();
-            let roles = bindings.iter().map(|b| (b.account, b.role_id)).collect();
+            let roles = bindings.iter().map(|b| (b.account, b.role)).collect();
             let source = RpcPolicySource::new(stub.url.clone(), roles).unwrap();
             MirrorBudget::new(source, &bindings, 150).unwrap()
         }
@@ -484,21 +493,24 @@ mod tests {
                     organization_id: "acme".into(),
                     agent_id: "worker".into(),
                     account: ACCOUNT,
-                    role_id: 1,
+                    role: AGENT,
                 }
             );
             assert_eq!(parse_bindings(" , "), Err(BindingError::Empty));
             for (text, error) in [
                 ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d", BindingError::Malformed(0)),
-                ("ACME/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1", BindingError::Malformed(0)),
-                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#+1", BindingError::Malformed(0)),
-                ("acme/worker=abc#1", BindingError::Malformed(0)),
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1", BindingError::Malformed(0)),
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@", BindingError::Malformed(0)),
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@abc", BindingError::Malformed(0)),
+                ("ACME/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2", BindingError::Malformed(0)),
+                ("acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#+1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2", BindingError::Malformed(0)),
+                ("acme/worker=abc#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2", BindingError::Malformed(0)),
                 (
-                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1,acme/worker=11111111111111111111111111111111#1",
+                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2,acme/worker=11111111111111111111111111111111#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2",
                     BindingError::DuplicateAgent(1),
                 ),
                 (
-                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1,acme/other=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#2",
+                    "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2,acme/other=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#2@3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3",
                     BindingError::DuplicateAccount(1),
                 ),
             ] {

@@ -176,8 +176,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     )
                 }
             };
-            let roles = bindings.iter().map(|b| (b.account, b.role_id)).collect();
-            let source = policy_mirror::RpcPolicySource::new(url, roles)?;
+            let allow_localnet = match env::var("AGENT_CONTROL_SOLANA_LOCALNET") {
+                Ok(value) if value == "true" => true,
+                Ok(value) if value == "false" => false,
+                Err(env::VarError::NotPresent) => false,
+                _ => return Err(io::Error::other("invalid AGENT_CONTROL_SOLANA_LOCALNET").into()),
+            };
+            let roles = bindings.iter().map(|b| (b.account, b.role)).collect();
+            let (source, cluster) =
+                policy_mirror::RpcPolicySource::connect(url, roles, allow_localnet).await?;
+            eprintln!("policy mirror reads Solana {cluster:?}");
             Some(budget::MirrorBudget::new(source, &bindings, max_lag)?)
         }
         Err(env::VarError::NotPresent) => None,

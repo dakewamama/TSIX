@@ -6,6 +6,7 @@ pub(crate) mod tests;
 use std::{
     collections::HashMap,
     fmt,
+    net::IpAddr,
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
@@ -15,7 +16,7 @@ use reqwest::{Client, Url};
 use serde_json::{json, Value};
 
 use super::{
-    swig_account::{decode_role, SwigDecodeError},
+    swig_account::{decode_role, RoleBinding, SwigDecodeError},
     AccountSnapshot, Commitment, PolicySource, PolicyState, Slot, SourceError, WatermarkSource,
 };
 use crate::{inspection::Address, swig::SWIG_PROGRAM_ID};
@@ -24,6 +25,17 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESPONSE_BYTES: usize = 1 << 20;
 
+pub(crate) const DEVNET_GENESIS_HASH: &str = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+pub(crate) const MAINNET_GENESIS_HASH: &str = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+
+/// The cluster an RPC endpoint proved it serves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cluster {
+    Devnet,
+    /// A test validator: an unknown genesis hash on a loopback host or with localnet allowed.
+    Localnet,
+}
+
 /// Rejected RPC source configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RpcConfigError {
@@ -31,6 +43,12 @@ pub enum RpcConfigError {
     /// TSIX never reads mainnet.
     MainnetUrl,
     Client,
+    /// The endpoint's genesis hash is mainnet-beta's.
+    MainnetCluster,
+    /// The genesis hash is neither devnet's nor an allowed local validator's.
+    UnknownCluster,
+    /// `getGenesisHash` failed, so the cluster is unproven.
+    GenesisUnreadable,
 }
 
 impl fmt::Display for RpcConfigError {
@@ -39,6 +57,13 @@ impl fmt::Display for RpcConfigError {
             Self::InvalidUrl => "the Solana RPC URL must be an http or https URL",
             Self::MainnetUrl => "the Solana RPC URL points at mainnet, which TSIX never reads",
             Self::Client => "the Solana RPC client could not be built",
+            Self::MainnetCluster => {
+                "the Solana RPC endpoint serves mainnet-beta, which TSIX never reads"
+            }
+            Self::UnknownCluster => {
+                "the Solana RPC endpoint is not devnet and localnet is not allowed for it"
+            }
+            Self::GenesisUnreadable => "the Solana RPC genesis hash could not be read",
         })
     }
 }
@@ -58,13 +83,17 @@ pub enum RpcReadError {
     UnboundAccount,
     /// The account exists but is not owned by the Swig program.
     WrongOwner,
+    /// The response context slot is below the `minContextSlot` the request named.
+    ContextBehind,
     Decode(SwigDecodeError),
 }
 
 impl RpcReadError {
     fn source_error(self) -> SourceError {
         match self {
-            Self::Transport | Self::HttpStatus(_) | Self::Rpc(_) => SourceError::Unreachable,
+            Self::Transport | Self::HttpStatus(_) | Self::Rpc(_) | Self::ContextBehind => {
+                SourceError::Unreachable
+            }
             Self::ResponseTooLarge
             | Self::MalformedResponse
             | Self::UnboundAccount
@@ -84,6 +113,9 @@ impl fmt::Display for RpcReadError {
             Self::MalformedResponse => f.write_str("Solana RPC response is malformed"),
             Self::UnboundAccount => f.write_str("account is not a configured Swig binding"),
             Self::WrongOwner => f.write_str("account is not owned by the Swig program"),
+            Self::ContextBehind => {
+                f.write_str("Solana RPC answered from a slot below the requested minimum")
+            }
             Self::Decode(error) => error.fmt(f),
         }
     }
@@ -92,6 +124,7 @@ impl fmt::Display for RpcReadError {
 impl std::error::Error for RpcReadError {}
 
 /// Checks an RPC URL. TSIX reads devnet and localnet only, so any URL naming mainnet is refused.
+/// This is a first filter; [`RpcPolicySource::connect`] then proves the cluster by genesis hash.
 pub fn rpc_url(text: &str) -> Result<Url, RpcConfigError> {
     if text.to_ascii_lowercase().contains("mainnet") {
         return Err(RpcConfigError::MainnetUrl);
@@ -103,17 +136,51 @@ pub fn rpc_url(text: &str) -> Result<Url, RpcConfigError> {
     Ok(url)
 }
 
+fn is_loopback(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn classify(genesis: &str, local_allowed: bool) -> Result<Cluster, RpcConfigError> {
+    match genesis {
+        DEVNET_GENESIS_HASH => Ok(Cluster::Devnet),
+        MAINNET_GENESIS_HASH => Err(RpcConfigError::MainnetCluster),
+        _ if local_allowed => Ok(Cluster::Localnet),
+        _ => Err(RpcConfigError::UnknownCluster),
+    }
+}
+
 /// Reads each bound Swig account and decodes the agent's role in it. Each account maps to one
 /// role, because the mirror holds one policy per account.
 pub struct RpcPolicySource {
     client: Client,
     url: Url,
-    roles: HashMap<Address, u32>,
+    roles: HashMap<Address, RoleBinding>,
     min_context_slot: AtomicU64,
 }
 
 impl RpcPolicySource {
-    pub fn new(url: Url, roles: HashMap<Address, u32>) -> Result<Self, RpcConfigError> {
+    /// Builds the source and proves the endpoint is devnet, or a local validator when the URL is
+    /// a loopback host or `allow_localnet` is set. Mainnet-beta and unknown clusters are refused.
+    pub async fn connect(
+        url: Url,
+        roles: HashMap<Address, RoleBinding>,
+        allow_localnet: bool,
+    ) -> Result<(Self, Cluster), RpcConfigError> {
+        let source = Self::new(url, roles)?;
+        let cluster = source.cluster(allow_localnet).await?;
+        Ok((source, cluster))
+    }
+
+    /// Unchecked constructor; production code goes through [`Self::connect`].
+    pub(crate) fn new(
+        url: Url,
+        roles: HashMap<Address, RoleBinding>,
+    ) -> Result<Self, RpcConfigError> {
         let client = Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
@@ -163,6 +230,15 @@ impl RpcPolicySource {
             .ok_or(RpcReadError::MalformedResponse)
     }
 
+    async fn cluster(&self, allow_localnet: bool) -> Result<Cluster, RpcConfigError> {
+        let genesis = self
+            .call("getGenesisHash", json!([]))
+            .await
+            .map_err(|_| RpcConfigError::GenesisUnreadable)?;
+        let genesis = genesis.as_str().ok_or(RpcConfigError::GenesisUnreadable)?;
+        classify(genesis, allow_localnet || is_loopback(&self.url))
+    }
+
     /// The latest finalized slot. Later account reads require at least this slot.
     pub async fn latest_finalized_slot(&self) -> Result<Slot, RpcReadError> {
         let slot = self
@@ -174,17 +250,20 @@ impl RpcPolicySource {
         Ok(Slot(slot))
     }
 
-    /// Reads `account` at finalized commitment. The snapshot slot is the response context slot.
+    /// Reads `account` at finalized commitment. The snapshot slot is the response context slot,
+    /// which must reach the last observed finalized slot; with none observed yet, one is read
+    /// first, so every account read carries a `minContextSlot`.
     pub async fn read(&self, account: Address) -> Result<AccountSnapshot, RpcReadError> {
-        let role_id = *self
+        let binding = *self
             .roles
             .get(&account)
             .ok_or(RpcReadError::UnboundAccount)?;
-        let mut config = json!({"commitment": "finalized", "encoding": "base64"});
-        let min = self.min_context_slot.load(Ordering::Relaxed);
-        if min > 0 {
-            config["minContextSlot"] = json!(min);
-        }
+        let min = match self.min_context_slot.load(Ordering::Relaxed) {
+            0 => self.latest_finalized_slot().await?.0,
+            min => min,
+        };
+        let config =
+            json!({"commitment": "finalized", "encoding": "base64", "minContextSlot": min});
         let address = bs58::encode(account.0).into_string();
         let result = self
             .call("getAccountInfo", json!([address, config]))
@@ -193,6 +272,9 @@ impl RpcPolicySource {
             .pointer("/context/slot")
             .and_then(Value::as_u64)
             .ok_or(RpcReadError::MalformedResponse)?;
+        if slot < min {
+            return Err(RpcReadError::ContextBehind);
+        }
         let value = result.get("value").ok_or(RpcReadError::MalformedResponse)?;
         let state = if value.is_null() {
             PolicyState::Closed
@@ -214,7 +296,7 @@ impl RpcPolicySource {
                 }
                 _ => return Err(RpcReadError::MalformedResponse),
             };
-            decode_role(&data, role_id, Slot(slot)).map_err(RpcReadError::Decode)?
+            decode_role(&data, binding, Slot(slot)).map_err(RpcReadError::Decode)?
         };
         Ok(AccountSnapshot {
             account,

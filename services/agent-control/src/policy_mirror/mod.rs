@@ -14,6 +14,7 @@ pub(crate) mod swig_account;
 mod tests;
 
 pub use rpc::{rpc_url, RpcPolicySource};
+pub use swig_account::RoleBinding;
 
 use std::{
     collections::{HashMap, HashSet},

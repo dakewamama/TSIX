@@ -5,6 +5,12 @@ pub(crate) const WRAPPED_SOL: &str = "So1111111111111111111111111111111111111111
 pub(crate) const DEVNET_USDC: &str = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const TOKEN_PROGRAM: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
+/// Role 1 of `agent_account()` and its Ed25519 authority.
+pub(crate) const AGENT: RoleBinding = RoleBinding {
+    role_id: 1,
+    authority: Address([0x11; 32]),
+};
+
 fn key(text: &str) -> Pubkey {
     Pubkey::from_base58(text).unwrap()
 }
@@ -112,7 +118,7 @@ fn fixture_matches_the_swig_account_layout_byte_for_byte() {
 
 #[test]
 fn agent_role_limits_decode_into_mint_budgets() {
-    let state = decode_role(&agent_account(), 1, Slot(412_000_017)).unwrap();
+    let state = decode_role(&agent_account(), AGENT, Slot(412_000_017)).unwrap();
     assert_eq!(
         state,
         PolicyState::Active(PolicyRecord {
@@ -151,7 +157,7 @@ fn a_recurring_limit_reports_the_spent_window_until_its_refill_is_due() {
     data[RECURRING_CURRENT..RECURRING_CURRENT + 8].copy_from_slice(&250_000_000u64.to_le_bytes());
     data[RECURRING_LAST_RESET..RECURRING_LAST_RESET + 8]
         .copy_from_slice(&411_984_000u64.to_le_bytes());
-    let recurring = |slot| match decode_role(&data, 1, Slot(slot)).unwrap() {
+    let recurring = |slot| match decode_role(&data, AGENT, Slot(slot)).unwrap() {
         PolicyState::Active(record) => (record.mints[1].available, record.mints[1].settled),
         other => panic!("{other:?}"),
     };
@@ -165,10 +171,13 @@ fn a_removed_role_is_revoked_and_a_closed_account_is_closed() {
         2,
         &[(AUTHORITY_ED25519, &[0x22; 32], 0, Actions::new().all())],
     );
-    assert_eq!(decode_role(&data, 1, Slot(9)), Ok(PolicyState::Revoked));
+    assert_eq!(decode_role(&data, AGENT, Slot(9)), Ok(PolicyState::Revoked));
     let mut closed = agent_account();
     closed[0] = DISCRIMINATOR_CLOSED;
-    assert_eq!(decode_role(&closed, 1, Slot(9)), Ok(PolicyState::Closed));
+    assert_eq!(
+        decode_role(&closed, AGENT, Slot(9)),
+        Ok(PolicyState::Closed)
+    );
 }
 
 fn agent(actions: Actions) -> Vec<u8> {
@@ -176,7 +185,7 @@ fn agent(actions: Actions) -> Vec<u8> {
 }
 
 fn decode(data: &[u8]) -> Result<PolicyState, SwigDecodeError> {
-    decode_role(data, 1, Slot(9))
+    decode_role(data, AGENT, Slot(9))
 }
 
 #[test]
@@ -192,7 +201,14 @@ fn malformed_headers_and_roles_fail_closed() {
         Err(SwigDecodeError::UnknownDiscriminator(2))
     );
     assert_eq!(
-        decode_role(&agent_account(), 2, Slot(9)),
+        decode_role(
+            &agent_account(),
+            RoleBinding {
+                role_id: 2,
+                ..AGENT
+            },
+            Slot(9)
+        ),
         Err(SwigDecodeError::UnknownRole(2))
     );
     assert_eq!(
@@ -310,4 +326,152 @@ fn malformed_actions_and_authorities_fail_closed() {
             length: 32
         })
     );
+}
+
+#[test]
+fn a_role_held_by_another_authority_fails_closed() {
+    let other = RoleBinding {
+        authority: Address([0x22; 32]),
+        ..AGENT
+    };
+    assert_eq!(
+        decode_role(&agent_account(), other, Slot(9)),
+        Err(SwigDecodeError::AuthorityMismatch)
+    );
+    let session = swig_account(
+        2,
+        &[(
+            AUTHORITY_ED25519_SESSION,
+            &[[0x11; 32], [0x77; 32], [0; 32]].concat()[..80],
+            1,
+            Actions::new().token_limit(key(DEVNET_USDC), 1),
+        )],
+    );
+    assert!(matches!(decode(&session), Ok(PolicyState::Active(_))));
+    assert_eq!(
+        decode_role(&session, other, Slot(9)),
+        Err(SwigDecodeError::AuthorityMismatch)
+    );
+}
+
+/// Rent claimer, active sub-account count 2 and a `tsix` config seed prefix.
+const BENIGN_TAIL: &str = concat!(
+    "01012000",
+    "00000000",
+    "3333333333333333333333333333333333333333333333333333333333333333",
+    "02010800",
+    "00000000",
+    "0200000000000000",
+    "04010400",
+    "00000000",
+    "74736978",
+);
+
+/// An authorization lock entry with next lock id 8 and one lock: 1_000_000 base units of a token
+/// account, reserved by role 0 until slot 1_000, lock id 7.
+const LOCK_TAIL: &str = concat!(
+    "03015800",
+    "08000000",
+    "4444444444444444444444444444444444444444444444444444444444444444",
+    "3b442cb3912157f13a933d0134282d032b5ffecd01a2dbf1b7790608df002ea7",
+    "40420f0000000000",
+    "e803000000000000",
+    "00000000",
+    "07000000",
+);
+
+/// Offset of the lock's amount within `LOCK_TAIL`: entry header, asset account and mint.
+const LOCK_AMOUNT: usize = 8 + 64;
+
+fn with_tail(tail: &[u8]) -> Vec<u8> {
+    let mut data = agent_account();
+    data.extend_from_slice(tail);
+    data
+}
+
+fn decode_at(tail: &[u8], slot: u64) -> Result<PolicyState, SwigDecodeError> {
+    decode_role(&with_tail(tail), AGENT, Slot(slot))
+}
+
+#[test]
+fn benign_tail_entries_leave_the_budget_unchanged() {
+    let plain = decode_role(&agent_account(), AGENT, Slot(999)).unwrap();
+    assert_eq!(decode_at(&hex(BENIGN_TAIL), 999), Ok(plain));
+}
+
+#[test]
+fn an_authorization_lock_fails_closed_until_it_expires_or_is_captured() {
+    let tail = hex(LOCK_TAIL);
+    assert_eq!(
+        decode_at(&tail, 999),
+        Err(SwigDecodeError::ActiveAuthorizationLock { lock_id: 7 })
+    );
+    let mut benign_then_lock = hex(BENIGN_TAIL);
+    benign_then_lock.extend_from_slice(&tail);
+    assert_eq!(
+        decode_at(&benign_then_lock, 0),
+        Err(SwigDecodeError::ActiveAuthorizationLock { lock_id: 7 })
+    );
+    let plain = decode_role(&agent_account(), AGENT, Slot(1_000)).unwrap();
+    assert_eq!(decode_at(&tail, 1_000), Ok(plain));
+    let mut captured = tail.clone();
+    captured[LOCK_AMOUNT..LOCK_AMOUNT + 8].fill(0);
+    assert!(matches!(
+        decode_at(&captured, 999),
+        Ok(PolicyState::Active(_))
+    ));
+}
+
+#[test]
+fn unknown_duplicate_or_malformed_tail_entries_fail_closed() {
+    let tail_offset = agent_account().len();
+    let mut unknown = hex(BENIGN_TAIL);
+    unknown[0] = 5;
+    assert_eq!(
+        decode_at(&unknown, 9),
+        Err(SwigDecodeError::UnknownTailKind(5))
+    );
+    let mut zero = hex(BENIGN_TAIL);
+    zero[0] = 0;
+    assert_eq!(
+        decode_at(&zero, 9),
+        Err(SwigDecodeError::UnknownTailKind(0))
+    );
+    let twice = [hex(BENIGN_TAIL), hex(BENIGN_TAIL)].concat();
+    assert_eq!(
+        decode_at(&twice, 9),
+        Err(SwigDecodeError::DuplicateTailKind(1))
+    );
+    assert_eq!(
+        decode_at(&hex(BENIGN_TAIL)[..5], 9),
+        Err(SwigDecodeError::TruncatedTail {
+            offset: tail_offset
+        })
+    );
+    assert_eq!(
+        decode_at(&hex(LOCK_TAIL)[..90], 1_000),
+        Err(SwigDecodeError::TruncatedTail {
+            offset: tail_offset
+        })
+    );
+    let patched = |text: &str, offset: usize, bytes: &[u8]| {
+        let mut tail = hex(text);
+        tail[offset..offset + bytes.len()].copy_from_slice(bytes);
+        decode_at(&tail, 1_000)
+    };
+    for (text, offset, bytes, kind) in [
+        (BENIGN_TAIL, 1, &[2u8][..], 1),
+        (BENIGN_TAIL, 4, &[1], 1),
+        (BENIGN_TAIL, 2, &[31], 1),
+        (BENIGN_TAIL, 48 + 4, &[1], 2),
+        (LOCK_TAIL, 4, &[7], 3),
+        (LOCK_TAIL, 8 + 84, &[8], 3),
+        (LOCK_TAIL, 2, &[87], 3),
+    ] {
+        assert_eq!(
+            patched(text, offset, bytes),
+            Err(SwigDecodeError::BadTailEntry(kind)),
+            "{offset}"
+        );
+    }
 }
