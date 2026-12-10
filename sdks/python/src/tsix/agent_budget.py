@@ -6,6 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
+
 from ._agent_auth import sign_agent_request
 from ._base58 import is_solana_address
 from ._generated.agent_control import Client
@@ -23,6 +25,7 @@ _ERRORS = {
     503: "Agent Control budget data is unavailable.",
 }
 _UNAVAILABLE = "Agent budget is unavailable."
+_LOOPBACK = frozenset({"127.0.0.1", "::1"})
 
 
 class AgentBudgetError(Exception):
@@ -41,10 +44,22 @@ class AgentCredential:
     def __post_init__(self) -> None:
         if not isinstance(self.client, Client):
             raise TypeError("client must be an Agent Control Client")
+        try:
+            base_url = httpx.URL(self.client._base_url)
+        except (TypeError, httpx.InvalidURL):
+            base_url = None
+        if base_url is None or not _is_agent_control_endpoint(base_url):
+            raise ValueError("client base_url must be an HTTPS or loopback HTTP Agent Control endpoint")
         if not (_ID.fullmatch(self.organization_id) and _ID.fullmatch(self.agent_id)):
             raise ValueError("organization_id and agent_id must be Agent Control IDs")
         if not callable(self.sign_ed25519):
             raise TypeError("sign_ed25519 must be callable")
+
+
+def _is_agent_control_endpoint(url: httpx.URL) -> bool:
+    if url.userinfo or url.query or url.fragment or not url.host:
+        return False
+    return url.scheme == "https" or (url.scheme == "http" and url.host in _LOOPBACK)
 
 
 def _u64(value: object, pattern: re.Pattern[str]) -> bool:
@@ -82,16 +97,19 @@ async def read_agent_budget(credential: AgentCredential) -> dict[str, Any]:
     client = credential.client
     path = f"/v1/organizations/{credential.organization_id}/agents/{credential.agent_id}/budget"
     try:
-        prefix = client.get_async_httpx_client().base_url.raw_path.decode("ascii").rstrip("/")
+        http = client.get_async_httpx_client()
+        if not _is_agent_control_endpoint(http.base_url):
+            raise AgentBudgetError(_UNAVAILABLE)
+        prefix = http.base_url.raw_path.decode("ascii").rstrip("/")
         proof = sign_agent_request("GET", prefix + path, b"", credential.sign_ed25519)
-        response = await get_agent_budget.asyncio_detailed(
+        kwargs = get_agent_budget._get_kwargs(
             credential.organization_id,
             credential.agent_id,
-            client=client,
             x_tsix_timestamp=proof["X-TSIX-Timestamp"],
             x_tsix_nonce=proof["X-TSIX-Nonce"],
             x_tsix_signature=proof["X-TSIX-Signature"],
         )
+        response = await http.request(**kwargs, follow_redirects=False)
     except Exception:
         raise AgentBudgetError(_UNAVAILABLE) from None
     if response.status_code != 200:

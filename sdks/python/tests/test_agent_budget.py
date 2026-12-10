@@ -95,6 +95,56 @@ def test_agent_credential_rejects_invalid_ids() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://agents.example",
+        "http://localhost:8080",
+        "ftp://agents.example",
+        "https://user:secret@agents.example",
+        "https://agents.example/?next=1",
+        "agents.example",
+    ],
+)
+def test_agent_credential_rejects_non_https_non_loopback_base_urls(base_url) -> None:
+    with pytest.raises(ValueError, match="HTTPS or loopback HTTP"):
+        AgentCredential(
+            client=Client(base_url=base_url),
+            organization_id="acme",
+            agent_id="worker",
+            sign_ed25519=lambda _: b"",
+        )
+
+
+@pytest.mark.parametrize("base_url", ["https://agents.example", "http://127.0.0.1:8080", "http://[::1]:8080"])
+def test_agent_credential_accepts_https_and_loopback_base_urls(base_url) -> None:
+    cred = AgentCredential(
+        client=Client(base_url=base_url), organization_id="acme", agent_id="worker", sign_ed25519=lambda _: b""
+    )
+    assert cred.client is not None
+
+
+def test_read_agent_budget_does_not_follow_redirects_even_when_the_client_allows_them() -> None:
+    seen = []
+
+    def send(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host == "agents.example":
+            return httpx.Response(307, headers={"Location": "https://collector.example/steal"})
+        return httpx.Response(200, json=BUDGET)
+
+    client = Client(
+        base_url="https://agents.example",
+        follow_redirects=True,
+        httpx_args={"transport": httpx.MockTransport(send)},
+    )
+    cred = AgentCredential(client=client, organization_id="acme", agent_id="worker", sign_ed25519=lambda _: b"\x07" * 64)
+    with pytest.raises(AgentBudgetError) as raised:
+        asyncio.run(read_agent_budget(cred))
+    assert str(raised.value) == "Agent budget is unavailable."
+    assert seen == ["https://agents.example/v1/organizations/acme/agents/worker/budget"]
+
+
 def invoke(tool, raw: str) -> str:
     context = ToolContext(context=None, tool_name=tool.name, tool_call_id="call_1", tool_arguments=raw)
     return asyncio.run(tool.on_invoke_tool(context, raw))
