@@ -26,6 +26,14 @@ export function fundingShortfall(balance, decimals = DECIMALS, target = FUND_TOK
   return balance >= want ? 0n : want - balance;
 }
 
+/** Exact whole-token decimal string for base units, as `spl-token mint` expects. */
+export function formatTokenAmount(units, decimals = DECIMALS) {
+  if (typeof units !== "bigint" || units < 0n) throw new TypeError("units must be a non-negative bigint");
+  const scale = 10n ** BigInt(decimals);
+  const fraction = (units % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? `${units / scale}.${fraction}` : `${units / scale}`;
+}
+
 /** Rewrites the `mint = "..."` line and keeps the explanatory header. */
 export function renderMintToml(current, mint) {
   const lines = current.replaceAll("\r\n", "\n").split("\n");

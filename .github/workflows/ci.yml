@@ -89,6 +89,10 @@ jobs:
               - 'contracts/**'
               - '.github/workflows/ci.yml'
               - 'tools/scripts/gen*.mjs'
+              - 'tools/scripts/gen-api-reference.py'
+              - 'tools/scripts/test/test_gen_api_reference.py'
+              - 'docs/api-reference.md'
+              - 'mise.toml'
               - 'services/payments-core/internal/gen/payments.gen.go'
               - 'services/payments-core/oapi-codegen.yaml'
               - 'services/payments-core/go.*'
@@ -273,6 +277,10 @@ jobs:
       - run: npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/*.yaml
       - name: Generated OpenAPI code matches its contracts
         run: node tools/scripts/gen-check.mjs --openapi-only
+      - name: Public API reference matches its contracts
+        run: uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python tools/scripts/gen-api-reference.py --check
+      - name: Public API reference tests
+        run: uv tool run --python 3.11 --no-env-file --from openapi-python-client==0.29.1 --with ruff==0.15.7 python -B -m unittest discover -s tools/scripts/test -p test_gen_api_reference.py
 
   agents-check:
     runs-on: ubuntu-latest
