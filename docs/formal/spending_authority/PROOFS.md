@@ -48,10 +48,10 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 
 ## Consuming This Specification Under ADR 0015
 
-`docs/adr/0015-agent-enforcement-swig-vs-vault.md` evaluates Swig against a custom `tsix_agent_vault` program under `RS-01` and `RS-10`:
+`docs/adr/0015-agent-enforcement-swig-vs-vault.md` (Accepted 2026-12-10) adopts Swig via `agent-control` (`AC-03`) for Phase 2 MVP and keeps a custom `tsix_agent_vault` program deferred behind `RS-10` (Experiment 3: shared exposure across direct payments and metered sessions) and `AC-09` (depth-3 ancestor-charging delegation):
 
-- **If ADR 0015 selects a custom `tsix_agent_vault` program**: the program can wrap the zero-dependency `crates/spending_engine/` kernel directly so its accounting transitions match `Transitions.lean` 1:1 while the Anchor wrapper supplies the TCB layer (PDA derivation, signer checks, discriminator checks, `Clock` sysvar, and legacy SPL `transfer_checked` CPIs).
-- **If ADR 0015 selects Swig**: the six global invariants in `INVARIANTS.md` and the 50-item requirement matrix in `properties.json` serve as the exact verification checklist for Swig's shared-allowance, session-reservation, revocation, and stray-deposit behavior under `RS-09` and `RS-10`.
+- **For `RS-10` against Swig (`AuthorizationLock`)**: the six global invariants in `INVARIANTS.md` and the 50-item requirement matrix in `properties.json` serve as the exact verification checklist for Swig's shared-allowance, session-reservation, revocation, and stray-deposit behavior.
+- **If `RS-10` or `AC-09` triggers a superseding ADR selecting `tsix_agent_vault`**: the program can wrap the zero-dependency `crates/spending_engine/` kernel directly so its accounting transitions match `Transitions.lean` 1:1 while the Anchor wrapper supplies the TCB layer (PDA derivation, signer checks, discriminator checks, `Clock` sysvar, and legacy SPL `transfer_checked` CPIs).
 
 ## Differential Equivalence Gate (Lean vs Rust)
 

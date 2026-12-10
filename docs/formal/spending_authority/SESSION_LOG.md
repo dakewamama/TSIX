@@ -17,7 +17,8 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
 | Step 5 | 2026-12-09 23:28:59 - 23:31:25 WAT | `957ece0` | Exhaustive REQ unit tests (43) and multi-agent stateful fuzzer (37,000 steps) | PASS (47/47 tests, 0 warnings, 100% invariant preservation) |
 | Step 6 | 2026-12-09 23:32:18 - 23:35:13 WAT | `e3bf5bc` | Solana account validation and instruction plan adapter plus ADR 0015 wrapper proposal | PASS (53/53 tests, 0 clippy warnings, `programs/` untouched) |
 | Step 7 | 2026-12-09 23:36:07 - 23:37:18 WAT | `7b89a3d` | Three-way ledger check, repeatable verification harness, final session sign-off | PASS (`./docs/formal/spending_authority/verify.sh` exit 0, all gates green) |
-| Step 8 | 2026-12-10 10:14:22 - 2026-12-10 10:19:50 WAT | pending (this commit) | Lean 4 evaluator binary and Rust-vs-Lean differential equivalence gate | PASS (2,596 steps, 818 ok, 1,778 err, 22 distinct errors, 0 mismatches, `verify.sh` exit 0) |
+| Step 8 | 2026-12-10 10:14:22 - 2026-12-10 10:19:50 WAT | `8c25964` | Lean 4 evaluator binary and Rust-vs-Lean differential equivalence gate | PASS (2,596 steps, 818 ok, 1,778 err, 22 distinct errors, 0 mismatches, `verify.sh` exit 0) |
+| Sync | 2026-12-10 10:30:53 WAT | pending (this commit) | Merge `main` (`a4923f3`), align ADR 0015 Accepted status, verify workspace | PASS (`verify.sh` + CI Rust checks green against `a4923f3`) |
 
 ---
 
@@ -339,3 +340,12 @@ Scope: Turbin3 Capstone Deliverable 2, Shared Stablecoin Spending Authority (for
    - `cargo test -p tsix_common`: PASS (1/1).
    - Ownership boundary (`git diff main -- programs/`): empty.
    - Guardrails: `agents:check ok`, style hygiene 0 violations, all branch commits PASS `.claude/hooks/commit-msg-check.mjs`.
+
+---
+
+## Main Branch Sync (`a4923f3`) and ADR 0015 Alignment
+
+- **Timestamp**: `2026-12-10 10:30:53 WAT` (via `TZ=WAT-1 date "+%Y-%m-%d %H:%M:%S %Z"`)
+- **Upstream sync**: Fast-forwarded `main` from `eeacc14` to `a4923f3` and merged cleanly into `feat/dake-formal-spending-authority` with zero conflicts (`Cargo.lock` auto-merged, preserving only the 4-line `spending_engine` package stanza relative to `main`).
+- **ADR 0015 alignment**: Updated `ANCHOR_WRAPPER_PROPOSAL.md` and `PROOFS.md` to reflect that `docs/adr/0015-agent-enforcement-swig-vs-vault.md` moved to `Accepted` on `2026-12-10` (Swig adopted for Phase 2 MVP via `AC-03`, with `tsix_agent_vault` deferred behind `RS-10` shared-exposure testing and `AC-09`).
+- **Cross-PR hygiene**: Left `docs/formal/README.md`, `programs/tsix_agent_payments/`, and `programs/tsix_payments/` untouched to preserve zero conflicts with `main` and open PRs `#189` and `#191`.

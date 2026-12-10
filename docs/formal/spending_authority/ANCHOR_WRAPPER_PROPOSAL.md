@@ -6,7 +6,7 @@ This document defines the exact non-destructive Anchor 1.2.2 thin-wrapper bluepr
 
 - `programs/tsix_agent_payments/` is frozen by Accepted `docs/adr/0008-capstone-program-scope.md` and `programs/tsix_agent_payments/AGENTS.md` to two instructions (`register_agent`, `execute_payment`) and is owned by `@rehna-jp @alexcsl` in `.github/CODEOWNERS`.
 - Therefore, this branch makes zero modifications to `programs/tsix_agent_payments/`, `Anchor.toml`, or `clients/`.
-- On-chain spending enforcement is governed by `docs/adr/0015-agent-enforcement-swig-vs-vault.md` (currently Proposed, pending `RS-01` / `RS-09` / `RS-10`). If ADR 0015 selects a custom `programs/tsix_agent_vault` program, the program integrates cleanly by depending on `spending_engine = { path = "../../crates/spending_engine" }` and adopting the thin-wrapper layout below.
+- On-chain spending enforcement is governed by `docs/adr/0015-agent-enforcement-swig-vs-vault.md` (Accepted 2026-12-10): TSIX adopted Swig via `agent-control` (`AC-03`) for Phase 2 MVP and explicitly deferred `programs/tsix_agent_vault` behind `RS-10` (shared exposure across direct payments and metered sessions) and `AC-09` (depth-3 ancestor-charging delegation). If `RS-10` or `AC-09` triggers a superseding ADR selecting a custom `programs/tsix_agent_vault` program, the program integrates cleanly by depending on `spending_engine = { path = "../../crates/spending_engine" }` and adopting the thin-wrapper layout below.
 
 ## Rule Delta Requiring ADR 0015 Approval Before Merging a New Program
 
@@ -99,10 +99,12 @@ pub struct PaymentReceiptAccount {
 6. **Direct Delegation Into `crates/spending_engine/`**:
    - Handlers construct the pure `spending_engine` inputs from deserialized account data and `Clock::get()?.unix_timestamp`, run the verified accounting transition (`spending_engine::direct_pay`, `reserve_session`, `settle_session`, `close_session`, `withdraw_unreserved`), write back updated `Policy` / `Grant` / `Session` / `PaymentReceipt` fields, execute `token::transfer_checked` if required by the plan, and emit the matching event.
 
-## Non-Destructive Integration Checklist for ADR 0015
+## Non-Destructive Integration Checklist for RS-10 / Superseding ADR
 
-1. Keep `programs/tsix_agent_payments/` untouched.
-2. When ADR 0015 moves to Accepted (if custom vault is chosen):
+1. Keep `programs/tsix_agent_payments/` and `programs/tsix_payments/` untouched.
+2. Under Accepted ADR 0015 (2026-12-10), use `INVARIANTS.md` and `properties.json` as the `RS-10` shared-exposure verification checklist for Swig `AuthorizationLock`.
+3. If `RS-10` or `AC-09` triggers a superseding ADR selecting a custom `tsix_agent_vault` program:
+   - Record the Legacy-SPL-only exception explicitly in that ADR.
    - Add `programs/tsix_agent_vault/` importing `spending_engine`.
    - Register `tsix_agent_vault` in `Anchor.toml`.
    - Add LiteSVM tests mirroring `crates/spending_engine/tests/requirements.rs`, `stateful_fuzz.rs`, and `adapter_tcb.rs` under `programs/tsix_agent_vault/tests/`.
