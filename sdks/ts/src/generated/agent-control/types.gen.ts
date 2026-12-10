@@ -4,11 +4,40 @@ export type ClientOptions = {
     baseUrl: 'http://localhost:8081' | (string & {});
 };
 
+export type AgentBudget = {
+    agent_id: string;
+    /**
+     * Slot at which these figures were observed. On-chain state stays authoritative.
+     */
+    as_of_slot: string;
+    limits: Array<BudgetLimit>;
+    organization_id: string;
+};
+
 export type AgentIdentity = {
     agent_id: string;
     organization_id: string;
     registration_grants_transfer: boolean;
     wallet: string;
+};
+
+export type BudgetLimit = {
+    /**
+     * Limit for one window in integer base units of the mint.
+     */
+    limit: string;
+    /**
+     * Token mint the limit applies to.
+     */
+    mint: string;
+    /**
+     * Amount left in the current window in integer base units of the mint.
+     */
+    remaining: string;
+    /**
+     * Window length in slots, or null for a limit that never resets.
+     */
+    window_slots: string | null;
 };
 
 export type Health = {
@@ -161,3 +190,42 @@ export type RegisterAgentResponses = {
 };
 
 export type RegisterAgentResponse = RegisterAgentResponses[keyof RegisterAgentResponses];
+
+export type GetAgentBudgetData = {
+    body?: never;
+    headers: {
+        'X-TSIX-Timestamp': string;
+        'X-TSIX-Nonce': string;
+        'X-TSIX-Signature': string;
+    };
+    path: {
+        organization_id: string;
+        agent_id: string;
+    };
+    query?: never;
+    url: '/v1/organizations/{organization_id}/agents/{agent_id}/budget';
+};
+
+export type GetAgentBudgetErrors = {
+    /**
+     * Invalid, expired or replayed authentication
+     */
+    401: unknown;
+    /**
+     * No budget is configured for this agent
+     */
+    404: unknown;
+    /**
+     * Registry or budget source is unavailable
+     */
+    503: unknown;
+};
+
+export type GetAgentBudgetResponses = {
+    /**
+     * Agent budget
+     */
+    200: AgentBudget;
+};
+
+export type GetAgentBudgetResponse = GetAgentBudgetResponses[keyof GetAgentBudgetResponses];
