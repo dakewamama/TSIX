@@ -1,7 +1,8 @@
 # 0016. Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority
 
-- Status: Proposed (decided by RS-02)
+- Status: Accepted (decided by RS-02, accepted by PP-03)
 - Date: 2026-12-08
+- Accepted: 2026-12-10
 - Deciders: Dake, Alex, Jeremy
 - Owner: Jeremy
 - Roadmap issue: RS-02
@@ -22,6 +23,16 @@ Adopt Solana Subscriptions (`De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44`, MIT 
 - Ingest Solana Subscriptions Anchor-compatible self-CPI events (`EVENT_IX_TAG` `0x1d9acb512ea545e4`) in `chain-indexer` (`IX-01` / `IX-02`).
 - Verify reproducible build provenance (`solana-verify`) of the deployed Solana Subscriptions binary before mainnet readiness (`X-07`).
 
+### Keeper fee
+
+The program has no native fee split, and editing the plan terms after publication would break `PlanTerms` immutability. `PP-03` therefore folds the keeper fee into the plan amount and models it as a second whitelisted destination:
+
+- A plan publishes `amount_per_period = invoice_amount + keeper_fee`. The subscriber authorizes that total once, so the fee is visible in the terms they sign.
+- The merchant address and the TSIX keeper address are both entries in the owner-keyed `Plan.destinations`. The merchant invoice constant stays separate from the fee constant in `crates/tsix_subscriptions`.
+- The keeper submits one partial transfer per share in the same billing cycle: the invoice to the merchant associated token account and the fee to the keeper associated token account. The adapter's pull policy (`PlanSpec::pull_plan`) treats the cycle as full-cycle-or-nothing and refuses a pull unless the whole cycle remains uncollected.
+- The program's own per-period cap stays the hard bound. A second full collection in one period is refused on-chain with `400`, so the off-chain policy is consistency, not the only guard.
+- Changing the fee for an existing plan means publishing a new plan; subscribers opt in again.
+
 ## Alternatives considered
 
 | Option | Why not |
@@ -32,12 +43,13 @@ Adopt Solana Subscriptions (`De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44`, MIT 
 ## Consequences
 
 - Positive: Avoids writing and auditing custom `SubVault` / `SubAuthority` instructions inside `tsix_payments` (`PP-03`), gains native Token-2022 Transfer Hook support (`TransferContext`) and typed self-CPI indexer events, and integrates cleanly with TSIX's `@solana/kit@8.6.0` and Solana v3 Rust workspace under the MIT license.
-- Negative: No native on-chain keeper fee split (`payments-core` runs the default keeper in `plan.pullers`); partial pulls up to `amount_per_period` are permitted by the program so `payments-core` must guard against duplicate intra-cycle collection attempts; unilateral `CancelSubscription` allows pulls until current period end unless `CancelSubscriptionNow` or `RevokeSubscriptionAuthority` is used.
+- Negative: The keeper fee is not a native program feature, so it rides inside the authorized plan amount as a second destination and a plan fee change requires a new plan. The program permits partial pulls up to `amount_per_period`, so `payments-core` must enforce full-cycle-or-nothing to avoid an invoice being split across collections. Unilateral `CancelSubscription` allows pulls until current period end unless `CancelSubscriptionNow` or `RevokeSubscriptionAuthority` is used.
 - Follow-up issues: `PP-03` (#66), `PC-17` (#61), `RS-12` (#44), `X-07` (#104).
 
 ## References
 
 - Selection gate record: [docs/research/rs-02-subscriptions.md](../research/rs-02-subscriptions.md)
+- Adapter proof record: [docs/research/pp-03-recurring-payments.md](../research/pp-03-recurring-payments.md)
 - [docs/architecture/system-design.md](../architecture/system-design.md) sections 0.3 and 4
 - [ADR 0015](0015-agent-enforcement-swig-vs-vault.md) (Agent enforcement: Swig vs vault)
 - [ADR 0025](0025-build-vs-buy-gate.md) (Build-versus-buy selection gate)

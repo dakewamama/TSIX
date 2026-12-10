@@ -5795,6 +5795,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "subscriptions"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9704596aa5cbb3c2318da707540c434a3fcdb2a102a1969ff2841a63c7c0ea31"
+dependencies = [
+ "borsh",
+ "num-derive",
+ "num-traits",
+ "solana-account-info",
+ "solana-address 2.6.1",
+ "solana-cpi",
+ "solana-instruction",
+ "solana-program-error",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6176,6 +6193,19 @@ dependencies = [
 [[package]]
 name = "tsix_common"
 version = "0.1.0"
+
+[[package]]
+name = "tsix_subscriptions"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "solana-address 2.6.1",
+ "solana-instruction",
+ "subscriptions",
+ "thiserror 2.0.20",
+]
 
 [[package]]
 name = "typenum"
