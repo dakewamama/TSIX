@@ -34,6 +34,9 @@ var (
 	solanaAddress   = regexp.MustCompile(`^[1-9A-HJ-NP-Za-km-z]{32,44}$`)
 )
 
+// ErrSignatureReused means the settlement signature already confirmed another intent.
+var ErrSignatureReused = errors.New("settlement signature already confirmed a payment intent")
+
 // InvalidTermsError names the request field that failed validation.
 type InvalidTermsError struct {
 	Field  string
@@ -132,6 +135,17 @@ func Create(ctx context.Context, tx pgx.Tx, jobs outbox.JobInserter, scope Scope
 		return paymentsdb.PaymentsIntentsIntent{}, err
 	}
 	return stored, nil
+}
+
+// RecordConfirmation moves an unpaid intent to processing under its settlement
+// signature. One signature can confirm at most one intent.
+func RecordConfirmation(ctx context.Context, db paymentsdb.DBTX, params paymentsdb.RecordPaymentConfirmationParams) (paymentsdb.PaymentsIntentsIntent, error) {
+	stored, err := paymentsdb.New(db).RecordPaymentConfirmation(ctx, params)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "intents_settlement_signature" {
+		return paymentsdb.PaymentsIntentsIntent{}, ErrSignatureReused
+	}
+	return stored, err
 }
 
 // Amount returns the stored base units as a canonical decimal string.

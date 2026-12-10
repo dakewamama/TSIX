@@ -21,3 +21,6 @@ CREATE TABLE payments_intents.intents (
     ),
     CONSTRAINT intents_idempotency_key UNIQUE (merchant_id, key_mode, idempotency_key)
 );
+
+CREATE UNIQUE INDEX intents_settlement_signature ON payments_intents.intents (settlement_signature)
+    WHERE settlement_signature IS NOT NULL;
