@@ -18,6 +18,8 @@ tags:
     description: Service health
   - name: payment-intents
     description: Create and read payment intents.
+  - name: webhooks
+    description: Register merchant webhook endpoints and inspect or replay signed deliveries.
 paths:
   /healthz:
     get:
@@ -148,7 +150,235 @@ paths:
           $ref: "#/components/responses/IntentsUnavailable"
         "503":
           $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/webhook_endpoints:
+    post:
+      operationId: createWebhookEndpoint
+      summary: Register a webhook endpoint
+      description: >-
+        Requires webhooks:write. The endpoint receives every event of the authenticated organization and key mode,
+        signed with Standard Webhooks v1 headers. The URL must use https and resolve only to public addresses.
+        Read the signing secret with getWebhookEndpointSecret.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWebhookEndpoint"
+      responses:
+        "201":
+          description: Registered endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "413":
+          $ref: "#/components/responses/RequestTooLarge"
+        "422":
+          description: The URL is not an https URL that resolves only to public addresses, or the idempotency key was reused with a different request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+    get:
+      operationId: listWebhookEndpoints
+      summary: List webhook endpoints
+      description: Requires webhooks:read. Returns enabled and disabled endpoints of the authenticated organization and key mode.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      responses:
+        "200":
+          description: Registered endpoints, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpointList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/webhook_endpoints/{endpoint_id}/secret:
+    get:
+      operationId: getWebhookEndpointSecret
+      summary: Read an endpoint signing secret
+      description: Requires webhooks:write. Returns the whsec_ secret that verifies this endpoint's deliveries.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      parameters:
+        - $ref: "#/components/parameters/EndpointId"
+      responses:
+        "200":
+          description: The signing secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpointSecret"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/WebhookNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/webhook_endpoints/{endpoint_id}/disable:
+    post:
+      operationId: disableWebhookEndpoint
+      summary: Disable a webhook endpoint
+      description: Requires webhooks:write. A disabled endpoint receives no new events, and its pending deliveries fail without another attempt.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      parameters:
+        - $ref: "#/components/parameters/EndpointId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: The disabled endpoint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookEndpoint"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/WebhookNotFound"
+        "409":
+          $ref: "#/components/responses/IdempotencyInProgress"
+        "422":
+          $ref: "#/components/responses/IdempotencyMismatch"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/webhook_endpoints/{endpoint_id}/deliveries:
+    get:
+      operationId: listWebhookDeliveries
+      summary: List recent deliveries to an endpoint
+      description: Requires webhooks:read. Returns the 100 most recent deliveries, newest first, including failed deliveries that exhausted their retries.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      parameters:
+        - $ref: "#/components/parameters/EndpointId"
+      responses:
+        "200":
+          description: Recent deliveries.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDeliveryList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/WebhookNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
+  /v1/webhook_deliveries/{delivery_id}/replay:
+    post:
+      operationId: replayWebhookDelivery
+      summary: Replay a completed delivery
+      description: >-
+        Requires webhooks:write. Sends the same body with the same webhook-id again as a new delivery with its own
+        retries. A replay is outside the per-object order, so consumers deduplicate on webhook-id.
+      tags: [webhooks]
+      security:
+        - MerchantKey: []
+      parameters:
+        - name: delivery_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/DeliveryId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: The replay delivery, queued for sending.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookDelivery"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/WebhookNotFound"
+        "409":
+          description: The delivery is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaymentError"
+        "422":
+          $ref: "#/components/responses/IdempotencyMismatch"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "501":
+          $ref: "#/components/responses/WebhooksUnavailable"
+        "503":
+          $ref: "#/components/responses/AuthenticationUnavailable"
 components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Reuse the same key with the same request to replay a completed request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+    EndpointId:
+      name: endpoint_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/EndpointId"
   securitySchemes:
     MerchantKey:
       type: http
@@ -194,6 +424,36 @@ components:
             $ref: "#/components/schemas/PaymentError"
     AuthenticationUnavailable:
       description: Merchant authentication is unavailable.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    IdempotencyInProgress:
+      description: A request with this idempotency key is still in progress.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    IdempotencyMismatch:
+      description: The idempotency key was used with a different request.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    RequestTooLarge:
+      description: The request body exceeds 8 KiB.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    WebhookNotFound:
+      description: The endpoint or delivery could not be found for the authenticated organization and key mode.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PaymentError"
+    WebhooksUnavailable:
+      description: Webhook operations are unavailable in this deployment.
       content:
         application/json:
           schema:
@@ -291,6 +551,135 @@ components:
         status:
           type: string
           enum: [requires_payment, processing, requires_action, succeeded, expired, canceled, failed, refund_pending, refunded]
+    EndpointId:
+      type: string
+      pattern: "^we_[0-9a-f]{32}$"
+    DeliveryId:
+      type: string
+      pattern: "^[1-9][0-9]{0,18}$"
+      description: Delivery identifier as a decimal string.
+    CreateWebhookEndpoint:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An https URL whose host resolves only to public unicast addresses.
+        description:
+          type: string
+          maxLength: 500
+    WebhookEndpoint:
+      type: object
+      additionalProperties: false
+      required: [endpoint_id, url, status, created_at]
+      properties:
+        endpoint_id:
+          $ref: "#/components/schemas/EndpointId"
+        url:
+          type: string
+          format: uri
+        description:
+          type: string
+          maxLength: 500
+        status:
+          type: string
+          enum: [enabled, disabled]
+        created_at:
+          type: string
+          format: date-time
+        disabled_at:
+          type: string
+          format: date-time
+    WebhookEndpointList:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookEndpoint"
+    WebhookEndpointSecret:
+      type: object
+      additionalProperties: false
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          pattern: "^whsec_[A-Za-z0-9+/]{43}=$"
+          description: Standard Webhooks signing secret, 32 random bytes in base64.
+    WebhookDelivery:
+      type: object
+      additionalProperties: false
+      required: [delivery_id, message_id, event_type, aggregate_type, aggregate_id, sequence, status, attempts, created_at]
+      properties:
+        delivery_id:
+          $ref: "#/components/schemas/DeliveryId"
+        message_id:
+          type: string
+          description: The webhook-id header. A replay keeps the original value.
+        event_type:
+          type: string
+        aggregate_type:
+          type: string
+        aggregate_id:
+          type: string
+        sequence:
+          type: integer
+          minimum: 1
+          description: Position of the event among the events of its aggregate.
+        replay_of:
+          $ref: "#/components/schemas/DeliveryId"
+        status:
+          type: string
+          enum: [pending, succeeded, failed]
+          description: failed means every attempt was used or the endpoint was disabled.
+        attempts:
+          type: integer
+          minimum: 0
+        last_attempt_at:
+          type: string
+          format: date-time
+        last_response_status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        created_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+    WebhookDeliveryList:
+      type: object
+      additionalProperties: false
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/WebhookDelivery"
+    WebhookEvent:
+      type: object
+      additionalProperties: false
+      required: [type, timestamp, data]
+      description: >-
+        Body of every webhook delivery. Headers webhook-id, webhook-timestamp and webhook-signature follow Standard
+        Webhooks v1 (HMAC-SHA256 over "id.timestamp.body"). Events of one aggregate arrive in commit order.
+      properties:
+        type:
+          type: string
+          description: Event type, for example payment_intent.created.
+        timestamp:
+          type: string
+          format: date-time
+          description: When the event committed.
+        data:
+          type: object
+          description: The event record, for example the PaymentIntent event in contracts/events/payment-intent.schema.json. Amounts are base-unit decimal strings.
     PaymentError:
       type: object
       additionalProperties: false

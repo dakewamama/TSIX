@@ -232,3 +232,179 @@ curl --request GET http://localhost:8080/v1/payment_intents/YOUR_PAYMENT_INTENT_
 - `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
 - `501` Payment intent operations are unavailable in this deployment.
 - `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints`
+
+#### `POST /v1/webhook_endpoints`
+
+Register a webhook endpoint
+
+Requires webhooks:write. The endpoint receives every event of the authenticated organization and key mode, signed with Standard Webhooks v1 headers. The URL must use https and resolve only to public addresses. Read the signing secret with getWebhookEndpointSecret.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_endpoints \
+  --header 'Idempotency-Key: example-endpoint-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY' \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "url": "https://YOUR_PUBLIC_HOST/webhooks/tsix",
+  "description": "Order service"
+}'
+```
+
+**Responses**
+
+- `201` Registered endpoint.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `409` A request with this idempotency key is still in progress.
+- `413` The request body exceeds 8 KiB.
+- `422` The URL is not an https URL that resolves only to public addresses, or the idempotency key was reused with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+#### `GET /v1/webhook_endpoints`
+
+List webhook endpoints
+
+Requires webhooks:read. Returns enabled and disabled endpoints of the authenticated organization and key mode.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` Registered endpoints, oldest first.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/secret`
+
+#### `GET /v1/webhook_endpoints/{endpoint_id}/secret`
+
+Read an endpoint signing secret
+
+Requires webhooks:write. Returns the whsec_ secret that verifies this endpoint's deliveries.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/secret \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` The signing secret.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/disable`
+
+#### `POST /v1/webhook_endpoints/{endpoint_id}/disable`
+
+Disable a webhook endpoint
+
+Requires webhooks:write. A disabled endpoint receives no new events, and its pending deliveries fail without another attempt.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/disable \
+  --header 'Idempotency-Key: example-disable-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` The disabled endpoint.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `409` A request with this idempotency key is still in progress.
+- `422` The idempotency key was used with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/deliveries`
+
+#### `GET /v1/webhook_endpoints/{endpoint_id}/deliveries`
+
+List recent deliveries to an endpoint
+
+Requires webhooks:read. Returns the 100 most recent deliveries, newest first, including failed deliveries that exhausted their retries.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/deliveries \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` Recent deliveries.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_deliveries/{delivery_id}/replay`
+
+#### `POST /v1/webhook_deliveries/{delivery_id}/replay`
+
+Replay a completed delivery
+
+Requires webhooks:write. Sends the same body with the same webhook-id again as a new delivery with its own retries. A replay is outside the per-object order, so consumers deduplicate on webhook-id.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_deliveries/YOUR_WEBHOOK_DELIVERY_ID/replay \
+  --header 'Idempotency-Key: example-replay-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `202` The replay delivery, queued for sending.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `409` The delivery is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+- `422` The idempotency key was used with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
