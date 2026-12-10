@@ -31,9 +31,20 @@ func (q *Queries) AdvanceOutboxCursor(ctx context.Context, arg AdvanceOutboxCurs
 	return result.RowsAffected(), nil
 }
 
+const countDiscardedOutboxRelays = `-- name: CountDiscardedOutboxRelays :one
+SELECT count(*) FROM river_job WHERE kind = 'payments_outbox_relay' AND state = 'discarded'
+`
+
+func (q *Queries) CountDiscardedOutboxRelays(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countDiscardedOutboxRelays)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const insertOutboxEvent = `-- name: InsertOutboxEvent :one
-INSERT INTO payments_outbox.events (aggregate_type, aggregate_id, sequence, event_type, payload)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO payments_outbox.events (aggregate_type, aggregate_id, sequence, event_type, payload, merchant_id, key_mode)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
@@ -43,6 +54,8 @@ type InsertOutboxEventParams struct {
 	Sequence      int64
 	EventType     string
 	Payload       []byte
+	MerchantID    pgtype.Text
+	KeyMode       pgtype.Text
 }
 
 func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) (int64, error) {
@@ -52,6 +65,8 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 		arg.Sequence,
 		arg.EventType,
 		arg.Payload,
+		arg.MerchantID,
+		arg.KeyMode,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -97,7 +112,7 @@ func (q *Queries) NextOutboxSequence(ctx context.Context, arg NextOutboxSequence
 }
 
 const nextUnpublishedOutboxEvent = `-- name: NextUnpublishedOutboxEvent :one
-SELECT id, sequence, event_type, payload, created_at
+SELECT id, sequence, event_type, payload, created_at, merchant_id, key_mode
 FROM payments_outbox.events
 WHERE aggregate_type = $1 AND aggregate_id = $2 AND sequence > $3
 ORDER BY sequence
@@ -111,11 +126,13 @@ type NextUnpublishedOutboxEventParams struct {
 }
 
 type NextUnpublishedOutboxEventRow struct {
-	ID        int64
-	Sequence  int64
-	EventType string
-	Payload   []byte
-	CreatedAt pgtype.Timestamptz
+	ID         int64
+	Sequence   int64
+	EventType  string
+	Payload    []byte
+	CreatedAt  pgtype.Timestamptz
+	MerchantID pgtype.Text
+	KeyMode    pgtype.Text
 }
 
 func (q *Queries) NextUnpublishedOutboxEvent(ctx context.Context, arg NextUnpublishedOutboxEventParams) (NextUnpublishedOutboxEventRow, error) {
@@ -127,6 +144,51 @@ func (q *Queries) NextUnpublishedOutboxEvent(ctx context.Context, arg NextUnpubl
 		&i.EventType,
 		&i.Payload,
 		&i.CreatedAt,
+		&i.MerchantID,
+		&i.KeyMode,
 	)
 	return i, err
+}
+
+const strandedOutboxAggregates = `-- name: StrandedOutboxAggregates :many
+SELECT s.aggregate_type, s.aggregate_id
+FROM payments_outbox.streams AS s
+LEFT JOIN payments_outbox.cursors AS c USING (aggregate_type, aggregate_id)
+WHERE COALESCE(c.published_sequence, 0) < s.last_sequence
+  AND NOT EXISTS (
+      SELECT 1 FROM river_job AS j
+      WHERE j.kind = 'payments_outbox_relay'
+        AND j.state IN ('available', 'pending', 'retryable', 'running', 'scheduled')
+        AND j.args->>'aggregate_type' = s.aggregate_type
+        AND j.args->>'aggregate_id' = s.aggregate_id
+  )
+ORDER BY s.aggregate_type, s.aggregate_id
+LIMIT 100
+`
+
+type StrandedOutboxAggregatesRow struct {
+	AggregateType string
+	AggregateID   string
+}
+
+// Aggregates with committed, unpublished events and no live relay job, which
+// happens after River discards a relay job at its maximum attempts.
+func (q *Queries) StrandedOutboxAggregates(ctx context.Context) ([]StrandedOutboxAggregatesRow, error) {
+	rows, err := q.db.Query(ctx, strandedOutboxAggregates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StrandedOutboxAggregatesRow
+	for rows.Next() {
+		var i StrandedOutboxAggregatesRow
+		if err := rows.Scan(&i.AggregateType, &i.AggregateID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -130,7 +130,7 @@ func Create(ctx context.Context, tx pgx.Tx, jobs outbox.JobInserter, scope Scope
 	}
 	if _, err := outbox.Append(ctx, tx, jobs, outbox.Event{
 		AggregateType: AggregateType, AggregateID: stored.IntentID.String(),
-		EventType: CreatedEvent, Payload: payload,
+		EventType: CreatedEvent, Payload: payload, MerchantID: scope.MerchantID, KeyMode: scope.KeyMode,
 	}); err != nil {
 		return paymentsdb.PaymentsIntentsIntent{}, err
 	}

@@ -305,7 +305,7 @@ func TestReadStoredPaymentIntent(t *testing.T) {
 					t.Fatal(err)
 				}
 				intent := body.Intent
-				if body.Status != gen.Succeeded || intent.Amount != maxAmount || intent.Revision != 3 ||
+				if body.Status != gen.PaymentIntentResponseStatusSucceeded || intent.Amount != maxAmount || intent.Revision != 3 ||
 					intent.OrganizationId != stored.MerchantID || intent.IntentId != intentID || intent.PaymentMode != gen.Immediate ||
 					intent.Asset != stored.Asset || string(intent.Network) != stored.Network || intent.Destination != stored.Destination ||
 					intent.IdempotencyKey != stored.IdempotencyKey || !intent.ExpiresAt.Equal(expiresAt) ||

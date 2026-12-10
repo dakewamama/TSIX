@@ -16,8 +16,10 @@ import (
 )
 
 const (
-	IntentsRead  = "intents:read"
-	IntentsWrite = "intents:write"
+	IntentsRead   = "intents:read"
+	IntentsWrite  = "intents:write"
+	WebhooksRead  = "webhooks:read"
+	WebhooksWrite = "webhooks:write"
 )
 
 var (
@@ -136,11 +138,12 @@ func (k Keys) Authorize(ctx context.Context, mode, token, scope string) (Princip
 }
 
 func validScopes(scopes []string) bool {
-	if len(scopes) == 0 || len(scopes) > 2 {
+	known := []string{IntentsRead, IntentsWrite, WebhooksRead, WebhooksWrite}
+	if len(scopes) == 0 || len(scopes) > len(known) {
 		return false
 	}
 	for i, scope := range scopes {
-		if scope != IntentsRead && scope != IntentsWrite || slices.Contains(scopes[:i], scope) {
+		if !slices.Contains(known, scope) || slices.Contains(scopes[:i], scope) {
 			return false
 		}
 	}

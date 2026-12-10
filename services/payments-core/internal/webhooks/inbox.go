@@ -3,7 +3,6 @@ package webhooks
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -105,10 +104,7 @@ func oneHeader(headers http.Header, name string) string {
 }
 
 func validSignature(key []byte, id, timestamp, signatures string, body []byte) bool {
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(id + "." + timestamp + "."))
-	mac.Write(body)
-	expected := mac.Sum(nil)
+	expected := signature(key, id, timestamp, body)
 	for _, entry := range strings.Fields(signatures) {
 		encoded, ok := strings.CutPrefix(entry, "v1,")
 		if ok {
