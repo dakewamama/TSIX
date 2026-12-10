@@ -21,7 +21,7 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires a dedicated payments_migration_test PostgreSQL database")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil || cfg.ConnConfig.Database != "payments_migration_test" {
@@ -74,6 +74,10 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	verifyMerchantKeys(t, ctx, pool)
 	verifyPaymentRetries(t, ctx, pool)
 	verifyLedger(t, ctx, pool)
+	verifyLedgerProperties(t, ctx, pool)
+	verifyRiverSchema(t, ctx, pool)
+	verifyJobsCommitWithState(t, ctx, pool)
+	verifyOutboxOrder(t, dsn)
 	verifyStoredIntents(t, ctx, pool)
 
 	runner, err := open(ctx, pool)
@@ -94,6 +98,11 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_idempotency.requests') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left idempotency table: %v", err)
 	}
+	for _, table := range []string{"payments_outbox.events", "river_job", "river_migration"} {
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&exists); err != nil || exists {
+			t.Fatalf("rollback left %s: %v", table, err)
+		}
+	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || exists {
 		t.Fatalf("rollback left ledger entries table: %v", err)
 	}
@@ -111,6 +120,10 @@ func TestInboxMigrationPreservesExistingDeliveriesAndReapplies(t *testing.T) {
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_ledger.entries') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate the ledger: %v", err)
+	}
+	verifyRiverSchema(t, ctx, pool)
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_outbox.events') IS NOT NULL").Scan(&exists); err != nil || !exists {
+		t.Fatalf("reapply did not recreate the outbox: %v", err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT to_regclass('payments_intents.intents') IS NOT NULL").Scan(&exists); err != nil || !exists {
 		t.Fatalf("reapply did not recreate payment intents: %v", err)

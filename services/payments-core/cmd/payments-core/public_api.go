@@ -99,7 +99,7 @@ func (api publicAPI) GetPaymentIntent(ctx context.Context, request gen.GetPaymen
 
 type authorizeMerchant func(context.Context, string, string, string) (merchants.Principal, error)
 
-func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries runPaymentOnce, getIntent getStoredPaymentIntent) {
+func registerPublicRoutes(router chi.Router, ping func(context.Context) error, mode string, authorize authorizeMerchant, retries runPaymentOnce, getIntent getStoredPaymentIntent, afterAuth ...func(http.Handler) http.Handler) {
 	invalidRequest := func(w http.ResponseWriter, _ *http.Request, err error) {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
@@ -118,6 +118,9 @@ func registerPublicRoutes(router chi.Router, ping func(context.Context) error, m
 	})
 	router.Group(func(public chi.Router) {
 		public.Use(requireMerchant(mode, authorize))
+		for _, middleware := range afterAuth {
+			public.Use(middleware)
+		}
 		gen.HandlerWithOptions(strict, gen.ChiServerOptions{
 			BaseRouter:       public,
 			Middlewares:      []gen.MiddlewareFunc{retryPaymentCreation(retries), limitPublicRequestBody},

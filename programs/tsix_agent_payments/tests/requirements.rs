@@ -143,6 +143,7 @@ fn req_08_refuses_zero_amount() {
         fx.pay(&p, &[&owner, &agent]),
         &custom(ErrorCode::ZeroAmount),
     );
+    assert_eq!(fx.balance(fx.source), SOURCE_START);
 }
 
 #[test]

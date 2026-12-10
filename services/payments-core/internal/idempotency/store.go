@@ -40,7 +40,8 @@ func NewStore(db *pgxpool.Pool) *Store {
 }
 
 // Run commits a successful response and all business writes in the same transaction.
-// The callback must use the supplied transaction and enqueue external work.
+// The callback must use the supplied transaction and enqueue external work with
+// River's InsertTx or outbox.Append on it.
 func (s *Store) Run(ctx context.Context, scope Scope, body []byte, operation func(pgx.Tx) (Response, error)) (Response, error) {
 	hash := sha256.Sum256(body)
 	var token [16]byte

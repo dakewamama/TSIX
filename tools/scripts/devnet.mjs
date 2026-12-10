@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   DECIMALS,
+  formatTokenAmount,
   fundingShortfall,
   parseCliSummary,
   renderMintToml,
@@ -168,8 +169,7 @@ async function main() {
   if (shortfall === 0n) {
     console.log("already funded");
   } else {
-    const whole = Number(shortfall) / 10 ** DECIMALS;
-    run("spl-token", ["mint", mintKey.address, String(whole), source, "--mint-authority", opts.wallet,
+    run("spl-token", ["mint", mintKey.address, formatTokenAmount(shortfall), source, "--mint-authority", opts.wallet,
       "--fee-payer", opts.wallet, "--url", cluster.url], { capture: false });
   }
 

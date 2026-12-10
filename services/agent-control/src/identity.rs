@@ -1,6 +1,6 @@
 use axum::{
     body::Bytes,
-    extract::{OriginalUri, Path, Request, State},
+    extract::{rejection::JsonRejection, OriginalUri, Path, Request, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::Response,
@@ -146,8 +146,11 @@ pub async fn register_organization(
 pub async fn register_agent(
     State(db): State<PgPool>,
     Path((organization_id, agent_id)): Path<(String, String)>,
-    Json(agent): Json<RegisterAgent>,
+    agent: Result<Json<RegisterAgent>, JsonRejection>,
 ) -> Result<StatusCode, StatusCode> {
+    let Ok(Json(agent)) = agent else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
     if !valid_id(&organization_id) || !valid_id(&agent_id) {
         return Err(StatusCode::BAD_REQUEST);
     }
