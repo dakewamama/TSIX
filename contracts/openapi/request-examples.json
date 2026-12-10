@@ -85,6 +85,17 @@
         "X-TSIX-Signature": "YOUR_BASE58_SIGNATURE"
       }
     },
+    "getAgentBudget": {
+      "path": {
+        "organization_id": "example-org",
+        "agent_id": "example-agent"
+      },
+      "headers": {
+        "X-TSIX-Timestamp": "YOUR_UNIX_TIMESTAMP_SECONDS",
+        "X-TSIX-Nonce": "YOUR_FRESH_NONCE",
+        "X-TSIX-Signature": "YOUR_BASE58_SIGNATURE"
+      }
+    },
     "registerAgent": {
       "bearer": "YOUR_REGISTRY_TOKEN",
       "path": {
