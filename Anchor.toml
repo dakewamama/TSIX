@@ -8,10 +8,11 @@ skip-lint = false
 
 [programs.devnet]
 tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
+tsix_payments = "9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1"
 
 [programs.localnet]
 tsix_agent_payments = "8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN"
-tsix_payments = "6gAuXVUMBZEojWvoeN38kfj4fpGXURkpktxkmXS8hobe"
+tsix_payments = "9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1"
 
 [provider]
 cluster = "localnet"
