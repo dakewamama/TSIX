@@ -18,14 +18,16 @@ use crate::{
     inspection::{
         associated_token_account,
         tests::{legacy_transaction, sign, swig_wallet, transfer_checked},
-        TOKEN_PROGRAM,
+        Message, SWIG_PROGRAM, TOKEN_PROGRAM,
     },
     policy_mirror::{
-        rpc::tests::{account_value, active_agent, chain, stub, Reply, Stub},
+        rpc::tests::{
+            account_value, active_agent, chain, stub, Reply, Stub, CONTEXT_SLOT, FINALIZED_SLOT,
+        },
         swig_account::tests::{swig_account, DEVNET_USDC},
         RpcPolicySource,
     },
-    swig::{Actions, SWIG_PROGRAM_ID},
+    swig::{decode_sign_v2, Actions, SWIG_PROGRAM_ID},
 };
 
 const PAYER: Address = Address([0x11; 32]);
@@ -33,6 +35,13 @@ const SOURCE: Address = Address([0x12; 32]);
 const DESTINATION: Address = Address([0x13; 32]);
 const OTHER_PROGRAM: Address = Address([0x14; 32]);
 const OTHER_MINT: Address = Address([0x15; 32]);
+const TOKEN_OWNER: Address = Address([0x16; 32]);
+/// The simulation stub fails a transfer of this amount at instruction 0 with Swig's custom error
+/// 3011, as the program does above the role's token limit.
+const REFUSED_AMOUNT: u64 = 3_011;
+/// The simulation stub credits one base unit less than this amount, as a transfer fee would.
+const SHORT_CREDIT_AMOUNT: u64 = 1_234;
+const RENT: u64 = 2_039_280;
 const BINDING: &str = "worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2";
 
 fn base58(address: Address) -> String {
@@ -106,6 +115,125 @@ fn denied(org: &str, reason: Value) -> Value {
         "reasons": [reason],
         "as_of_slot": "412000017",
     })
+}
+
+/// The mint and amount of the transaction's transfer, direct or wrapped in a Swig `SignV2`.
+fn transfer_of(message: &Message) -> (Address, u64) {
+    let key = |index: &u8| message.account_keys[usize::from(*index)];
+    for instruction in &message.instructions {
+        let program = key(&instruction.program_id_index);
+        let (accounts, data) = if program == SWIG_PROGRAM {
+            let sign = decode_sign_v2(&instruction.data).unwrap();
+            let outer: Vec<Address> = instruction.accounts.iter().map(key).collect();
+            let inner = &sign.instructions[0];
+            let accounts: Vec<Address> = inner
+                .accounts
+                .iter()
+                .map(|index| outer[usize::from(*index)])
+                .collect();
+            (accounts, inner.data.clone())
+        } else if program == TOKEN_PROGRAM {
+            (
+                instruction.accounts.iter().map(key).collect(),
+                instruction.data.clone(),
+            )
+        } else {
+            continue;
+        };
+        return (
+            accounts[1],
+            u64::from_le_bytes(data[1..9].try_into().unwrap()),
+        );
+    }
+    panic!("the transaction holds no transfer");
+}
+
+fn token_account(mint: Address, amount: u64) -> Value {
+    let mut data = vec![0u8; 165];
+    data[0..32].copy_from_slice(&mint.0);
+    data[32..64].copy_from_slice(&TOKEN_OWNER.0);
+    data[64..72].copy_from_slice(&amount.to_le_bytes());
+    data[108] = 1;
+    let mut account = account_value(&base58(TOKEN_PROGRAM), &data);
+    account["lamports"] = RENT.into();
+    account
+}
+
+fn token_balance(index: usize, mint: Address, amount: u64) -> Value {
+    json!({
+        "accountIndex": index,
+        "mint": base58(mint),
+        "owner": base58(TOKEN_OWNER),
+        "programId": base58(TOKEN_PROGRAM),
+        "uiTokenAmount": {"amount": amount.to_string(), "decimals": 6, "uiAmountString": "0"},
+    })
+}
+
+/// A `simulateTransaction` result that runs the transaction's transfer: the requested source
+/// holds 10 tokens and loses the amount, the requested destination holds 1 token and gains it.
+fn simulation_value(body: &Value) -> Value {
+    let wire = STANDARD
+        .decode(body["params"][0].as_str().unwrap())
+        .unwrap();
+    let message = decode_transaction(&wire).unwrap().message;
+    let (mint, amount) = transfer_of(&message);
+    if amount == REFUSED_AMOUNT {
+        return json!({
+            "err": {"InstructionError": [0, {"Custom": 3011}]},
+            "logs": ["Program log: token limit exceeded"],
+            "accounts": [null, null],
+        });
+    }
+    let credit = if amount == SHORT_CREDIT_AMOUNT {
+        amount - 1
+    } else {
+        amount
+    };
+    let index = |n: usize| {
+        let address = Address(
+            decode_base58(
+                body["params"][1]["accounts"]["addresses"][n]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap(),
+        );
+        message
+            .account_keys
+            .iter()
+            .position(|key| *key == address)
+            .unwrap()
+    };
+    let (source_before, destination_before) = (10_000_000u64, 1_000_000u64);
+    let lamports = vec![RENT; message.account_keys.len()];
+    json!({
+        "err": null,
+        "logs": [],
+        "accounts": [
+            token_account(mint, source_before - amount),
+            token_account(mint, destination_before + credit),
+        ],
+        "preBalances": lamports,
+        "postBalances": lamports,
+        "preTokenBalances": [
+            token_balance(index(0), mint, source_before),
+            token_balance(index(1), mint, destination_before),
+        ],
+        "postTokenBalances": [
+            token_balance(index(0), mint, source_before - amount),
+            token_balance(index(1), mint, destination_before + credit),
+        ],
+        "unitsConsumed": 21_000,
+    })
+}
+
+/// The bound agent's chain as `active_agent` serves it, plus `simulateTransaction`.
+fn simulated(body: &Value) -> (u16, Value) {
+    if body["method"] != "simulateTransaction" {
+        return active_agent(body);
+    }
+    let result = json!({"context": {"apiVersion": "3.1.14", "slot": CONTEXT_SLOT}, "value": simulation_value(body)});
+    (200, json!({"jsonrpc": "2.0", "id": 1, "result": result}))
 }
 
 async fn exchange(addr: SocketAddr, request: String) -> (u16, String) {
@@ -225,12 +353,23 @@ impl Harness {
             .filter(|request| request["method"] == "getAccountInfo")
             .count()
     }
+
+    fn simulations(&self) -> Vec<Value> {
+        self.stub
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|request| request["method"] == "simulateTransaction")
+            .cloned()
+            .collect()
+    }
 }
 
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn a_bare_transfer_by_a_swig_bound_agent_is_denied() {
-    let h = harness("bare", active_agent).await;
+    let h = harness("bare", simulated).await;
     let bare = request(&transaction(usdc(), 2_500_000, None), usdc(), "2500000");
     assert_eq!(
         h.inspect(&bare).await,
@@ -312,7 +451,7 @@ fn other_program() -> crate::swig::Instruction {
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn a_swig_wrapped_payment_for_the_bound_role_is_allowed() {
-    let h = harness("swig", active_agent).await;
+    let h = harness("swig", simulated).await;
     let (authority, source) = swig_payer_and_source();
     let exact = swig_transaction(authority, 1, 2_500_000, None);
     assert_eq!(
@@ -351,8 +490,132 @@ async fn a_swig_wrapped_payment_for_the_bound_role_is_allowed() {
 
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+async fn an_allowed_swig_payment_also_requires_a_successful_simulation() {
+    let h = harness("simulate", simulated).await;
+    let (authority, source) = swig_payer_and_source();
+    let exact = swig_transaction(authority, 1, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&exact, source, "2500000")).await,
+        allowed(&h.org)
+    );
+    assert_eq!(
+        h.simulations(),
+        vec![json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "simulateTransaction",
+            "params": [
+                exact,
+                {
+                    "commitment": "finalized",
+                    "encoding": "base64",
+                    "sigVerify": false,
+                    "replaceRecentBlockhash": true,
+                    "minContextSlot": FINALIZED_SLOT,
+                    "accounts": {
+                        "encoding": "base64",
+                        "addresses": [base58(source), base58(DESTINATION)],
+                    },
+                }
+            ]
+        })]
+    );
+
+    let other_role = swig_transaction(authority, 2, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&other_role, source, "2500000"))
+            .await,
+        denied(&h.org, json!({"code": "swig_role_mismatch"}))
+    );
+    assert_eq!(h.simulations().len(), 1);
+
+    let refused = swig_transaction(authority, 1, REFUSED_AMOUNT, None);
+    assert_eq!(
+        h.inspect(&swig_request(&refused, source, &REFUSED_AMOUNT.to_string()))
+            .await,
+        denied(
+            &h.org,
+            json!({"code": "simulation_failed", "instruction": 0, "simulation_error": "custom_3011"})
+        )
+    );
+    assert_eq!(h.simulations().len(), 2);
+}
+
+#[tokio::test]
+#[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+async fn a_simulated_credit_below_the_declared_amount_is_denied() {
+    let h = harness("credit", simulated).await;
+    let (authority, source) = swig_payer_and_source();
+    let full = SHORT_CREDIT_AMOUNT + 1;
+    assert_eq!(
+        h.inspect(&swig_request(
+            &swig_transaction(authority, 1, full, None),
+            source,
+            &full.to_string()
+        ))
+        .await,
+        allowed(&h.org)
+    );
+    assert_eq!(
+        h.inspect(&swig_request(
+            &swig_transaction(authority, 1, SHORT_CREDIT_AMOUNT, None),
+            source,
+            &SHORT_CREDIT_AMOUNT.to_string()
+        ))
+        .await,
+        denied(&h.org, json!({"code": "destination_delta_mismatch"}))
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+async fn a_failing_simulation_rpc_is_service_unavailable() {
+    let replies: [Reply; 3] = [
+        |body| match body["method"].as_str() {
+            Some("simulateTransaction") => (503, json!({})),
+            _ => active_agent(body),
+        },
+        |body| match body["method"].as_str() {
+            Some("simulateTransaction") => (
+                200,
+                json!({"jsonrpc": "2.0", "id": 1, "error": {"code": -32602, "message": "invalid"}}),
+            ),
+            _ => active_agent(body),
+        },
+        |body| {
+            let (status, mut reply) = simulated(body);
+            if body["method"] == "simulateTransaction" {
+                reply["result"]["value"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("preTokenBalances");
+            }
+            (status, reply)
+        },
+    ];
+    for (n, reply) in replies.into_iter().enumerate() {
+        let h = harness(&format!("simdown{n}"), reply).await;
+        let (authority, source) = swig_payer_and_source();
+        let other_role = swig_transaction(authority, 2, 2_500_000, None);
+        assert_eq!(
+            h.inspect(&swig_request(&other_role, source, "2500000"))
+                .await,
+            denied(&h.org, json!({"code": "swig_role_mismatch"}))
+        );
+        let exact = swig_request(
+            &swig_transaction(authority, 1, 2_500_000, None),
+            source,
+            "2500000",
+        );
+        assert_eq!(h.post(&exact, true).await, (503, String::new()), "{n}");
+        assert_eq!(h.simulations().len(), 1, "{n}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn an_instruction_for_an_unknown_program_is_denied() {
-    let h = harness("unknown", active_agent).await;
+    let h = harness("unknown", simulated).await;
     let (authority, source) = swig_payer_and_source();
     let plain = swig_transaction(authority, 1, 2_500_000, None);
     assert_eq!(
@@ -374,7 +637,7 @@ async fn an_instruction_for_an_unknown_program_is_denied() {
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn an_amount_that_differs_from_the_declared_payment_is_denied() {
-    let h = harness("amount", active_agent).await;
+    let h = harness("amount", simulated).await;
     let (authority, source) = swig_payer_and_source();
     let wire = swig_transaction(authority, 1, 2_500_000, None);
     assert_eq!(
@@ -390,7 +653,7 @@ async fn an_amount_that_differs_from_the_declared_payment_is_denied() {
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn a_mint_outside_the_policy_is_denied() {
-    let h = harness("mint", active_agent).await;
+    let h = harness("mint", simulated).await;
     let (authority, source) = swig_payer_and_source();
     assert_eq!(
         h.inspect(&swig_request(
@@ -432,7 +695,7 @@ async fn a_revoked_role_denies_every_transaction() {
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn unsigned_or_replayed_requests_are_unauthorized_before_any_policy_read() {
-    let h = harness("unsigned", active_agent).await;
+    let h = harness("unsigned", simulated).await;
     let (authority, source) = swig_payer_and_source();
     let exact = swig_request(
         &swig_transaction(authority, 1, 2_500_000, None),
@@ -450,7 +713,7 @@ async fn unsigned_or_replayed_requests_are_unauthorized_before_any_policy_read()
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn malformed_transactions_and_intents_are_bad_requests() {
-    let h = harness("malformed", active_agent).await;
+    let h = harness("malformed", simulated).await;
     let wire = transaction(usdc(), 2_500_000, None);
     let mut truncated = STANDARD.decode(&wire).unwrap();
     truncated.pop();

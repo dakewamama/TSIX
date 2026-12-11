@@ -2,8 +2,8 @@
 //!
 //! [`inspect`] decodes raw wire bytes and checks them against a declared payment intent and a
 //! policy snapshot. It is pure: the caller supplies the policy and the agent's Swig binding, so a
-//! stale mirror is the caller's concern. Simulation and balance-delta checks are a later stage and
-//! are not modelled here.
+//! stale mirror is the caller's concern. Simulation and balance-delta checks run after it, in
+//! `crate::simulation`.
 //!
 //! Two payment shapes are accepted, each beside optional compute budget instructions: a direct
 //! `TransferChecked`, and a Swig `SignV2` for the bound account and role that wraps exactly one

@@ -28,6 +28,8 @@ No AGPL crate is linked and the server binary gains no new dependency. The encod
 
 The transaction inspection endpoint (AC-05) uses `decode_sign_v2` and the PDA helpers to inspect a Swig-wrapped agent payment. The encoders are not yet called by an endpoint. Endpoints adopt them with AC-08 and AC-09.
 
+The endpoint then simulates the unsigned `SignV2` with `sigVerify: false`. That is enough for Swig. At the pinned commit, `ed25519_authenticate` (`state/src/authority/ed25519.rs`) accepts an Ed25519 role when the account at the authority index has the role's key and `is_signer()` is set. It verifies no signature itself and reads neither the instructions sysvar nor the Ed25519 precompile. `is_signer()` comes from the message header, which simulation keeps. The runtime verifies the signature when the signed transaction is sent. This comes from reading the source. The Surfpool harness simulates signed transactions only.
+
 ## Provenance
 
 | Component | Version | Pinned source | License |
