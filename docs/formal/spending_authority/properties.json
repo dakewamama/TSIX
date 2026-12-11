@@ -403,5 +403,548 @@
       "rust_target": "rt_07_stray_deposit_resilience_and_cap_isolation",
       "notes": "External stray SPL transfers into policy.vault increase vault_balance without altering lifetime_limit, spent, reserved, or grants."
     }
+  ],
+  "agent_control_invariants": [
+    {
+      "id": "AC-INV-01",
+      "area": "policy_mirror",
+      "status": "rust_tested_tla_modeled",
+      "statement": "A cached snapshot is fresh only when its slot is greater than 0 and the observed watermark is at most slot + max_lag; anything else falls back to RPC or fails closed.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "a_slot_zero_snapshot_is_never_fresh"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "watermark_at_the_lag_bound_is_fresh_and_one_past_it_falls_back"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "fresh_mirror_is_served_up_to_the_lag_bound_without_rpc"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "stale_mirror_reads_rpc_and_fails_closed_when_rpc_fails"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "Fresh"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "Request"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "FreshResponses"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "Model bound MaxLag = 1; the Rust max_lag is a runtime parameter."
+    },
+    {
+      "id": "AC-INV-02",
+      "area": "policy_mirror",
+      "status": "rust_tested_tla_modeled",
+      "statement": "The watermark and the mirror slot never move backwards, and slot regressions are ignored.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "slot_regressions_are_ignored"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "mirror_converges_once_the_tip_is_delivered_and_observed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "new_rejects_a_zero_watermark_and_a_zero_capacity"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "Init"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "Observe"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "Deliver"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "NeverRollBack"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "EventuallyCaughtUp"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "EventuallyCaughtUp holds under weak fairness in the model only."
+    },
+    {
+      "id": "AC-INV-03",
+      "area": "policy_mirror",
+      "status": "rust_tested_tla_modeled",
+      "statement": "An RPC fallback result applies only when its slot is at least the watermark and at least the mirror slot; an older result is refused and fails closed.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "rpc_snapshot_older_than_the_watermark_is_refused"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "watermark_advanced_during_the_rpc_read_refuses_the_older_snapshot"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "rpc_snapshot_older_than_a_delivery_made_during_the_read_is_refused"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "rpc_wins_when_it_diverges_from_the_mirror"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "FinishRPC"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "MirrorMatchesChain"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "FreshResponses"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-04",
+      "area": "policy_mirror",
+      "status": "rust_tested",
+      "statement": "Only finalized snapshots of the requested account enter the mirror or answer a fallback; confirmed snapshots and snapshots of another account are refused.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "confirmed_snapshots_never_enter_the_mirror_or_answer_a_fallback"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "rpc_snapshot_for_another_account_is_refused"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "docs/formal/README.md lists finalized-only and account scoping as checks the TLA+ model leaves to the implementation."
+    },
+    {
+      "id": "AC-INV-05",
+      "area": "policy_mirror",
+      "status": "rust_tested_tla_modeled",
+      "statement": "At most one fallback is pending per account; a second request while one is pending fails closed, and finishing without a pending fallback is refused.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "a_second_request_during_a_fallback_fails_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "finishing_without_a_pending_fallback_is_refused"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "Request"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "FinishRPC"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "The model has one account; the Rust test covers the per-account keying."
+    },
+    {
+      "id": "AC-INV-06",
+      "area": "policy_mirror",
+      "status": "rust_tested_tla_modeled",
+      "statement": "Every fallback completes: a dropped, failed or panicking read releases its pending entry, and a failed fallback never inserts a snapshot.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "dropped_fallback_is_completed_as_cancelled"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "a_panicking_source_leaves_no_pending_fallback"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "a_failed_fallback_frees_its_entry_and_finish_never_inserts"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "CompleteFallback"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "EveryFallbackCompletes"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "The Drop guard in read_policy implements the model's weak fairness on CompleteFallback."
+    },
+    {
+      "id": "AC-INV-07",
+      "area": "policy_mirror",
+      "status": "rust_tested",
+      "statement": "A Revoked, Closed, removed-role or missing account never authorizes spending.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "authorize_refuses_a_closed_account_and_overcommitted_budget"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "a_removed_role_is_revoked_and_a_closed_account_is_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "a_missing_account_is_closed"
+        },
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "a_revoked_role_or_closed_account_has_no_limits"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "The model carries revoked and closed snapshots but has no authorize action; Read::authorize is covered by Rust tests only."
+    },
+    {
+      "id": "AC-INV-08",
+      "area": "policy_mirror",
+      "status": "rust_tested",
+      "statement": "The per-mint spendable limit is min(per_payment_limit, available - committed) using checked arithmetic; an overcommitted budget is refused, never wrapped.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "authorize_limits_each_mint_to_its_uncommitted_amount"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "authorize_refuses_a_closed_account_and_overcommitted_budget"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "Interacts with the shared-budget model (RS10_DECISION_NOTE.md): available and committed are the Swig-side view of one budget. Swig TokenLimit is monotonic and cannot release unspent channel refunds (Lean: swig_monotonic_limit_burns_unspent_refund), so this limit can understate headroom after a refund and never overstates it."
+    },
+    {
+      "id": "AC-INV-09",
+      "area": "policy_mirror",
+      "status": "rust_tested",
+      "statement": "A policy record naming the same mint twice is refused instead of summed or shadowed.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "authorize_refuses_a_record_with_a_duplicate_mint"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-10",
+      "area": "policy_mirror",
+      "status": "rust_tested",
+      "statement": "The mirror holds at most the configured number of accounts, refuses new accounts when full, and keeps tracked accounts including those with a pending fallback.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "a_full_mirror_refuses_new_accounts_and_keeps_existing_ones"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/tests.rs",
+          "name": "new_rejects_a_zero_watermark_and_a_zero_capacity"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "The model is single-account and has no capacity bound."
+    },
+    {
+      "id": "AC-INV-11",
+      "area": "swig_account",
+      "status": "rust_tested",
+      "statement": "The Swig account decoder fails closed on an active authorization lock, and on unknown, duplicate or malformed tail entries, headers, roles, actions and unbounded or ambiguous limits.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "an_authorization_lock_fails_closed_until_it_expires_or_is_captured"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "unknown_duplicate_or_malformed_tail_entries_fail_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "malformed_headers_and_roles_fail_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "malformed_actions_and_authorities_fail_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "unbounded_or_ambiguous_limits_fail_closed"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "benign_tail_entries_leave_the_budget_unchanged"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "Authorization locks are the open RS-10 question for shared exposure with Payment Channels; failing closed is the safe default until that is resolved."
+    },
+    {
+      "id": "AC-INV-12",
+      "area": "swig_account",
+      "status": "rust_tested",
+      "statement": "A role counts for an agent only when it is bound to that agent's authority; a role held by another authority fails closed.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "a_role_held_by_another_authority_fails_closed"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-13",
+      "area": "swig_account",
+      "status": "rust_tested",
+      "statement": "A recurring token limit reports its spent window until its refill is due and only then reports the refilled amount.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "a_recurring_limit_reports_the_spent_window_until_its_refill_is_due"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/swig_account/tests.rs",
+          "name": "agent_role_limits_decode_into_mint_budgets"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "Swig-side view of the budget; see AC-INV-08 for the link to the shared-exposure model."
+    },
+    {
+      "id": "AC-INV-14",
+      "area": "rpc",
+      "status": "rust_tested",
+      "statement": "Policy reads use finalized commitment and minContextSlot, check the account owner, and return the context slot of the response; foreign owners and lower context slots are refused.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "reads_a_finalized_base64_account_at_the_response_context_slot"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "a_context_slot_below_the_requested_minimum_is_refused"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "a_read_without_an_observed_slot_fetches_one_and_requires_it"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "failed_or_foreign_reads_are_named_errors"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "unbound_accounts_and_unreachable_servers_never_yield_a_snapshot"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-15",
+      "area": "rpc",
+      "status": "rust_tested",
+      "statement": "The RPC client proves the cluster by genesis hash and refuses mainnet, non-http URLs and any cluster other than devnet or an explicitly allowed local validator.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "rpc_urls_naming_mainnet_or_without_http_are_refused"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "connect_proves_the_cluster_by_genesis_hash"
+        },
+        {
+          "file": "services/agent-control/src/policy_mirror/rpc/tests.rs",
+          "name": "only_devnet_or_an_allowed_local_validator_is_accepted"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-16",
+      "area": "budget",
+      "status": "rust_tested",
+      "statement": "The budget endpoint derives organization and agent from the signed identity, never from the request; unbound agents are not found without an RPC read and unauthenticated requests never reach the budget source.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "budget_reads_are_keyed_by_organization_and_agent"
+        },
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "unauthenticated_requests_never_reach_the_budget_source"
+        },
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "unbound_agents_are_not_found_without_an_rpc_read"
+        },
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "bindings_parse_and_refuse_ambiguous_entries"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "signed_budget_reads_stay_inside_the_agent_organization also covers the signed path but is ignored without AGENT_CONTROL_TEST_DATABASE_URL, so it is not listed as evidence."
+    },
+    {
+      "id": "AC-INV-17",
+      "area": "budget",
+      "status": "rust_tested_tla_modeled",
+      "statement": "When the mirror cannot return a fresh or verified snapshot the budget endpoint answers 503 and never a stale or default budget.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "an_unavailable_mirror_still_answers_service_unavailable"
+        },
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "unavailable_or_inconsistent_sources_return_service_unavailable"
+        }
+      ],
+      "tla": [
+        {
+          "module": "PolicyMirror",
+          "name": "FinishRPC"
+        },
+        {
+          "module": "PolicyMirror",
+          "name": "FreshResponses"
+        }
+      ],
+      "lean_theorems": [],
+      "notes": "The unavailable branch of FinishRPC is the model counterpart of the 503."
+    },
+    {
+      "id": "AC-INV-18",
+      "area": "budget",
+      "status": "rust_tested",
+      "statement": "Budget amounts are serialized as decimal strings with their mint, so u64 values never pass through a JSON number.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/budget.rs",
+          "name": "budget_serializes_amounts_as_decimal_strings_with_their_mint"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-19",
+      "area": "inspection",
+      "status": "rust_tested",
+      "statement": "The transaction inspector allows only a single checked token transfer (TransferChecked) whose source, destination, authority, mint, decimals and amount match the request; every other program or instruction is denied, and arbitrary bytes never panic or allow.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "verdict_table"
+        },
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "wire_framing_errors_are_undecodable"
+        },
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "every_single_byte_mutation_and_truncation_is_safe"
+        },
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "random_bytes_never_panic_or_allow"
+        },
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "random_multi_byte_mutations_are_safe"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-20",
+      "area": "inspection",
+      "status": "rust_tested",
+      "statement": "Compute budget instructions are limited to one unit limit and one unit price; a priority fee above the policy cap, a duplicate price or a heap frame request is denied.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "verdict_table"
+        },
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "priority_fee_rounds_up_and_uses_the_default_limit"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    },
+    {
+      "id": "AC-INV-21",
+      "area": "inspection",
+      "status": "rust_tested",
+      "statement": "The transaction fee payer must equal the expected fee payer; a different fee payer is denied.",
+      "rust_tests": [
+        {
+          "file": "services/agent-control/src/inspection/tests.rs",
+          "name": "verdict_table"
+        }
+      ],
+      "tla": [],
+      "lean_theorems": [],
+      "notes": "No additional notes."
+    }
   ]
 }

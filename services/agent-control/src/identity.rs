@@ -72,7 +72,7 @@ async fn authorize_registry(
     Ok(next.run(request).await)
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     let alphanumeric = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     id.len() <= 64
         && id.bytes().next().is_some_and(alphanumeric)
