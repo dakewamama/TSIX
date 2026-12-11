@@ -12,9 +12,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use ed25519_dalek::VerifyingKey;
 use serde::Serialize;
-use sqlx_core::query_as::query_as;
 use sqlx_postgres::PgPool;
 use utoipa::ToSchema;
 
@@ -25,7 +23,7 @@ use crate::{
         read_policy, PolicyMirror, PolicySource, PolicyState, Read, RoleBinding, Slot,
         WatermarkSource,
     },
-    request_auth::Proof,
+    request_auth::authenticate,
 };
 
 pub struct MintBudget {
@@ -62,6 +60,16 @@ impl<S: BudgetSource> BudgetSource for Option<S> {
             Some(source) => source.budget(organization_id, agent_id).await,
             None => Err(Unavailable),
         }
+    }
+}
+
+impl<S: BudgetSource> BudgetSource for Arc<S> {
+    async fn budget(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<Budget>, Unavailable> {
+        (**self).budget(organization_id, agent_id).await
     }
 }
 
@@ -179,15 +187,16 @@ impl<S> MirrorBudget<S> {
     }
 }
 
-impl<S> BudgetSource for MirrorBudget<S>
+impl<S> MirrorBudget<S>
 where
     S: PolicySource + WatermarkSource + Send + Sync + 'static,
 {
-    async fn budget(
+    /// Reads the policy of the agent's bound Swig account, or `None` for an unbound agent.
+    pub async fn read(
         &self,
         organization_id: &str,
         agent_id: &str,
-    ) -> Result<Option<Budget>, Unavailable> {
+    ) -> Result<Option<Read>, Unavailable> {
         let key = (organization_id.to_owned(), agent_id.to_owned());
         let Some(&account) = self.accounts.get(&key) else {
             return Ok(None);
@@ -198,8 +207,23 @@ where
             .await
             .map_err(|_| Unavailable)?;
         self.mirror.lock().map_err(|_| Unavailable)?.observe(slot);
-        let read = read_policy(&self.mirror, &self.source, account).await;
-        budget_from_read(&read).map(Some)
+        Ok(Some(read_policy(&self.mirror, &self.source, account).await))
+    }
+}
+
+impl<S> BudgetSource for MirrorBudget<S>
+where
+    S: PolicySource + WatermarkSource + Send + Sync + 'static,
+{
+    async fn budget(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<Budget>, Unavailable> {
+        match self.read(organization_id, agent_id).await? {
+            Some(read) => budget_from_read(&read).map(Some),
+            None => Ok(None),
+        }
     }
 }
 
@@ -313,38 +337,6 @@ pub fn routes<S: BudgetSource, T>(db: PgPool, source: S) -> Router<T> {
         })
 }
 
-async fn authenticate(
-    db: &PgPool,
-    organization_id: &str,
-    agent_id: &str,
-    method: &Method,
-    uri: &axum::http::Uri,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<(), StatusCode> {
-    if !valid_id(organization_id) || !valid_id(agent_id) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    let proof = Proof::from_headers(headers).ok_or(StatusCode::UNAUTHORIZED)?;
-    let (request_key,): (Vec<u8>,) = query_as(
-        "SELECT request_key FROM agent_control.agents WHERE organization_id = $1 AND id = $2",
-    )
-    .bind(organization_id)
-    .bind(agent_id)
-    .fetch_optional(db)
-    .await
-    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-    .ok_or(StatusCode::UNAUTHORIZED)?;
-    let bytes = request_key
-        .try_into()
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let key = VerifyingKey::from_bytes(&bytes).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    if method != Method::GET || !proof.verify(&key, method, uri, body) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-    proof.reserve(db, organization_id, agent_id).await
-}
-
 async fn read_budget<S: BudgetSource>(
     source: &S,
     organization_id: String,
@@ -385,6 +377,10 @@ async fn get_agent_budget<S: BudgetSource>(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<AgentBudget>, StatusCode> {
+    // The GET route also answers HEAD.
+    if method != Method::GET {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     authenticate(
         &state.db,
         &organization_id,
@@ -742,7 +738,7 @@ mod tests {
         let other = format!("{own}-other");
         let own_key = SigningKey::from_bytes(&[31; 32]);
         let other_key = SigningKey::from_bytes(&[32; 32]);
-        for (org, key, wallet) in [(&own, &own_key, [41; 32]), (&other, &other_key, [42; 32])] {
+        for (org, key, wallet) in [(&own, &own_key, [41u8; 32]), (&other, &other_key, [42; 32])] {
             query("INSERT INTO agent_control.organizations (id) VALUES ($1)")
                 .bind(org)
                 .execute(&db)

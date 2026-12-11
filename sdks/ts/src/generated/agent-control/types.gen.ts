@@ -40,13 +40,77 @@ export type BudgetLimit = {
     window_slots: string | null;
 };
 
+/**
+ * The payment the agent declares. Every field must match the transaction exactly.
+ */
+export type DeclaredPayment = {
+    /**
+     * Amount in integer base units of the mint.
+     */
+    amount: string;
+    /**
+     * Decimals of the mint.
+     */
+    decimals: number;
+    /**
+     * Token account the transfer credits.
+     */
+    destination_token_account: string;
+    /**
+     * Token mint of the transfer.
+     */
+    mint: string;
+    /**
+     * Fee payer and transfer authority.
+     */
+    payer: string;
+    /**
+     * Token account the transfer debits.
+     */
+    source_token_account: string;
+};
+
 export type Health = {
     status: 'ok';
+};
+
+export type InspectTransaction = {
+    intent: DeclaredPayment;
+    /**
+     * Unsigned or signed wire transaction, legacy or version 0, in standard base64. Signatures are not checked.
+     */
+    transaction: string;
+};
+
+export type InspectionDenial = {
+    code: 'unknown_program' | 'program_from_lookup_table' | 'account_from_lookup_table' | 'unsupported_token_instruction' | 'unchecked_transfer' | 'unsupported_compute_budget_instruction' | 'duplicate_compute_budget_instruction' | 'priority_fee_above_cap' | 'fee_payer_mismatch' | 'malformed_instruction' | 'no_transfer' | 'multiple_transfers' | 'source_mismatch' | 'destination_mismatch' | 'authority_mismatch' | 'mint_mismatch' | 'decimals_mismatch' | 'amount_mismatch' | 'mint_not_allowed' | 'amount_above_limit' | 'policy_revoked' | 'policy_closed';
+    /**
+     * Index of the instruction that caused the denial, when one did.
+     */
+    instruction?: number;
+    /**
+     * Program the instruction invokes, for `unknown_program`.
+     */
+    program?: string;
 };
 
 export type RegisterAgent = {
     request_key: string;
     wallet: string;
+};
+
+export type TransactionInspection = {
+    agent_id: string;
+    /**
+     * Slot of the policy snapshot the transaction was checked against. On-chain state stays authoritative.
+     */
+    as_of_slot: string;
+    organization_id: string;
+    /**
+     * Why the transaction is denied. Empty when it is allowed.
+     */
+    reasons: Array<InspectionDenial>;
+    verdict: 'allow' | 'deny';
 };
 
 export type GetHealthData = {
@@ -229,3 +293,46 @@ export type GetAgentBudgetResponses = {
 };
 
 export type GetAgentBudgetResponse = GetAgentBudgetResponses[keyof GetAgentBudgetResponses];
+
+export type InspectTransactionData = {
+    body: InspectTransaction;
+    headers: {
+        'X-TSIX-Timestamp': string;
+        'X-TSIX-Nonce': string;
+        'X-TSIX-Signature': string;
+    };
+    path: {
+        organization_id: string;
+        agent_id: string;
+    };
+    query?: never;
+    url: '/v1/organizations/{organization_id}/agents/{agent_id}/inspections';
+};
+
+export type InspectTransactionErrors = {
+    /**
+     * Malformed request or undecodable transaction
+     */
+    400: unknown;
+    /**
+     * Invalid, expired or replayed authentication
+     */
+    401: unknown;
+    /**
+     * No policy is configured for this agent
+     */
+    404: unknown;
+    /**
+     * Registry or policy source is unavailable
+     */
+    503: unknown;
+};
+
+export type InspectTransactionResponses = {
+    /**
+     * Inspection verdict
+     */
+    200: TransactionInspection;
+};
+
+export type InspectTransactionResponse = InspectTransactionResponses[keyof InspectTransactionResponses];

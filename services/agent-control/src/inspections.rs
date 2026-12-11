@@ -1,0 +1,385 @@
+use std::{future::Future, sync::Arc};
+
+use axum::{
+    body::Bytes,
+    extract::{OriginalUri, Path, State},
+    http::{HeaderMap, Method, StatusCode},
+    routing::post,
+    Json, Router,
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::{Deserialize, Serialize};
+use sqlx_postgres::PgPool;
+use utoipa::ToSchema;
+
+use crate::{
+    budget::{MirrorBudget, Unavailable},
+    inspection::{
+        decode_transaction, inspect, Address, DenyReason, PaymentIntent, PolicySnapshot, Verdict,
+    },
+    policy_mirror::{PolicySource, Read, Refusal, WatermarkSource},
+    request_auth::{authenticate, decode_base58},
+};
+
+/// The agent's policy as the inspector sees it. A revoked role or closed account denies every
+/// transaction.
+pub enum AgentPolicy {
+    Active(PolicySnapshot),
+    Revoked,
+    Closed,
+}
+
+pub struct PolicyAt {
+    pub as_of_slot: u64,
+    pub policy: AgentPolicy,
+}
+
+/// Policy read model for inspections, keyed by organization and agent.
+pub trait PolicyLookup: Send + Sync + 'static {
+    fn policy(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> impl Future<Output = Result<Option<PolicyAt>, Unavailable>> + Send;
+}
+
+/// `None` is a service without a configured policy source; every read is unavailable.
+impl<S: PolicyLookup> PolicyLookup for Option<S> {
+    async fn policy(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<PolicyAt>, Unavailable> {
+        match self {
+            Some(source) => source.policy(organization_id, agent_id).await,
+            None => Err(Unavailable),
+        }
+    }
+}
+
+impl<S: PolicyLookup> PolicyLookup for Arc<S> {
+    async fn policy(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<PolicyAt>, Unavailable> {
+        (**self).policy(organization_id, agent_id).await
+    }
+}
+
+impl<S> PolicyLookup for MirrorBudget<S>
+where
+    S: PolicySource + WatermarkSource + Send + Sync + 'static,
+{
+    async fn policy(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<PolicyAt>, Unavailable> {
+        let Some(read) = self.read(organization_id, agent_id).await? else {
+            return Ok(None);
+        };
+        policy_from_read(&read).map(Some)
+    }
+}
+
+/// Fails closed: an unavailable read or an inconsistent record is never inspected against.
+fn policy_from_read(read: &Read) -> Result<PolicyAt, Unavailable> {
+    let as_of_slot = match read {
+        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot.slot.0,
+        Read::Unavailable { .. } => return Err(Unavailable),
+    };
+    let policy = match read.authorize() {
+        Ok(snapshot) => AgentPolicy::Active(snapshot),
+        Err(Refusal::Revoked) => AgentPolicy::Revoked,
+        Err(Refusal::Closed) => AgentPolicy::Closed,
+        Err(_) => return Err(Unavailable),
+    };
+    Ok(PolicyAt { as_of_slot, policy })
+}
+
+/// The payment the agent declares. Every field must match the transaction exactly.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredPayment {
+    /// Fee payer and transfer authority.
+    #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+    payer: String,
+    /// Token account the transfer debits.
+    #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+    source_token_account: String,
+    /// Token account the transfer credits.
+    #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+    destination_token_account: String,
+    /// Token mint of the transfer.
+    #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+    mint: String,
+    /// Amount in integer base units of the mint.
+    #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
+    amount: String,
+    /// Decimals of the mint.
+    #[schema(minimum = 0, maximum = 255)]
+    decimals: u8,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InspectTransaction {
+    /// Unsigned or signed wire transaction, legacy or version 0, in standard base64. Signatures are not checked.
+    #[schema(max_length = 1644)]
+    transaction: String,
+    intent: DeclaredPayment,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InspectionVerdict {
+    Allow,
+    Deny,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DenialCode {
+    UnknownProgram,
+    ProgramFromLookupTable,
+    AccountFromLookupTable,
+    UnsupportedTokenInstruction,
+    UncheckedTransfer,
+    UnsupportedComputeBudgetInstruction,
+    DuplicateComputeBudgetInstruction,
+    PriorityFeeAboveCap,
+    FeePayerMismatch,
+    MalformedInstruction,
+    NoTransfer,
+    MultipleTransfers,
+    SourceMismatch,
+    DestinationMismatch,
+    AuthorityMismatch,
+    MintMismatch,
+    DecimalsMismatch,
+    AmountMismatch,
+    MintNotAllowed,
+    AmountAboveLimit,
+    PolicyRevoked,
+    PolicyClosed,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct InspectionDenial {
+    #[schema(inline)]
+    code: DenialCode,
+    /// Index of the instruction that caused the denial, when one did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    instruction: Option<u32>,
+    /// Program the instruction invokes, for `unknown_program`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+    program: Option<String>,
+}
+
+impl InspectionDenial {
+    fn new(code: DenialCode) -> Self {
+        Self {
+            code,
+            instruction: None,
+            program: None,
+        }
+    }
+
+    fn at(code: DenialCode, instruction: usize) -> Self {
+        Self {
+            code,
+            instruction: u32::try_from(instruction).ok(),
+            program: None,
+        }
+    }
+
+    fn from_reason(reason: DenyReason) -> Self {
+        use DenialCode as C;
+        match reason {
+            DenyReason::UnknownProgram {
+                instruction,
+                program,
+            } => Self {
+                program: Some(bs58::encode(program.0).into_string()),
+                ..Self::at(C::UnknownProgram, instruction)
+            },
+            DenyReason::ProgramFromLookupTable { instruction } => {
+                Self::at(C::ProgramFromLookupTable, instruction)
+            }
+            DenyReason::AccountFromLookupTable { instruction } => {
+                Self::at(C::AccountFromLookupTable, instruction)
+            }
+            DenyReason::UnsupportedTokenInstruction { instruction, .. } => {
+                Self::at(C::UnsupportedTokenInstruction, instruction)
+            }
+            DenyReason::UncheckedTransfer { instruction } => {
+                Self::at(C::UncheckedTransfer, instruction)
+            }
+            DenyReason::UnsupportedComputeBudgetInstruction { instruction, .. } => {
+                Self::at(C::UnsupportedComputeBudgetInstruction, instruction)
+            }
+            DenyReason::DuplicateComputeBudgetInstruction { instruction } => {
+                Self::at(C::DuplicateComputeBudgetInstruction, instruction)
+            }
+            DenyReason::MalformedInstruction { instruction } => {
+                Self::at(C::MalformedInstruction, instruction)
+            }
+            DenyReason::PriorityFeeAboveCap => Self::new(C::PriorityFeeAboveCap),
+            DenyReason::FeePayerMismatch => Self::new(C::FeePayerMismatch),
+            DenyReason::NoTransfer => Self::new(C::NoTransfer),
+            DenyReason::MultipleTransfers => Self::new(C::MultipleTransfers),
+            DenyReason::SourceMismatch => Self::new(C::SourceMismatch),
+            DenyReason::DestinationMismatch => Self::new(C::DestinationMismatch),
+            DenyReason::AuthorityMismatch => Self::new(C::AuthorityMismatch),
+            DenyReason::MintMismatch => Self::new(C::MintMismatch),
+            DenyReason::DecimalsMismatch => Self::new(C::DecimalsMismatch),
+            DenyReason::AmountMismatch => Self::new(C::AmountMismatch),
+            DenyReason::MintNotAllowed => Self::new(C::MintNotAllowed),
+            DenyReason::AmountAboveLimit => Self::new(C::AmountAboveLimit),
+        }
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct TransactionInspection {
+    organization_id: String,
+    agent_id: String,
+    #[schema(inline)]
+    verdict: InspectionVerdict,
+    /// Why the transaction is denied. Empty when it is allowed.
+    reasons: Vec<InspectionDenial>,
+    /// Slot of the policy snapshot the transaction was checked against. On-chain state stays authoritative.
+    #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
+    as_of_slot: String,
+}
+
+struct InspectionState<S> {
+    db: PgPool,
+    source: Arc<S>,
+}
+
+impl<S> Clone for InspectionState<S> {
+    fn clone(&self) -> Self {
+        Self {
+            db: self.db.clone(),
+            source: self.source.clone(),
+        }
+    }
+}
+
+pub fn routes<S: PolicyLookup, T>(db: PgPool, source: S) -> Router<T> {
+    Router::new()
+        .route(
+            "/v1/organizations/{organization_id}/agents/{agent_id}/inspections",
+            post(inspect_transaction::<S>),
+        )
+        .with_state(InspectionState {
+            db,
+            source: Arc::new(source),
+        })
+}
+
+fn parse_amount(text: &str) -> Option<u64> {
+    let canonical =
+        text.bytes().all(|b| b.is_ascii_digit()) && !(text.len() > 1 && text.starts_with('0'));
+    canonical.then(|| text.parse().ok()).flatten()
+}
+
+/// The decoded wire bytes and intent, or `None` for a body that is not a well-formed request.
+fn parse_request(body: &[u8]) -> Option<(Vec<u8>, PaymentIntent)> {
+    let request: InspectTransaction = serde_json::from_slice(body).ok()?;
+    let wire = STANDARD.decode(&request.transaction).ok()?;
+    decode_transaction(&wire).ok()?;
+    let intent = request.intent;
+    let address = |text: &str| decode_base58::<32>(text).map(Address);
+    let intent = PaymentIntent {
+        payer: address(&intent.payer)?,
+        source_token_account: address(&intent.source_token_account)?,
+        destination_token_account: address(&intent.destination_token_account)?,
+        mint: address(&intent.mint)?,
+        amount: parse_amount(&intent.amount)?,
+        decimals: intent.decimals,
+    };
+    Some((wire, intent))
+}
+
+fn verdict(
+    wire: &[u8],
+    intent: &PaymentIntent,
+    policy: &AgentPolicy,
+) -> Result<Vec<InspectionDenial>, StatusCode> {
+    let snapshot = match policy {
+        AgentPolicy::Active(snapshot) => snapshot,
+        AgentPolicy::Revoked => return Ok(vec![InspectionDenial::new(DenialCode::PolicyRevoked)]),
+        AgentPolicy::Closed => return Ok(vec![InspectionDenial::new(DenialCode::PolicyClosed)]),
+    };
+    match inspect(wire, intent, snapshot) {
+        Verdict::Allow(_) => Ok(Vec::new()),
+        Verdict::Deny(reason) => Ok(vec![InspectionDenial::from_reason(reason)]),
+        Verdict::Undecodable(_) => Err(StatusCode::BAD_REQUEST),
+    }
+}
+
+/// Inspect a transaction before signing
+///
+/// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+#[utoipa::path(
+    post, path = "/v1/organizations/{organization_id}/agents/{agent_id}/inspections", operation_id = "inspectTransaction", tag = "inspection",
+    params(
+        ("organization_id" = String, Path), ("agent_id" = String, Path),
+        ("X-TSIX-Timestamp" = String, Header), ("X-TSIX-Nonce" = String, Header),
+        ("X-TSIX-Signature" = String, Header)
+    ),
+    request_body = InspectTransaction,
+    responses(
+        (status = 200, description = "Inspection verdict", body = TransactionInspection),
+        (status = 400, description = "Malformed request or undecodable transaction"),
+        (status = 401, description = "Invalid, expired or replayed authentication"),
+        (status = 404, description = "No policy is configured for this agent"),
+        (status = 503, description = "Registry or policy source is unavailable")
+    ),
+)]
+async fn inspect_transaction<S: PolicyLookup>(
+    State(state): State<InspectionState<S>>,
+    OriginalUri(uri): OriginalUri,
+    Path((organization_id, agent_id)): Path<(String, String)>,
+    method: Method,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<TransactionInspection>, StatusCode> {
+    authenticate(
+        &state.db,
+        &organization_id,
+        &agent_id,
+        &method,
+        &uri,
+        &headers,
+        &body,
+    )
+    .await?;
+    let (wire, intent) = parse_request(&body).ok_or(StatusCode::BAD_REQUEST)?;
+    let policy = state
+        .source
+        .policy(&organization_id, &agent_id)
+        .await
+        .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let reasons = verdict(&wire, &intent, &policy.policy)?;
+    Ok(Json(TransactionInspection {
+        organization_id,
+        agent_id,
+        verdict: if reasons.is_empty() {
+            InspectionVerdict::Allow
+        } else {
+            InspectionVerdict::Deny
+        },
+        reasons,
+        as_of_slot: policy.as_of_slot.to_string(),
+    }))
+}
+
+#[cfg(test)]
+mod tests;

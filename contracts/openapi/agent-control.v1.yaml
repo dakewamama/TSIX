@@ -193,6 +193,60 @@ paths:
           description: No budget is configured for this agent
         '503':
           description: Registry or budget source is unavailable
+  /v1/organizations/{organization_id}/agents/{agent_id}/inspections:
+    post:
+      tags:
+      - inspection
+      summary: Inspect a transaction before signing
+      description: 'Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent''s policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.'
+      operationId: inspectTransaction
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Nonce
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Signature
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectTransaction'
+        required: true
+      responses:
+        '200':
+          description: Inspection verdict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionInspection'
+        '400':
+          description: Malformed request or undecodable transaction
+        '401':
+          description: Invalid, expired or replayed authentication
+        '404':
+          description: No policy is configured for this agent
+        '503':
+          description: Registry or policy source is unavailable
 components:
   schemas:
     AgentBudget:
@@ -257,6 +311,44 @@ components:
           - 'null'
           description: Window length in slots, or null for a limit that never resets.
           pattern: ^[1-9][0-9]{0,19}$
+    DeclaredPayment:
+      type: object
+      description: The payment the agent declares. Every field must match the transaction exactly.
+      required:
+      - payer
+      - source_token_account
+      - destination_token_account
+      - mint
+      - amount
+      - decimals
+      properties:
+        amount:
+          type: string
+          description: Amount in integer base units of the mint.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        decimals:
+          type: integer
+          format: int32
+          description: Decimals of the mint.
+          maximum: 255
+          minimum: 0
+        destination_token_account:
+          type: string
+          description: Token account the transfer credits.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        mint:
+          type: string
+          description: Token mint of the transfer.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        payer:
+          type: string
+          description: Fee payer and transfer authority.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        source_token_account:
+          type: string
+          description: Token account the transfer debits.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+      additionalProperties: false
     Health:
       type: object
       required:
@@ -266,6 +358,58 @@ components:
           type: string
           enum:
           - ok
+    InspectTransaction:
+      type: object
+      required:
+      - transaction
+      - intent
+      properties:
+        intent:
+          $ref: '#/components/schemas/DeclaredPayment'
+        transaction:
+          type: string
+          description: Unsigned or signed wire transaction, legacy or version 0, in standard base64. Signatures are not checked.
+          maxLength: 1644
+      additionalProperties: false
+    InspectionDenial:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          enum:
+          - unknown_program
+          - program_from_lookup_table
+          - account_from_lookup_table
+          - unsupported_token_instruction
+          - unchecked_transfer
+          - unsupported_compute_budget_instruction
+          - duplicate_compute_budget_instruction
+          - priority_fee_above_cap
+          - fee_payer_mismatch
+          - malformed_instruction
+          - no_transfer
+          - multiple_transfers
+          - source_mismatch
+          - destination_mismatch
+          - authority_mismatch
+          - mint_mismatch
+          - decimals_mismatch
+          - amount_mismatch
+          - mint_not_allowed
+          - amount_above_limit
+          - policy_revoked
+          - policy_closed
+        instruction:
+          type: integer
+          format: int32
+          description: Index of the instruction that caused the denial, when one did.
+          minimum: 0
+        program:
+          type: string
+          description: Program the instruction invokes, for `unknown_program`.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
     RegisterAgent:
       type: object
       required:
@@ -277,6 +421,33 @@ components:
         wallet:
           type: string
       additionalProperties: false
+    TransactionInspection:
+      type: object
+      required:
+      - organization_id
+      - agent_id
+      - verdict
+      - reasons
+      - as_of_slot
+      properties:
+        agent_id:
+          type: string
+        as_of_slot:
+          type: string
+          description: Slot of the policy snapshot the transaction was checked against. On-chain state stays authoritative.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        organization_id:
+          type: string
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/InspectionDenial'
+          description: Why the transaction is denied. Empty when it is allowed.
+        verdict:
+          type: string
+          enum:
+          - allow
+          - deny
   securitySchemes:
     registryBearer:
       type: http
@@ -289,3 +460,5 @@ tags:
   description: Organization and agent identity
 - name: budget
   description: Agent spending budgets
+- name: inspection
+  description: Pre-signature transaction inspection
