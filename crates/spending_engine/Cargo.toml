@@ -1,0 +1,9 @@
+[package]
+name = "spending_engine"
+version = "0.1.0"
+description = "Zero-dependency pure Rust accounting kernel mirroring the Lean 4 Shared Stablecoin Spending Authority model"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

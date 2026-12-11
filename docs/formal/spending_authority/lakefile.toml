@@ -1,0 +1,10 @@
+name = "spending_authority"
+version = "0.1.0"
+defaultTargets = ["SpendingAuthority", "spending_authority_eval"]
+
+[[lean_lib]]
+name = "SpendingAuthority"
+
+[[lean_exe]]
+name = "spending_authority_eval"
+root = "SpendingAuthority.EvalMain"
