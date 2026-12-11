@@ -158,7 +158,7 @@ curl --request GET http://localhost:8081/v1/organizations/example-org/agents/exa
 
 Inspect a transaction before signing
 
-Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank's recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.
 
 **Required request headers**
 
@@ -191,7 +191,7 @@ curl --request POST http://localhost:8081/v1/organizations/example-org/agents/ex
 - `400` Malformed request or undecodable transaction
 - `401` Invalid, expired or replayed authentication
 - `404` No policy is configured for this agent
-- `503` Registry or policy source is unavailable
+- `503` Registry, policy source or simulation RPC is unavailable
 
 ## TSIX Payments API
 
