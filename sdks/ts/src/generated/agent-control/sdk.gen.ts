@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetAgentIdentityData, GetAgentIdentityErrors, GetAgentIdentityResponses, GetHealthData, GetHealthResponses, GetOpenApiData, GetOpenApiResponses, RegisterAgentData, RegisterAgentErrors, RegisterAgentResponses, RegisterOrganizationData, RegisterOrganizationErrors, RegisterOrganizationResponses } from './types.gen.js';
+import type { GetAgentBudgetData, GetAgentBudgetErrors, GetAgentBudgetResponses, GetAgentIdentityData, GetAgentIdentityErrors, GetAgentIdentityResponses, GetHealthData, GetHealthResponses, GetOpenApiData, GetOpenApiResponses, RegisterAgentData, RegisterAgentErrors, RegisterAgentResponses, RegisterOrganizationData, RegisterOrganizationErrors, RegisterOrganizationResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -64,3 +64,10 @@ export const registerAgent = <ThrowOnError extends boolean = false>(options: Opt
         ...options.headers
     }
 });
+
+/**
+ * Read the authenticated agent budget
+ *
+ * Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
+ */
+export const getAgentBudget = <ThrowOnError extends boolean = false>(options: Options<GetAgentBudgetData, ThrowOnError>): RequestResult<GetAgentBudgetResponses, GetAgentBudgetErrors, ThrowOnError> => (options.client ?? client).get<GetAgentBudgetResponses, GetAgentBudgetErrors, ThrowOnError>({ url: '/v1/organizations/{organization_id}/agents/{agent_id}/budget', ...options });

@@ -1,4 +1,5 @@
 import { McpServer, requireScopes } from "@modelcontextprotocol/server";
+import { AgentBudgetError, agentCredential, readAgentBudget } from "@tsix/sdk/agent-budget";
 import { getPaymentIntent } from "@tsix/sdk/payments";
 import { z } from "zod";
 
@@ -18,8 +19,22 @@ const paymentErrors = new Map([
   [501, "This Payments deployment does not provide intent status."],
 ]);
 
-export function createServer({ baseUrl, token }) {
+const units = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+const budgetOutput = z.object({
+  organization_id: z.string(),
+  agent_id: z.string(),
+  as_of_slot: units,
+  limits: z.array(z.object({
+    mint: z.string(),
+    limit: units,
+    remaining: units,
+    window_slots: z.string().regex(/^[1-9][0-9]{0,19}$/).nullable(),
+  })),
+});
+
+export function createServer({ baseUrl, token, agent }) {
   const server = new McpServer({ name: SERVER_NAME, version: "0.0.0" });
+  if (agent) registerBudgetTool(server, agentCredential(agent));
   if (!baseUrl || !token) return server;
   server.registerTool("get_payment_status", {
     description: "Read the current status of a payment intent.",
@@ -44,4 +59,23 @@ export function createServer({ baseUrl, token }) {
     return { structuredContent: status, content: [{ type: "text", text: JSON.stringify(status) }] };
   });
   return server;
+}
+
+function registerBudgetTool(server, credential) {
+  server.registerTool("get_budget", {
+    description: "Read this agent's spending limits per mint. Amounts are integer base units as decimal strings; " +
+      "window_slots is the window length in slots, or null for a limit that never resets.",
+    inputSchema: z.strictObject({}),
+    outputSchema: budgetOutput,
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    scopeChallenge: requireScopes("budget:read"),
+  }, async (_input, { mcpReq }) => {
+    try {
+      const budget = await readAgentBudget(credential, { signal: AbortSignal.any([mcpReq.signal, AbortSignal.timeout(5_000)]) });
+      return { structuredContent: budget, content: [{ type: "text", text: JSON.stringify(budget) }] };
+    } catch (error) {
+      const text = error instanceof AgentBudgetError ? error.message : "Agent budget is unavailable.";
+      return { isError: true, content: [{ type: "text", text }] };
+    }
+  });
 }

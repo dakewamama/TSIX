@@ -93,8 +93,8 @@ const verdictOut = run(
 );
 const allowedAxioms = new Set(["propext", "Classical.choice", "Quot.sound"]);
 const axiomMatches = [...verdictOut.matchAll(/'([^']+)' (depends on axioms: \[([^\]]+)\]|does not depend on any axioms)/g)];
-if (axiomMatches.length !== 26) {
-  fail(`expected 26 theorems in Verdict.lean output, found ${axiomMatches.length}`);
+if (axiomMatches.length !== 31) {
+  fail(`expected 31 theorems in Verdict.lean output, found ${axiomMatches.length}`);
 }
 for (const match of axiomMatches) {
   const thm = match[1];
@@ -111,7 +111,7 @@ for (const match of axiomMatches) {
     }
   }
 }
-console.log(`[verify] Verdict axiom gate PASS (26/26 theorems, standard kernel axioms only)`);
+console.log(`[verify] Verdict axiom gate PASS (31/31 theorems, standard kernel axioms only)`);
 
 // Stage 2: Machine traceability ledger check (50/50 REQs across Lean + Rust).
 const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");
@@ -136,7 +136,8 @@ for (const line of testOut.split("\n")) {
   if (
     line.includes("test result:") ||
     line.includes("stateful_fuzz PASS:") ||
-    line.includes("differential_lean SKIP:")
+    line.includes("differential_lean SKIP:") ||
+    line.includes("rs10_differential_lean SKIP:")
   ) {
     console.log(`  ${line.trim()}`);
   }
@@ -159,6 +160,27 @@ for (const line of diffOut.split("\n")) {
   }
 }
 console.log("[verify] Lean vs Rust differential equivalence PASS (executed strictly, not skipped)");
+
+const rs10DiffOut = run(
+  "cargo",
+  ["test", "-p", "spending_engine", "--test", "rs10_shared_exposure", "--", "--nocapture"],
+  repoRoot,
+  "Rust vs Lean RS-10 shared exposure parity gate",
+  { SPENDING_AUTHORITY_LEAN_BIN: leanEvalBin }
+);
+if (
+  rs10DiffOut.includes("rs10_differential_lean SKIP:") ||
+  !rs10DiffOut.includes("rs10_differential_lean PASS:")
+) {
+  process.stderr.write(rs10DiffOut);
+  fail("rs10_shared_exposure differential test did not execute and pass strictly against Lean evaluator");
+}
+for (const line of rs10DiffOut.split("\n")) {
+  if (line.includes("rs10_differential_lean PASS:") || line.includes("test result:")) {
+    console.log(`  ${line.trim()}`);
+  }
+}
+console.log("[verify] RS-10 shared exposure differential parity PASS (executed strictly, not skipped)");
 
 run("cargo", ["test", "-p", "tsix_common"], repoRoot, "Rust baseline tsix_common check");
 

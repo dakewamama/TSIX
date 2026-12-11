@@ -6,7 +6,11 @@ The server exposes `get_payment_status`. Pass an `intent_id` to read the status 
 2. Set `TSIX_PAYMENTS_BASE_URL` to your devnet Payments Core URL or a loopback URL for local tests. Set `TSIX_PAYMENTS_READ_TOKEN` through your MCP client's secret configuration.
 3. Configure the client to launch `node` with the absolute path to `apps/mcp-server/src/stdio.js` as its only argument. The process reads its configuration from the environment and uses stdout for MCP messages.
 
-Run `mise run test:ts` to start the server with both legacy and current MCP SDK clients against a loopback Payments fixture. Live payment status requires the intent handler from [Payments Core #53](https://github.com/dakewamama/TSIX/issues/53). Budget and policy reads require their own Agent Control endpoints.
+Run `mise run test:ts` to start the server with both legacy and current MCP SDK clients against a loopback Payments fixture. Live payment status requires the intent handler from [Payments Core #53](https://github.com/dakewamama/TSIX/issues/53). Policy reads require their own Agent Control endpoint.
+
+## get_budget
+
+`get_budget` reads the configured agent's limits per mint from `GET /v1/organizations/{organization_id}/agents/{agent_id}/budget` with a signed request ([ADR 0048](../../docs/adr/0048-agent-budget-read-and-mcp-agent-credential.md)). It takes no arguments. Amounts and slots are decimal strings. Set `TSIX_AGENT_CONTROL_BASE_URL`, `TSIX_AGENT_ORGANIZATION_ID`, `TSIX_AGENT_ID` and `TSIX_AGENT_REQUEST_KEY` (the agent's Ed25519 request key as base64 PKCS#8, through your MCP client's secret configuration). Stdio starts with the Payments variables, the agent variables, or both. Over HTTP the tool needs the `budget:read` scope and a token whose `sub` is `<organization_id>/<agent_id>`. Agent Control answers `503` until the policy mirror ([AC-04 #74](https://github.com/dakewamama/TSIX/issues/74)) provides budgets.
 
 ## Streamable HTTP with OAuth
 
@@ -25,7 +29,7 @@ URLs must use HTTPS, or HTTP on a loopback address. Run `pnpm --filter @tsix/mcp
 
 `mise run test:ts` starts the HTTP server on loopback with a JWKS generated in the test. It drives the server with the official MCP client and covers a missing token, wrong audience, wrong issuer, an unknown signing key, an expired token, a missing scope, and a successful call from legacy and current clients.
 
-MCP Inspector 2.16.0 in CLI mode, run through `npx` against a local loopback server with a pre-issued test token, listed the tool, read `requires_payment` for a fixture intent, and reported the missing scope for a token without `payments:read`. Without a token, Inspector found the OAuth challenge and stopped because no authorization server is configured for an interactive login. `get_budget` waits for an Agent Control budget endpoint.
+MCP Inspector 2.16.0 in CLI mode, run through `npx` against a local loopback server with a pre-issued test token, listed the tool, read `requires_payment` for a fixture intent, and reported the missing scope for a token without `payments:read`. Without a token, Inspector found the OAuth challenge and stopped because no authorization server is configured for an interactive login.
 
 ## Payments Core integration check
 
