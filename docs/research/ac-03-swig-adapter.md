@@ -21,12 +21,12 @@ No AGPL crate is linked and the server binary gains no new dependency. The encod
 | `services/agent-control/src/swig/pubkey.rs` | Base58 `Pubkey` wrapper, no Solana SDK |
 | `services/agent-control/src/swig/pda.rs` | `swig` and `swig-wallet-address` PDA derivation |
 | `services/agent-control/src/swig/actions.rs` | `All`, `Program`, `TokenLimit`, `TokenRecurringLimit`, `TokenDestinationLimit` actions |
-| `services/agent-control/src/swig/instruction.rs` | `CreateV1`, `AddAuthorityV1`, `RemoveAuthorityV1`, `CreateSessionV1`, `SignV2` |
+| `services/agent-control/src/swig/instruction.rs` | `CreateV1`, `AddAuthorityV1`, `RemoveAuthorityV1`, `CreateSessionV1`, `SignV2`; `decode_sign_v2`, the exact inverse of the `SignV2` encoder |
 | `services/agent-control/src/bin/swig-encode.rs` | Development JSON to base64 instruction bridge, separate from the server binary |
 | `services/agent-control/tests/fixtures/swig/instructions.json` | Frozen reference instructions |
 | `tools/scripts/ac03-swig-enforcement.mjs` | Surfpool proof of limit refusal and revocation |
 
-The module is declared in `src/main.rs` but is not yet called by an endpoint. Endpoints adopt it with AC-08 and AC-09.
+The transaction inspection endpoint (AC-05) uses `decode_sign_v2` and the PDA helpers to inspect a Swig-wrapped agent payment. The encoders are not yet called by an endpoint. Endpoints adopt them with AC-08 and AC-09.
 
 ## Provenance
 
@@ -133,7 +133,7 @@ The hermetic tests run in `mise run test:rust`:
 
 ## Limitations
 
-- `agent-control` owns the adapter; there is no public endpoint yet. AC-08 and AC-09 wire approvals and delegated budgets to it.
+- `agent-control` owns the adapter. Only transaction inspection reads `SignV2` through it; AC-08 and AC-09 wire approvals and delegated budgets to it.
 - Only the instructions used by AC-03 are encoded. Authority updates, sub-accounts and authorization locks stay out until a later issue needs them.
 - Swig enforces token limits per mint and destination; cross-mint USD normalization and rolling 24h/30d rings remain off-chain, per ADR 0015.
 - The adapter does not sign. The owner or agent signs the outer transaction; `agent-control` encodes and submits through its execution path once that lands.
