@@ -742,7 +742,10 @@ mod tests {
         let other = format!("{own}-other");
         let own_key = SigningKey::from_bytes(&[31; 32]);
         let other_key = SigningKey::from_bytes(&[32; 32]);
-        for (org, key, wallet) in [(&own, &own_key, [41; 32]), (&other, &other_key, [42; 32])] {
+        for (org, key, wallet) in [
+            (&own, &own_key, [41u8; 32]),
+            (&other, &other_key, [42; 32]),
+        ] {
             query("INSERT INTO agent_control.organizations (id) VALUES ($1)")
                 .bind(org)
                 .execute(&db)
