@@ -3,6 +3,9 @@
 #
 # Externally managed (not installed by mise, checked by `mise run setup`):
 #   anchor-cli 1.2.2   -> avm install 1.2.2 && avm use 1.2.2
+#   solana-cli 4.5.0-rc.1 -> Agave release archive from release.anza.xyz, first on PATH;
+#                         deploys and local validators need it for SBPF V3 (ADR 0051)
+#   cargo-build-sbf 3.1.14 -> Agave 3.1.14 after it; the 4.5 release ships no cargo-build-sbf
 #   solana-cli 3.1.14  -> Agave release archive from github.com/anza-xyz/agave
 #                         (on Windows the agave-install-init installer needs admin
 #                         rights; extracting solana-release-x86_64-pc-windows-msvc.tar.bz2
@@ -23,6 +26,8 @@ uv = "0.10.6"
 # Agave must win over stale solana binaries that rustup's ~/.cargo/bin may hold.
 # First entry: official installer layout. Second: Windows archive layout (ADR 0009).
 _.path = [
+  "~/.local/share/solana/install/releases/4.5.0-rc.1/solana-release/bin",
+  "~/.local/share/solana/install/releases/3.1.14/solana-release/bin",
   "~/.local/share/solana/install/active_release/bin",
   "~/.local/share/agave/v3.1.14/solana-release/bin",
 ]

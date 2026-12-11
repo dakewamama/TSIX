@@ -11,6 +11,7 @@ import { existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireAgaveForSbpfV3 } from "./lib/agave.mjs";
 import { associatedTokenAccount, generateKeyPairSigner, runDirectBaseline } from "../../apps/capstone-cli/src/direct-baseline.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -130,6 +131,7 @@ async function main() {
   const direct = process.argv.includes("--direct-baseline");
   const so = join(root, "target", "deploy", `${PROGRAM}.so`);
   if (!direct && !existsSync(so)) throw new Error("target/deploy program missing; run `mise run build:program`");
+  if (!direct) requireAgaveForSbpfV3("solana-test-validator");
   const dir = mkdtempSync(join(tmpdir(), "tsix-e2e-"));
   const key = (name) => {
     const path = join(dir, `${name}.json`);
