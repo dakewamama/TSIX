@@ -172,6 +172,8 @@ pub enum DenyReason {
     PayerNotAgentAuthority,
     /// The declared source is not the Swig wallet's associated token account for the mint.
     IntentSourceNotSwigTokenAccount,
+    /// A bare token transfer by an agent bound to a Swig role, which would bypass the on-chain limit.
+    SwigRequired,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -256,6 +258,7 @@ fn check(
         _ => return Err(DenyReason::MultipleTransfers),
     };
     let authority = match route {
+        Route::Direct if binding.is_some() => return Err(DenyReason::SwigRequired),
         Route::Direct => intent.payer,
         Route::Swig { wallet, authority } => {
             check_swig_transfer(&transfer, wallet, authority, intent)?;

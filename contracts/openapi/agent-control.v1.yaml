@@ -412,6 +412,7 @@ components:
           - swig_source_mismatch
           - payer_not_agent_authority
           - intent_source_not_swig_token_account
+          - swig_required
         instruction:
           type: integer
           format: int32

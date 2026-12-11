@@ -359,9 +359,29 @@ fn verdict_table() {
         );
         assert_eq!(
             inspect(&case.wire, &case.intent, &case.policy, Some(&BINDING)),
-            expected,
+            with_swig_binding(expected),
             "{name} with a Swig binding"
         );
+    }
+}
+
+/// A bound agent's bare transfer that passes the structural checks is denied before the intent
+/// and policy checks run.
+fn with_swig_binding(expected: Verdict) -> Verdict {
+    use DenyReason as R;
+    match expected {
+        Verdict::Allow(_)
+        | Verdict::Deny(
+            R::SourceMismatch
+            | R::DestinationMismatch
+            | R::AuthorityMismatch
+            | R::MintMismatch
+            | R::DecimalsMismatch
+            | R::AmountMismatch
+            | R::MintNotAllowed
+            | R::AmountAboveLimit,
+        ) => Verdict::Deny(R::SwigRequired),
+        other => other,
     }
 }
 
@@ -965,6 +985,31 @@ fn swig_wrapped_payments_outside_the_binding_or_intent_are_denied() {
     for (name, wire, intent, reason) in table {
         assert_eq!(c.inspect(&wire, &intent), Verdict::Deny(reason), "{name}");
     }
+}
+
+#[test]
+fn a_bare_transfer_by_a_swig_bound_agent_is_denied() {
+    let c = swig_case();
+    let bare = transfer_checked(TOKEN_PROGRAM, c.source, MINT, DESTINATION, AGENT, AMOUNT);
+    let wire = c.wire(&[bare]);
+    let intent = PaymentIntent {
+        payer: AGENT,
+        ..c.intent.clone()
+    };
+    assert_eq!(
+        inspect(&wire, &intent, &c.policy, None),
+        Verdict::Allow(TokenTransfer {
+            authority: AGENT,
+            ..match c.allowed() {
+                Verdict::Allow(transfer) => transfer,
+                other => panic!("{other:?}"),
+            }
+        })
+    );
+    assert_eq!(
+        c.inspect(&wire, &intent),
+        Verdict::Deny(DenyReason::SwigRequired)
+    );
 }
 
 #[test]

@@ -189,6 +189,7 @@ pub enum DenialCode {
     SwigSourceMismatch,
     PayerNotAgentAuthority,
     IntentSourceNotSwigTokenAccount,
+    SwigRequired,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -290,6 +291,7 @@ impl InspectionDenial {
             DenyReason::IntentSourceNotSwigTokenAccount => {
                 Self::new(C::IntentSourceNotSwigTokenAccount)
             }
+            DenyReason::SwigRequired => Self::new(C::SwigRequired),
         }
     }
 }

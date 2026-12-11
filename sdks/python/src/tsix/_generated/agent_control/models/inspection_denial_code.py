@@ -25,6 +25,7 @@ class InspectionDenialCode(StrEnum):
     SWIG_ACCOUNT_MISMATCH = "swig_account_mismatch"
     SWIG_AUTHORITY_MISMATCH = "swig_authority_mismatch"
     SWIG_INNER_INSTRUCTION_COUNT = "swig_inner_instruction_count"
+    SWIG_REQUIRED = "swig_required"
     SWIG_ROLE_MISMATCH = "swig_role_mismatch"
     SWIG_SOURCE_MISMATCH = "swig_source_mismatch"
     SWIG_TRANSFER_AUTHORITY_MISMATCH = "swig_transfer_authority_mismatch"
