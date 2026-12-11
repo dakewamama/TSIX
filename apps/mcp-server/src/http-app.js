@@ -3,6 +3,7 @@ import {
   OAuthError, OAuthErrorCode, buildOAuthProtectedResourceMetadata, createMcpHandler,
   getOAuthProtectedResourceMetadataUrl, requireBearerAuth,
 } from "@modelcontextprotocol/server";
+import { cors } from "hono/cors";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
 import { createServer } from "./index.js";
 
@@ -61,6 +62,15 @@ export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, ag
   const app = createMcpHonoApp({ host, allowedHosts: [resourceUrl.hostname], maxRequestBodySize: MAX_REQUEST_BODY_SIZE });
 
   app.get(new URL(resourceMetadataUrl).pathname, (c) => c.json(metadata, 200, { "Access-Control-Allow-Origin": "*" }));
+  // Browser clients send a preflight without credentials, so it must be answered before the bearer gate.
+  // The adapter's Origin check has already run; any origin that reaches this point is allowed.
+  app.use(resourceUrl.pathname, cors({
+    origin: (origin) => origin,
+    allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
+    allowHeaders: ["Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"],
+    exposeHeaders: ["WWW-Authenticate", "Mcp-Session-Id", "Mcp-Protocol-Version"],
+    maxAge: 600,
+  }));
   app.all(resourceUrl.pathname, async (c) => {
     const auth = await gate(c.req.raw);
     if (auth instanceof Response) return auth;

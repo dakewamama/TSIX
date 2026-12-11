@@ -134,7 +134,7 @@ pnpm --filter @tsix/mcp-server start:http
 npx @modelcontextprotocol/inspector
 ```
 
-In Inspector: transport Streamable HTTP, URL `http://127.0.0.1:8787/mcp`. Without a token, Connect shows the `401` challenge and the protected resource metadata at `/.well-known/oauth-protected-resource/mcp`. Paste the printed token as the bearer token (Authentication section), Connect, List Tools (only `get_budget`), Run Tool. Pass: the result matches step 1. With a real authorization server, replace the three `TSIX_MCP_OAUTH_*`/issuer values with its issuer and JWKS URL and use Inspector's OAuth flow instead of a pasted token; that is the #85 acceptance run.
+In Inspector: transport Streamable HTTP, URL `http://127.0.0.1:8787/mcp`, connection type Direct (the server answers browser preflight for loopback origins) or Via Proxy. Without a token, Connect shows the `401` challenge and the protected resource metadata at `/.well-known/oauth-protected-resource/mcp`. Under Authentication, Custom Headers, add `Authorization` with the value `Bearer <token>` (one space, no angle brackets) and switch the header's toggle on; Inspector sends only enabled headers, and a missing header makes it start its own OAuth flow, which the development issuer cannot serve. Then Connect, List Tools (only `get_budget`), Run Tool. Pass: the result matches step 1. With a real authorization server, replace the three `TSIX_MCP_OAUTH_*`/issuer values with its issuer and JWKS URL and use Inspector's OAuth flow instead of a pasted token; that is the #85 acceptance run.
 
 ## Rehearsal on a Surfpool fork (no wallet)
 

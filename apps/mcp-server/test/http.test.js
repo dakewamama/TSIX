@@ -133,6 +133,43 @@ test("http without a token returns 401 pointing at protected resource metadata",
   await assert.rejects(async () => (await connect()).listTools(), unauthorized);
 });
 
+test("http answers a browser preflight from a loopback origin before the bearer gate", { timeout: 15_000 }, async (t) => {
+  const { resourceUrl, sign } = await startStack(t);
+  const origin = "http://localhost:6274";
+  const preflight = await fetch(resourceUrl, {
+    method: "OPTIONS",
+    headers: { Origin: origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,content-type,mcp-protocol-version" },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.match(preflight.headers.get("access-control-allow-methods"), /\bPOST\b/);
+  for (const header of ["authorization", "content-type", "mcp-protocol-version"]) {
+    assert.ok(preflight.headers.get("access-control-allow-headers").toLowerCase().split(",").includes(header), header);
+  }
+
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const headers = { Origin: origin, "Content-Type": "application/json", Accept: "application/json, text/event-stream" };
+  const challenged = await fetch(resourceUrl, { method: "POST", headers, body });
+  assert.equal(challenged.status, 401);
+  assert.equal(challenged.headers.get("access-control-allow-origin"), origin);
+  assert.match(challenged.headers.get("access-control-expose-headers"), /WWW-Authenticate/i);
+
+  const initialize = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "browser", version: "0" } } });
+  const allowed = await fetch(resourceUrl, { method: "POST", headers: { ...headers, Authorization: `Bearer ${await sign()}` }, body: initialize });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), origin);
+});
+
+test("http refuses a preflight from a non-loopback origin", { timeout: 15_000 }, async (t) => {
+  const { resourceUrl } = await startStack(t);
+  const preflight = await fetch(resourceUrl, {
+    method: "OPTIONS",
+    headers: { Origin: "https://evil.example", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization" },
+  });
+  assert.equal(preflight.status, 403);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+});
+
 test("http rejects tokens with the wrong audience, issuer, signer or expiry", { timeout: 15_000 }, async (t) => {
   const { sign, connect, paymentRequests, stranger } = await startStack(t);
   const cases = {
