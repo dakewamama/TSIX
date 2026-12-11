@@ -1,6 +1,6 @@
 # 0051. Build programs for SBPF V3 so devnet accepts deploys
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-10
 - Deciders: Dake, Alex, Jeremy
 - Owner: Alex
