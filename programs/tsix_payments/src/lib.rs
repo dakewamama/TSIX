@@ -4,7 +4,7 @@ use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
 mod state;
 pub use state::*;
 
-declare_id!("6gAuXVUMBZEojWvoeN38kfj4fpGXURkpktxkmXS8hobe");
+declare_id!("9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1");
 
 const BPS_SCALE: u128 = 10_000;
 

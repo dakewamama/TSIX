@@ -1,0 +1,30 @@
+{
+  "status": "ready",
+  "cluster": "devnet",
+  "updatedAt": "2026-12-10T16:20:55.748Z",
+  "organizationId": "acme",
+  "agentId": "worker",
+  "mint": "GaMrt5dak8diwRzK43aArpcfHXgNQDofzL3jUomhVphS",
+  "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "decimals": 6,
+  "limit": {
+    "kind": "token_limit",
+    "amount": "25000000",
+    "windowSlots": null
+  },
+  "swigProgram": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+  "swigId": "553962f0b89b437abda26d73c7244a86830766a1ffa661188ea231fb57506230",
+  "swig": "5o5GaQKXVPj1hX7FDht4tQgXWBRDrJ97NmYXahD1h5Po",
+  "wallet": "ANQHN9WUzyzEj3mfVafr5bD8kQcEf6tytVXVG6vznS7F",
+  "walletTokenAccount": "DyieRe62rGM9BXGiqLNsTETW2i2Xbfwvgn83aSh3r5B7",
+  "rootAuthority": "Ai9xBi7cpv2zkqWbnCi39vH7knkYaCHmSE7Z2GrT42bu",
+  "roleId": 1,
+  "agentAuthority": "DMdrXnBaUCGiBwaS6ZtBeZtY1LaVgzf5WpEqmu5jhAFB",
+  "requestKey": "7bErL7f2SbbepCGyQoPx84YEo3o27YRxiqLWA2CQpTZH",
+  "fundedUnits": "1000000",
+  "binding": "acme/worker=5o5GaQKXVPj1hX7FDht4tQgXWBRDrJ97NmYXahD1h5Po#1@DMdrXnBaUCGiBwaS6ZtBeZtY1LaVgzf5WpEqmu5jhAFB",
+  "signatures": {
+    "create": "5Q9mTbktqdPT4ob7FmEz5ziaaQnRym63qhqEKsZubYMJMsQ6GkqJ3U4oYDhb9SDBHWHjtzDHQMj19krgvsEyHUcq",
+    "fund": "2K94L87nKAL2Y4XHExShUJKWY8175Ypaf2s3CF9Q1trN11Rvd9FDsoPCrwhw6yxMifMj8R8C5nuQQzPbdT6sSnPM"
+  }
+}

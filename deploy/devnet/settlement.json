@@ -1,0 +1,18 @@
+{
+  "cluster": "devnet",
+  "programId": "9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1",
+  "upgradeAuthority": "HsG2hE1rPJCtjkPwrSG1kG45up16GmKnUgBiurnNpmYy",
+  "programDataAddress": "EcHUYjAE32GqGMFHM9Miimkhdze4grPwijHfasbC7sYC",
+  "soSha256": "d23dd2c5e61af03cc5e764dab10b52716f0d0072202b9b32bc18bd0f5feb1e1d",
+  "configAddress": "GQKVqCVQdF6Xew7RaCjg1aig2sNYg4XdANmtNDv5Y7HF",
+  "mint": "7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3",
+  "decimals": 6,
+  "treasury": "Ge7y1BboTNdGLi65WU3ZAtvkaLCw9wHbzHPDBM4HgmZu",
+  "treasuryOwner": "HsG2hE1rPJCtjkPwrSG1kG45up16GmKnUgBiurnNpmYy",
+  "feeBps": 25,
+  "deploySignature": "8BxDC87jZCmJekyZdT6nRuc2hDvzQ5pRvaargGA1as59zMviwT9tPAdF63vf7ckUvaVua1y2ZeLcyU1JehGkvYk",
+  "deployedAt": "2026-12-10T16:07:58.286Z",
+  "initSignature": "45abVZPHPVrc7mD3uokgCYT4utoaEeawqE7kZSTLBz7mzUv5SLhnGTDPWmEfvTPGP8rDdaATeR9goLHNv8KpXxmo",
+  "initializedAt": "2026-12-10T16:07:58.286Z",
+  "updatedAt": "2026-12-10T16:10:00.216Z"
+}
