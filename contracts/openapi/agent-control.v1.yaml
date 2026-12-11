@@ -198,7 +198,7 @@ paths:
       tags:
       - inspection
       summary: Inspect a transaction before signing
-      description: 'Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent''s policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.'
+      description: 'Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent''s policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent''s bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet''s associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.'
       operationId: inspectTransaction
       parameters:
       - name: organization_id
@@ -342,11 +342,11 @@ components:
           pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
         payer:
           type: string
-          description: Fee payer and transfer authority.
+          description: Fee payer. For a direct transfer, also its authority; for a Swig SignV2, the agent's bound Swig role authority.
           pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
         source_token_account:
           type: string
-          description: Token account the transfer debits.
+          description: Token account the transfer debits. For a Swig SignV2, the Swig wallet's associated token account for the mint.
           pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
       additionalProperties: false
     Health:
@@ -401,6 +401,18 @@ components:
           - amount_above_limit
           - policy_revoked
           - policy_closed
+          - unsupported_swig_instruction
+          - swig_account_mismatch
+          - swig_wallet_mismatch
+          - swig_role_mismatch
+          - swig_authority_mismatch
+          - swig_inner_instruction_count
+          - unknown_inner_program
+          - swig_transfer_authority_mismatch
+          - swig_source_mismatch
+          - payer_not_agent_authority
+          - intent_source_not_swig_token_account
+          - swig_required
         instruction:
           type: integer
           format: int32
@@ -408,7 +420,7 @@ components:
           minimum: 0
         program:
           type: string
-          description: Program the instruction invokes, for `unknown_program`.
+          description: Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2 wraps, for `unknown_inner_program`.
           pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
     RegisterAgent:
       type: object

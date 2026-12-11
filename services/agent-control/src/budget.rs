@@ -169,7 +169,7 @@ pub fn parse_bindings(text: &str) -> Result<Vec<Binding>, BindingError> {
 pub struct MirrorBudget<S> {
     source: S,
     mirror: Mutex<PolicyMirror>,
-    accounts: HashMap<(String, String), Address>,
+    accounts: HashMap<(String, String), (Address, RoleBinding)>,
 }
 
 impl<S> MirrorBudget<S> {
@@ -181,9 +181,20 @@ impl<S> MirrorBudget<S> {
             mirror: Mutex::new(mirror),
             accounts: bindings
                 .iter()
-                .map(|b| ((b.organization_id.clone(), b.agent_id.clone()), b.account))
+                .map(|b| {
+                    (
+                        (b.organization_id.clone(), b.agent_id.clone()),
+                        (b.account, b.role),
+                    )
+                })
                 .collect(),
         })
+    }
+
+    /// The agent's bound Swig account and role, or `None` for an unbound agent.
+    pub fn binding(&self, organization_id: &str, agent_id: &str) -> Option<(Address, RoleBinding)> {
+        let key = (organization_id.to_owned(), agent_id.to_owned());
+        self.accounts.get(&key).copied()
     }
 }
 
@@ -197,8 +208,7 @@ where
         organization_id: &str,
         agent_id: &str,
     ) -> Result<Option<Read>, Unavailable> {
-        let key = (organization_id.to_owned(), agent_id.to_owned());
-        let Some(&account) = self.accounts.get(&key) else {
+        let Some((account, _)) = self.binding(organization_id, agent_id) else {
             return Ok(None);
         };
         let slot = self

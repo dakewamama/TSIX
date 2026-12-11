@@ -15,7 +15,11 @@ use tokio::{net::TcpListener, task::JoinHandle};
 use super::*;
 use crate::{
     budget::parse_bindings,
-    inspection::TOKEN_PROGRAM,
+    inspection::{
+        associated_token_account,
+        tests::{legacy_transaction, sign, swig_wallet, transfer_checked},
+        TOKEN_PROGRAM,
+    },
     policy_mirror::{
         rpc::tests::{account_value, active_agent, chain, stub, Reply, Stub},
         swig_account::tests::{swig_account, DEVNET_USDC},
@@ -225,14 +229,123 @@ impl Harness {
 
 #[tokio::test]
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
-async fn an_exact_transfer_within_the_swig_policy_is_allowed() {
-    let h = harness("allow", active_agent).await;
-    let exact = request(&transaction(usdc(), 2_500_000, None), usdc(), "2500000");
-    assert_eq!(h.inspect(&exact).await, allowed(&h.org));
-    let over_limit = request(&transaction(usdc(), 5_000_001, None), usdc(), "5000001");
+async fn a_bare_transfer_by_a_swig_bound_agent_is_denied() {
+    let h = harness("bare", active_agent).await;
+    let bare = request(&transaction(usdc(), 2_500_000, None), usdc(), "2500000");
     assert_eq!(
-        h.inspect(&over_limit).await,
+        h.inspect(&bare).await,
+        denied(&h.org, json!({"code": "swig_required"}))
+    );
+}
+
+/// A Swig `SignV2` for the bound account, signed by `authority` as fee payer for `role_id`, that
+/// wraps `inner` or else one six-decimal `TransferChecked` of `amount` of `mint` from the Swig
+/// wallet's token account to `DESTINATION`, followed by `extra` when given.
+fn swig_transaction_of(
+    mint: Address,
+    authority: Address,
+    role_id: u32,
+    amount: u64,
+    inner: Option<crate::swig::Instruction>,
+    extra: Option<crate::swig::Instruction>,
+) -> String {
+    let binding = &parse_bindings(&format!("acme/{BINDING}")).unwrap()[0];
+    let wallet = swig_wallet(binding.account);
+    let source = associated_token_account(wallet, TOKEN_PROGRAM, mint).unwrap();
+    let inner = inner.unwrap_or_else(|| {
+        transfer_checked(TOKEN_PROGRAM, source, mint, DESTINATION, wallet, amount)
+    });
+    let mut instructions = vec![sign(binding.account, wallet, authority, role_id, &[inner])];
+    instructions.extend(extra);
+    STANDARD.encode(legacy_transaction(authority, &instructions))
+}
+
+fn swig_transaction(
+    authority: Address,
+    role_id: u32,
+    amount: u64,
+    inner: Option<crate::swig::Instruction>,
+) -> String {
+    swig_transaction_of(usdc(), authority, role_id, amount, inner, None)
+}
+
+/// The bound role authority and the Swig wallet's token account for `mint`.
+fn swig_payer_and_source_of(mint: Address) -> (Address, Address) {
+    let binding = &parse_bindings(&format!("acme/{BINDING}")).unwrap()[0];
+    let wallet = swig_wallet(binding.account);
+    let source = associated_token_account(wallet, TOKEN_PROGRAM, mint).unwrap();
+    (binding.role.authority, source)
+}
+
+fn swig_payer_and_source() -> (Address, Address) {
+    swig_payer_and_source_of(usdc())
+}
+
+fn swig_request_of(transaction: &str, mint: Address, source: Address, amount: &str) -> String {
+    let (payer, _) = swig_payer_and_source_of(mint);
+    json!({
+        "transaction": transaction,
+        "intent": {
+            "payer": base58(payer),
+            "source_token_account": base58(source),
+            "destination_token_account": base58(DESTINATION),
+            "mint": base58(mint),
+            "amount": amount,
+            "decimals": 6,
+        },
+    })
+    .to_string()
+}
+
+fn swig_request(transaction: &str, source: Address, amount: &str) -> String {
+    swig_request_of(transaction, usdc(), source, amount)
+}
+
+fn other_program() -> crate::swig::Instruction {
+    crate::swig::Instruction {
+        program_id: crate::swig::Pubkey::from_bytes(OTHER_PROGRAM.0),
+        accounts: Vec::new(),
+        data: vec![1],
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+async fn a_swig_wrapped_payment_for_the_bound_role_is_allowed() {
+    let h = harness("swig", active_agent).await;
+    let (authority, source) = swig_payer_and_source();
+    let exact = swig_transaction(authority, 1, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&exact, source, "2500000")).await,
+        allowed(&h.org)
+    );
+    let other_role = swig_transaction(authority, 2, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&other_role, source, "2500000"))
+            .await,
+        denied(&h.org, json!({"code": "swig_role_mismatch"}))
+    );
+    assert_eq!(
+        h.inspect(&swig_request(&exact, SOURCE, "2500000")).await,
+        denied(
+            &h.org,
+            json!({"code": "intent_source_not_swig_token_account"})
+        )
+    );
+    let over_limit = swig_transaction(authority, 1, 5_000_001, None);
+    assert_eq!(
+        h.inspect(&swig_request(&over_limit, source, "5000001"))
+            .await,
         denied(&h.org, json!({"code": "amount_above_limit"}))
+    );
+    let unknown_inner = swig_transaction(authority, 1, 2_500_000, Some(other_program()));
+    assert_eq!(
+        h.inspect(&swig_request(&unknown_inner, source, "2500000"))
+            .await,
+        denied(
+            &h.org,
+            json!({"code": "unknown_inner_program", "instruction": 0, "program": base58(OTHER_PROGRAM)})
+        )
     );
 }
 
@@ -240,13 +353,15 @@ async fn an_exact_transfer_within_the_swig_policy_is_allowed() {
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn an_instruction_for_an_unknown_program_is_denied() {
     let h = harness("unknown", active_agent).await;
-    let plain = request(&transaction(usdc(), 2_500_000, None), usdc(), "2500000");
-    assert_eq!(h.inspect(&plain).await, allowed(&h.org));
-    let extra = request(
-        &transaction(usdc(), 2_500_000, Some(OTHER_PROGRAM)),
-        usdc(),
-        "2500000",
+    let (authority, source) = swig_payer_and_source();
+    let plain = swig_transaction(authority, 1, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&plain, source, "2500000")).await,
+        allowed(&h.org)
     );
+    let with_extra =
+        swig_transaction_of(usdc(), authority, 1, 2_500_000, None, Some(other_program()));
+    let extra = swig_request(&with_extra, source, "2500000");
     assert_eq!(
         h.inspect(&extra).await,
         denied(
@@ -260,13 +375,14 @@ async fn an_instruction_for_an_unknown_program_is_denied() {
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn an_amount_that_differs_from_the_declared_payment_is_denied() {
     let h = harness("amount", active_agent).await;
-    let wire = transaction(usdc(), 2_500_000, None);
+    let (authority, source) = swig_payer_and_source();
+    let wire = swig_transaction(authority, 1, 2_500_000, None);
     assert_eq!(
-        h.inspect(&request(&wire, usdc(), "2500000")).await,
+        h.inspect(&swig_request(&wire, source, "2500000")).await,
         allowed(&h.org)
     );
     assert_eq!(
-        h.inspect(&request(&wire, usdc(), "2500001")).await,
+        h.inspect(&swig_request(&wire, source, "2500001")).await,
         denied(&h.org, json!({"code": "amount_mismatch"}))
     );
 }
@@ -275,12 +391,23 @@ async fn an_amount_that_differs_from_the_declared_payment_is_denied() {
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn a_mint_outside_the_policy_is_denied() {
     let h = harness("mint", active_agent).await;
+    let (authority, source) = swig_payer_and_source();
     assert_eq!(
-        h.inspect(&request(&transaction(usdc(), 1_000, None), usdc(), "1000"))
-            .await,
+        h.inspect(&swig_request(
+            &swig_transaction(authority, 1, 1_000, None),
+            source,
+            "1000"
+        ))
+        .await,
         allowed(&h.org)
     );
-    let other = request(&transaction(OTHER_MINT, 1_000, None), OTHER_MINT, "1000");
+    let (_, other_source) = swig_payer_and_source_of(OTHER_MINT);
+    let other = swig_request_of(
+        &swig_transaction_of(OTHER_MINT, authority, 1, 1_000, None, None),
+        OTHER_MINT,
+        other_source,
+        "1000",
+    );
     assert_eq!(
         h.inspect(&other).await,
         denied(&h.org, json!({"code": "mint_not_allowed"}))
@@ -306,7 +433,12 @@ async fn a_revoked_role_denies_every_transaction() {
 #[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
 async fn unsigned_or_replayed_requests_are_unauthorized_before_any_policy_read() {
     let h = harness("unsigned", active_agent).await;
-    let exact = request(&transaction(usdc(), 2_500_000, None), usdc(), "2500000");
+    let (authority, source) = swig_payer_and_source();
+    let exact = swig_request(
+        &swig_transaction(authority, 1, 2_500_000, None),
+        source,
+        "2500000",
+    );
     assert_eq!(h.post(&exact, false).await, (401, String::new()));
     assert_eq!(h.account_reads(), 0);
     assert_eq!(h.inspect(&exact).await, allowed(&h.org));
@@ -336,8 +468,10 @@ async fn malformed_transactions_and_intents_are_bad_requests() {
         assert_eq!(h.post(&body, true).await, (400, String::new()), "{body}");
     }
     assert_eq!(h.account_reads(), 0);
+    let (authority, source) = swig_payer_and_source();
+    let swig = swig_transaction(authority, 1, 2_500_000, None);
     assert_eq!(
-        h.inspect(&request(&wire, usdc(), "2500000")).await,
+        h.inspect(&swig_request(&swig, source, "2500000")).await,
         allowed(&h.org)
     );
 }

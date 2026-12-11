@@ -18,7 +18,8 @@ class InspectionDenial:
     Attributes:
         code (InspectionDenialCode):
         instruction (int | Unset): Index of the instruction that caused the denial, when one did.
-        program (str | Unset): Program the instruction invokes, for `unknown_program`.
+        program (str | Unset): Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2
+            wraps, for `unknown_inner_program`.
     """
 
     code: InspectionDenialCode

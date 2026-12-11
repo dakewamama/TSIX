@@ -15,7 +15,8 @@ use utoipa::ToSchema;
 use crate::{
     budget::{MirrorBudget, Unavailable},
     inspection::{
-        decode_transaction, inspect, Address, DenyReason, PaymentIntent, PolicySnapshot, Verdict,
+        decode_transaction, inspect, Address, DenyReason, PaymentIntent, PolicySnapshot,
+        SwigBinding, Verdict,
     },
     policy_mirror::{PolicySource, Read, Refusal, WatermarkSource},
     request_auth::{authenticate, decode_base58},
@@ -32,6 +33,8 @@ pub enum AgentPolicy {
 pub struct PolicyAt {
     pub as_of_slot: u64,
     pub policy: AgentPolicy,
+    /// The Swig account and role the policy was read from. A `SignV2` must act for exactly these.
+    pub binding: SwigBinding,
 }
 
 /// Policy read model for inspections, keyed by organization and agent.
@@ -76,15 +79,23 @@ where
         organization_id: &str,
         agent_id: &str,
     ) -> Result<Option<PolicyAt>, Unavailable> {
+        let Some((account, role)) = self.binding(organization_id, agent_id) else {
+            return Ok(None);
+        };
         let Some(read) = self.read(organization_id, agent_id).await? else {
             return Ok(None);
         };
-        policy_from_read(&read).map(Some)
+        let binding = SwigBinding {
+            account,
+            role_id: role.role_id,
+            authority: role.authority,
+        };
+        policy_from_read(&read, binding).map(Some)
     }
 }
 
 /// Fails closed: an unavailable read or an inconsistent record is never inspected against.
-fn policy_from_read(read: &Read) -> Result<PolicyAt, Unavailable> {
+fn policy_from_read(read: &Read, binding: SwigBinding) -> Result<PolicyAt, Unavailable> {
     let as_of_slot = match read {
         Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot.slot.0,
         Read::Unavailable { .. } => return Err(Unavailable),
@@ -95,17 +106,21 @@ fn policy_from_read(read: &Read) -> Result<PolicyAt, Unavailable> {
         Err(Refusal::Closed) => AgentPolicy::Closed,
         Err(_) => return Err(Unavailable),
     };
-    Ok(PolicyAt { as_of_slot, policy })
+    Ok(PolicyAt {
+        as_of_slot,
+        policy,
+        binding,
+    })
 }
 
 /// The payment the agent declares. Every field must match the transaction exactly.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeclaredPayment {
-    /// Fee payer and transfer authority.
+    /// Fee payer. For a direct transfer, also its authority; for a Swig SignV2, the agent's bound Swig role authority.
     #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
     payer: String,
-    /// Token account the transfer debits.
+    /// Token account the transfer debits. For a Swig SignV2, the Swig wallet's associated token account for the mint.
     #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
     source_token_account: String,
     /// Token account the transfer credits.
@@ -163,6 +178,18 @@ pub enum DenialCode {
     AmountAboveLimit,
     PolicyRevoked,
     PolicyClosed,
+    UnsupportedSwigInstruction,
+    SwigAccountMismatch,
+    SwigWalletMismatch,
+    SwigRoleMismatch,
+    SwigAuthorityMismatch,
+    SwigInnerInstructionCount,
+    UnknownInnerProgram,
+    SwigTransferAuthorityMismatch,
+    SwigSourceMismatch,
+    PayerNotAgentAuthority,
+    IntentSourceNotSwigTokenAccount,
+    SwigRequired,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -173,7 +200,7 @@ pub struct InspectionDenial {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     instruction: Option<u32>,
-    /// Program the instruction invokes, for `unknown_program`.
+    /// Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2 wraps, for `unknown_inner_program`.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
     program: Option<String>,
@@ -239,6 +266,32 @@ impl InspectionDenial {
             DenyReason::AmountMismatch => Self::new(C::AmountMismatch),
             DenyReason::MintNotAllowed => Self::new(C::MintNotAllowed),
             DenyReason::AmountAboveLimit => Self::new(C::AmountAboveLimit),
+            DenyReason::UnsupportedSwigInstruction { instruction, .. } => {
+                Self::at(C::UnsupportedSwigInstruction, instruction)
+            }
+            DenyReason::SwigAccountMismatch => Self::new(C::SwigAccountMismatch),
+            DenyReason::SwigWalletMismatch => Self::new(C::SwigWalletMismatch),
+            DenyReason::SwigRoleMismatch => Self::new(C::SwigRoleMismatch),
+            DenyReason::SwigAuthorityMismatch => Self::new(C::SwigAuthorityMismatch),
+            DenyReason::SwigInnerInstructionCount { instruction } => {
+                Self::at(C::SwigInnerInstructionCount, instruction)
+            }
+            DenyReason::UnknownInnerProgram {
+                instruction,
+                program,
+            } => Self {
+                program: Some(bs58::encode(program.0).into_string()),
+                ..Self::at(C::UnknownInnerProgram, instruction)
+            },
+            DenyReason::SwigTransferAuthorityMismatch => {
+                Self::new(C::SwigTransferAuthorityMismatch)
+            }
+            DenyReason::SwigSourceMismatch => Self::new(C::SwigSourceMismatch),
+            DenyReason::PayerNotAgentAuthority => Self::new(C::PayerNotAgentAuthority),
+            DenyReason::IntentSourceNotSwigTokenAccount => {
+                Self::new(C::IntentSourceNotSwigTokenAccount)
+            }
+            DenyReason::SwigRequired => Self::new(C::SwigRequired),
         }
     }
 }
@@ -309,14 +362,14 @@ fn parse_request(body: &[u8]) -> Option<(Vec<u8>, PaymentIntent)> {
 fn verdict(
     wire: &[u8],
     intent: &PaymentIntent,
-    policy: &AgentPolicy,
+    policy: &PolicyAt,
 ) -> Result<Vec<InspectionDenial>, StatusCode> {
-    let snapshot = match policy {
+    let snapshot = match &policy.policy {
         AgentPolicy::Active(snapshot) => snapshot,
         AgentPolicy::Revoked => return Ok(vec![InspectionDenial::new(DenialCode::PolicyRevoked)]),
         AgentPolicy::Closed => return Ok(vec![InspectionDenial::new(DenialCode::PolicyClosed)]),
     };
-    match inspect(wire, intent, snapshot) {
+    match inspect(wire, intent, snapshot, Some(&policy.binding)) {
         Verdict::Allow(_) => Ok(Vec::new()),
         Verdict::Deny(reason) => Ok(vec![InspectionDenial::from_reason(reason)]),
         Verdict::Undecodable(_) => Err(StatusCode::BAD_REQUEST),
@@ -325,7 +378,7 @@ fn verdict(
 
 /// Inspect a transaction before signing
 ///
-/// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+/// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
 #[utoipa::path(
     post, path = "/v1/organizations/{organization_id}/agents/{agent_id}/inspections", operation_id = "inspectTransaction", tag = "inspection",
     params(
@@ -367,7 +420,7 @@ async fn inspect_transaction<S: PolicyLookup>(
         .await
         .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let reasons = verdict(&wire, &intent, &policy.policy)?;
+    let reasons = verdict(&wire, &intent, &policy)?;
     Ok(Json(TransactionInspection {
         organization_id,
         agent_id,

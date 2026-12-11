@@ -17,8 +17,10 @@ class DeclaredPayment:
         decimals (int): Decimals of the mint.
         destination_token_account (str): Token account the transfer credits.
         mint (str): Token mint of the transfer.
-        payer (str): Fee payer and transfer authority.
-        source_token_account (str): Token account the transfer debits.
+        payer (str): Fee payer. For a direct transfer, also its authority; for a Swig SignV2, the agent's bound Swig
+            role authority.
+        source_token_account (str): Token account the transfer debits. For a Swig SignV2, the Swig wallet's associated
+            token account for the mint.
     """
 
     amount: str
