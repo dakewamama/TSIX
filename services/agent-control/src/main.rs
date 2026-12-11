@@ -2,19 +2,13 @@ mod audit;
 mod budget;
 mod chain_events;
 mod identity;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "no endpoint calls the inspector until its contract lands"
-    )
-)]
 mod inspection;
+mod inspections;
 #[cfg_attr(
     not(test),
     expect(
         dead_code,
-        reason = "inspection endpoints adopt the policy mirror with AC-08"
+        reason = "indexer deliveries feed the policy mirror with AC-04"
     )
 )]
 mod policy_mirror;
@@ -29,7 +23,7 @@ mod request_auth;
 )]
 mod swig;
 
-use std::{env, io, path::Path};
+use std::{env, io, path::Path, sync::Arc};
 
 use axum::{
     http::{header, HeaderValue, StatusCode},
@@ -46,6 +40,7 @@ use utoipa::{
 };
 
 use budget::{AgentBudget, BudgetLimit};
+use inspections::{DeclaredPayment, InspectTransaction, InspectionDenial, TransactionInspection};
 
 /// About one minute of slots.
 const DEFAULT_POLICY_MAX_LAG_SLOTS: u64 = 150;
@@ -77,10 +72,11 @@ struct Health {
     tags(
         (name = "health", description = "Service health"),
         (name = "identity", description = "Organization and agent identity"),
-        (name = "budget", description = "Agent spending budgets")
+        (name = "budget", description = "Agent spending budgets"),
+        (name = "inspection", description = "Pre-signature transaction inspection")
     ),
-    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity, budget::get_agent_budget),
-    components(schemas(Health, RegisterAgent, AgentIdentity, AgentBudget, BudgetLimit)),
+    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity, budget::get_agent_budget, inspections::inspect_transaction),
+    components(schemas(Health, RegisterAgent, AgentIdentity, AgentBudget, BudgetLimit, InspectTransaction, DeclaredPayment, TransactionInspection, InspectionDenial)),
     modifiers(&RegistrySecurity),
 )]
 struct Api;
@@ -125,16 +121,18 @@ async fn openapi() -> Result<([(header::HeaderName, &'static str); 1], String), 
     Ok(([(header::CONTENT_TYPE, "application/yaml")], spec))
 }
 
-fn app<B: budget::BudgetSource>(
+fn app<P: budget::BudgetSource + inspections::PolicyLookup>(
     db: PgPool,
     registry_token: Option<HeaderValue>,
-    budget_source: B,
+    policy_source: P,
 ) -> Router {
+    let policy_source = Arc::new(policy_source);
     Router::new()
         .route("/healthz", get(health))
         .route("/openapi.yaml", get(openapi))
         .merge(identity::routes(registry_token))
-        .merge(budget::routes(db.clone(), budget_source))
+        .merge(budget::routes(db.clone(), policy_source.clone()))
+        .merge(inspections::routes(db.clone(), policy_source))
         .with_state(db)
 }
 

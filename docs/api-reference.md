@@ -152,6 +152,47 @@ curl --request GET http://localhost:8081/v1/organizations/example-org/agents/exa
 - `404` No budget is configured for this agent
 - `503` Registry or budget source is unavailable
 
+### `/v1/organizations/{organization_id}/agents/{agent_id}/inspections`
+
+#### `POST /v1/organizations/{organization_id}/agents/{agent_id}/inspections`
+
+Inspect a transaction before signing
+
+Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+
+**Required request headers**
+
+- `X-TSIX-Timestamp`
+- `X-TSIX-Nonce`
+- `X-TSIX-Signature`
+
+```sh
+curl --request POST http://localhost:8081/v1/organizations/example-org/agents/example-agent/inspections \
+  --header 'X-TSIX-Timestamp: YOUR_UNIX_TIMESTAMP_SECONDS' \
+  --header 'X-TSIX-Nonce: YOUR_FRESH_NONCE' \
+  --header 'X-TSIX-Signature: YOUR_BASE58_SIGNATURE' \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "transaction": "YOUR_BASE64_WIRE_TRANSACTION",
+  "intent": {
+    "payer": "YOUR_BASE58_PAYER_ADDRESS",
+    "source_token_account": "YOUR_BASE58_SOURCE_TOKEN_ACCOUNT",
+    "destination_token_account": "YOUR_BASE58_DESTINATION_TOKEN_ACCOUNT",
+    "mint": "YOUR_BASE58_MINT_ADDRESS",
+    "amount": "1000000",
+    "decimals": 6
+  }
+}'
+```
+
+**Responses**
+
+- `200` Inspection verdict
+- `400` Malformed request or undecodable transaction
+- `401` Invalid, expired or replayed authentication
+- `404` No policy is configured for this agent
+- `503` Registry or policy source is unavailable
+
 ## TSIX Payments API
 
 Payments Core health probes and payment intent operations.

@@ -96,6 +96,28 @@
         "X-TSIX-Signature": "YOUR_BASE58_SIGNATURE"
       }
     },
+    "inspectTransaction": {
+      "path": {
+        "organization_id": "example-org",
+        "agent_id": "example-agent"
+      },
+      "headers": {
+        "X-TSIX-Timestamp": "YOUR_UNIX_TIMESTAMP_SECONDS",
+        "X-TSIX-Nonce": "YOUR_FRESH_NONCE",
+        "X-TSIX-Signature": "YOUR_BASE58_SIGNATURE"
+      },
+      "json": {
+        "transaction": "YOUR_BASE64_WIRE_TRANSACTION",
+        "intent": {
+          "payer": "YOUR_BASE58_PAYER_ADDRESS",
+          "source_token_account": "YOUR_BASE58_SOURCE_TOKEN_ACCOUNT",
+          "destination_token_account": "YOUR_BASE58_DESTINATION_TOKEN_ACCOUNT",
+          "mint": "YOUR_BASE58_MINT_ADDRESS",
+          "amount": "1000000",
+          "decimals": 6
+        }
+      }
+    },
     "registerAgent": {
       "bearer": "YOUR_REGISTRY_TOKEN",
       "path": {
