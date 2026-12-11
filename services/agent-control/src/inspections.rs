@@ -20,6 +20,7 @@ use crate::{
     },
     policy_mirror::{PolicySource, Read, Refusal, WatermarkSource},
     request_auth::{authenticate, decode_base58},
+    simulation::{self, Expected, Rejection, SimulationDenial, Simulator},
 };
 
 /// The agent's policy as the inspector sees it. A revoked role or closed account denies every
@@ -190,6 +191,12 @@ pub enum DenialCode {
     PayerNotAgentAuthority,
     IntentSourceNotSwigTokenAccount,
     SwigRequired,
+    SimulationFailed,
+    SimulationAccountMissing,
+    SimulationAccountUndecodable,
+    SimulationAccountChanged,
+    SourceDeltaMismatch,
+    DestinationDeltaMismatch,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -204,6 +211,10 @@ pub struct InspectionDenial {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
     program: Option<String>,
+    /// For `simulation_failed`: the runtime error name in snake case, or `custom_<code>` for a program's custom error. Simulation logs are never returned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false, pattern = "^[a-z][a-z0-9_]{0,63}$")]
+    simulation_error: Option<String>,
 }
 
 impl InspectionDenial {
@@ -212,14 +223,30 @@ impl InspectionDenial {
             code,
             instruction: None,
             program: None,
+            simulation_error: None,
         }
     }
 
     fn at(code: DenialCode, instruction: usize) -> Self {
         Self {
-            code,
             instruction: u32::try_from(instruction).ok(),
-            program: None,
+            ..Self::new(code)
+        }
+    }
+
+    fn from_simulation(denial: SimulationDenial) -> Self {
+        use DenialCode as C;
+        match denial {
+            SimulationDenial::Failed { instruction, error } => Self {
+                instruction: instruction.and_then(|index| u32::try_from(index).ok()),
+                simulation_error: Some(error),
+                ..Self::new(C::SimulationFailed)
+            },
+            SimulationDenial::AccountMissing => Self::new(C::SimulationAccountMissing),
+            SimulationDenial::AccountUndecodable => Self::new(C::SimulationAccountUndecodable),
+            SimulationDenial::AccountChanged => Self::new(C::SimulationAccountChanged),
+            SimulationDenial::SourceDeltaMismatch => Self::new(C::SourceDeltaMismatch),
+            SimulationDenial::DestinationDeltaMismatch => Self::new(C::DestinationDeltaMismatch),
         }
     }
 
@@ -323,7 +350,7 @@ impl<S> Clone for InspectionState<S> {
     }
 }
 
-pub fn routes<S: PolicyLookup, T>(db: PgPool, source: S) -> Router<T> {
+pub fn routes<S: PolicyLookup + Simulator, T>(db: PgPool, source: S) -> Router<T> {
     Router::new()
         .route(
             "/v1/organizations/{organization_id}/agents/{agent_id}/inspections",
@@ -335,7 +362,7 @@ pub fn routes<S: PolicyLookup, T>(db: PgPool, source: S) -> Router<T> {
         })
 }
 
-fn parse_amount(text: &str) -> Option<u64> {
+pub(crate) fn parse_amount(text: &str) -> Option<u64> {
     let canonical =
         text.bytes().all(|b| b.is_ascii_digit()) && !(text.len() > 1 && text.starts_with('0'));
     canonical.then(|| text.parse().ok()).flatten()
@@ -359,26 +386,64 @@ fn parse_request(body: &[u8]) -> Option<(Vec<u8>, PaymentIntent)> {
     Some((wire, intent))
 }
 
-fn verdict(
-    wire: &[u8],
-    intent: &PaymentIntent,
-    policy: &PolicyAt,
-) -> Result<Vec<InspectionDenial>, StatusCode> {
+/// What the pure inspector decided: a denial, or a transfer that must still pass simulation.
+enum Stage {
+    Denied(InspectionDenial),
+    Simulate(Expected),
+}
+
+fn verdict(wire: &[u8], intent: &PaymentIntent, policy: &PolicyAt) -> Result<Stage, StatusCode> {
     let snapshot = match &policy.policy {
         AgentPolicy::Active(snapshot) => snapshot,
-        AgentPolicy::Revoked => return Ok(vec![InspectionDenial::new(DenialCode::PolicyRevoked)]),
-        AgentPolicy::Closed => return Ok(vec![InspectionDenial::new(DenialCode::PolicyClosed)]),
+        AgentPolicy::Revoked => {
+            return Ok(Stage::Denied(InspectionDenial::new(
+                DenialCode::PolicyRevoked,
+            )))
+        }
+        AgentPolicy::Closed => {
+            return Ok(Stage::Denied(InspectionDenial::new(
+                DenialCode::PolicyClosed,
+            )))
+        }
     };
     match inspect(wire, intent, snapshot, Some(&policy.binding)) {
-        Verdict::Allow(_) => Ok(Vec::new()),
-        Verdict::Deny(reason) => Ok(vec![InspectionDenial::from_reason(reason)]),
+        Verdict::Allow(transfer) => {
+            let message = decode_transaction(wire)
+                .map_err(|_| StatusCode::BAD_REQUEST)?
+                .message;
+            Expected::new(&message, transfer)
+                .map(Stage::Simulate)
+                .ok_or(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+        Verdict::Deny(reason) => Ok(Stage::Denied(InspectionDenial::from_reason(reason))),
         Verdict::Undecodable(_) => Err(StatusCode::BAD_REQUEST),
+    }
+}
+
+/// Never allows without a successful simulation: an unreachable RPC or a response it cannot read
+/// is unavailable, like the policy read.
+async fn simulate<S: Simulator>(
+    simulator: &S,
+    wire: &[u8],
+    expected: &Expected,
+) -> Result<Vec<InspectionDenial>, StatusCode> {
+    let value = simulator
+        .simulate(wire, expected.accounts())
+        .await
+        .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?;
+    match simulation::check(&value, expected) {
+        Ok(()) => Ok(Vec::new()),
+        Err(Rejection::Deny(denial)) => Ok(vec![InspectionDenial::from_simulation(denial)]),
+        Err(Rejection::MalformedResponse) => {
+            eprintln!("transaction simulation response is malformed");
+            Err(StatusCode::SERVICE_UNAVAILABLE)
+        }
     }
 }
 
 /// Inspect a transaction before signing
 ///
-/// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+/// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank's recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.
 #[utoipa::path(
     post, path = "/v1/organizations/{organization_id}/agents/{agent_id}/inspections", operation_id = "inspectTransaction", tag = "inspection",
     params(
@@ -392,10 +457,10 @@ fn verdict(
         (status = 400, description = "Malformed request or undecodable transaction"),
         (status = 401, description = "Invalid, expired or replayed authentication"),
         (status = 404, description = "No policy is configured for this agent"),
-        (status = 503, description = "Registry or policy source is unavailable")
+        (status = 503, description = "Registry, policy source or simulation RPC is unavailable")
     ),
 )]
-async fn inspect_transaction<S: PolicyLookup>(
+async fn inspect_transaction<S: PolicyLookup + Simulator>(
     State(state): State<InspectionState<S>>,
     OriginalUri(uri): OriginalUri,
     Path((organization_id, agent_id)): Path<(String, String)>,
@@ -420,7 +485,10 @@ async fn inspect_transaction<S: PolicyLookup>(
         .await
         .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let reasons = verdict(&wire, &intent, &policy)?;
+    let reasons = match verdict(&wire, &intent, &policy)? {
+        Stage::Denied(denial) => vec![denial],
+        Stage::Simulate(expected) => simulate(&*state.source, &wire, &expected).await?,
+    };
     Ok(Json(TransactionInspection {
         organization_id,
         agent_id,

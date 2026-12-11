@@ -83,7 +83,7 @@ export type InspectTransaction = {
 };
 
 export type InspectionDenial = {
-    code: 'unknown_program' | 'program_from_lookup_table' | 'account_from_lookup_table' | 'unsupported_token_instruction' | 'unchecked_transfer' | 'unsupported_compute_budget_instruction' | 'duplicate_compute_budget_instruction' | 'priority_fee_above_cap' | 'fee_payer_mismatch' | 'malformed_instruction' | 'no_transfer' | 'multiple_transfers' | 'source_mismatch' | 'destination_mismatch' | 'authority_mismatch' | 'mint_mismatch' | 'decimals_mismatch' | 'amount_mismatch' | 'mint_not_allowed' | 'amount_above_limit' | 'policy_revoked' | 'policy_closed' | 'unsupported_swig_instruction' | 'swig_account_mismatch' | 'swig_wallet_mismatch' | 'swig_role_mismatch' | 'swig_authority_mismatch' | 'swig_inner_instruction_count' | 'unknown_inner_program' | 'swig_transfer_authority_mismatch' | 'swig_source_mismatch' | 'payer_not_agent_authority' | 'intent_source_not_swig_token_account' | 'swig_required';
+    code: 'unknown_program' | 'program_from_lookup_table' | 'account_from_lookup_table' | 'unsupported_token_instruction' | 'unchecked_transfer' | 'unsupported_compute_budget_instruction' | 'duplicate_compute_budget_instruction' | 'priority_fee_above_cap' | 'fee_payer_mismatch' | 'malformed_instruction' | 'no_transfer' | 'multiple_transfers' | 'source_mismatch' | 'destination_mismatch' | 'authority_mismatch' | 'mint_mismatch' | 'decimals_mismatch' | 'amount_mismatch' | 'mint_not_allowed' | 'amount_above_limit' | 'policy_revoked' | 'policy_closed' | 'unsupported_swig_instruction' | 'swig_account_mismatch' | 'swig_wallet_mismatch' | 'swig_role_mismatch' | 'swig_authority_mismatch' | 'swig_inner_instruction_count' | 'unknown_inner_program' | 'swig_transfer_authority_mismatch' | 'swig_source_mismatch' | 'payer_not_agent_authority' | 'intent_source_not_swig_token_account' | 'swig_required' | 'simulation_failed' | 'simulation_account_missing' | 'simulation_account_undecodable' | 'simulation_account_changed' | 'source_delta_mismatch' | 'destination_delta_mismatch';
     /**
      * Index of the instruction that caused the denial, when one did.
      */
@@ -92,6 +92,10 @@ export type InspectionDenial = {
      * Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2 wraps, for `unknown_inner_program`.
      */
     program?: string;
+    /**
+     * For `simulation_failed`: the runtime error name in snake case, or `custom_<code>` for a program's custom error. Simulation logs are never returned.
+     */
+    simulation_error?: string;
 };
 
 export type RegisterAgent = {
@@ -323,7 +327,7 @@ export type InspectTransactionErrors = {
      */
     404: unknown;
     /**
-     * Registry or policy source is unavailable
+     * Registry, policy source or simulation RPC is unavailable
      */
     503: unknown;
 };

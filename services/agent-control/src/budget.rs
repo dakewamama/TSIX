@@ -196,6 +196,11 @@ impl<S> MirrorBudget<S> {
         let key = (organization_id.to_owned(), agent_id.to_owned());
         self.accounts.get(&key).copied()
     }
+
+    /// The policy source, which also serves transaction simulation.
+    pub fn source(&self) -> &S {
+        &self.source
+    }
 }
 
 impl<S> MirrorBudget<S>

@@ -13,6 +13,7 @@ mod inspections;
 )]
 mod policy_mirror;
 mod request_auth;
+mod simulation;
 #[allow(unused_imports)]
 #[cfg_attr(
     not(test),
@@ -121,7 +122,7 @@ async fn openapi() -> Result<([(header::HeaderName, &'static str); 1], String), 
     Ok(([(header::CONTENT_TYPE, "application/yaml")], spec))
 }
 
-fn app<P: budget::BudgetSource + inspections::PolicyLookup>(
+fn app<P: budget::BudgetSource + inspections::PolicyLookup + simulation::Simulator>(
     db: PgPool,
     registry_token: Option<HeaderValue>,
     policy_source: P,

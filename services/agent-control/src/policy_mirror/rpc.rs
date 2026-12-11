@@ -250,6 +250,54 @@ impl RpcPolicySource {
         Ok(Slot(slot))
     }
 
+    /// The last observed finalized slot, read first when none has been observed yet.
+    async fn min_slot(&self) -> Result<u64, RpcReadError> {
+        match self.min_context_slot.load(Ordering::Relaxed) {
+            0 => Ok(self.latest_finalized_slot().await?.0),
+            min => Ok(min),
+        }
+    }
+
+    /// Simulates `wire` at finalized commitment, like account reads, with the same
+    /// `minContextSlot`. Signatures are not verified and the blockhash is replaced with the bank's,
+    /// so an unsigned transaction simulates. Returns the result `value`, which carries the
+    /// post-simulation state of `accounts` in base64 and the pre-simulation balances, all from one
+    /// run on one bank.
+    pub async fn simulate_transaction(
+        &self,
+        wire: &[u8],
+        accounts: [Address; 2],
+    ) -> Result<Value, RpcReadError> {
+        let min = self.min_slot().await?;
+        let config = json!({
+            "commitment": "finalized",
+            "encoding": "base64",
+            "sigVerify": false,
+            "replaceRecentBlockhash": true,
+            "minContextSlot": min,
+            "accounts": {
+                "encoding": "base64",
+                "addresses": accounts.map(|account| bs58::encode(account.0).into_string()),
+            },
+        });
+        let wire = base64::engine::general_purpose::STANDARD.encode(wire);
+        let mut result = self
+            .call("simulateTransaction", json!([wire, config]))
+            .await?;
+        let slot = result
+            .pointer("/context/slot")
+            .and_then(Value::as_u64)
+            .ok_or(RpcReadError::MalformedResponse)?;
+        if slot < min {
+            return Err(RpcReadError::ContextBehind);
+        }
+        result
+            .get_mut("value")
+            .map(Value::take)
+            .filter(Value::is_object)
+            .ok_or(RpcReadError::MalformedResponse)
+    }
+
     /// Reads `account` at finalized commitment. The snapshot slot is the response context slot,
     /// which must reach the last observed finalized slot; with none observed yet, one is read
     /// first, so every account read carries a `minContextSlot`.
@@ -258,10 +306,7 @@ impl RpcPolicySource {
             .roles
             .get(&account)
             .ok_or(RpcReadError::UnboundAccount)?;
-        let min = match self.min_context_slot.load(Ordering::Relaxed) {
-            0 => self.latest_finalized_slot().await?.0,
-            min => min,
-        };
+        let min = self.min_slot().await?;
         let config =
             json!({"commitment": "finalized", "encoding": "base64", "minContextSlot": min});
         let address = bs58::encode(account.0).into_string();
