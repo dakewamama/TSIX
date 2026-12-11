@@ -15,7 +15,11 @@ use tokio::{net::TcpListener, task::JoinHandle};
 use super::*;
 use crate::{
     budget::parse_bindings,
-    inspection::TOKEN_PROGRAM,
+    inspection::{
+        associated_token_account,
+        tests::{legacy_transaction, sign, swig_wallet, transfer_checked},
+        TOKEN_PROGRAM,
+    },
     policy_mirror::{
         rpc::tests::{account_value, active_agent, chain, stub, Reply, Stub},
         swig_account::tests::{swig_account, DEVNET_USDC},
@@ -233,6 +237,94 @@ async fn an_exact_transfer_within_the_swig_policy_is_allowed() {
     assert_eq!(
         h.inspect(&over_limit).await,
         denied(&h.org, json!({"code": "amount_above_limit"}))
+    );
+}
+
+/// A Swig `SignV2` for the bound account, signed by `authority` as fee payer for `role_id`, that
+/// wraps `inner` or else one six-decimal USDC `TransferChecked` of `amount` from the Swig wallet's
+/// token account to `DESTINATION`.
+fn swig_transaction(
+    authority: Address,
+    role_id: u32,
+    amount: u64,
+    inner: Option<crate::swig::Instruction>,
+) -> String {
+    let binding = &parse_bindings(&format!("acme/{BINDING}")).unwrap()[0];
+    let wallet = swig_wallet(binding.account);
+    let source = associated_token_account(wallet, TOKEN_PROGRAM, usdc()).unwrap();
+    let inner = inner.unwrap_or_else(|| {
+        transfer_checked(TOKEN_PROGRAM, source, usdc(), DESTINATION, wallet, amount)
+    });
+    let sign_v2 = sign(binding.account, wallet, authority, role_id, &[inner]);
+    STANDARD.encode(legacy_transaction(authority, &[sign_v2]))
+}
+
+/// The bound role authority and the Swig wallet's USDC token account.
+fn swig_payer_and_source() -> (Address, Address) {
+    let binding = &parse_bindings(&format!("acme/{BINDING}")).unwrap()[0];
+    let wallet = swig_wallet(binding.account);
+    let source = associated_token_account(wallet, TOKEN_PROGRAM, usdc()).unwrap();
+    (binding.role.authority, source)
+}
+
+fn swig_request(transaction: &str, source: Address, amount: &str) -> String {
+    let (payer, _) = swig_payer_and_source();
+    json!({
+        "transaction": transaction,
+        "intent": {
+            "payer": base58(payer),
+            "source_token_account": base58(source),
+            "destination_token_account": base58(DESTINATION),
+            "mint": base58(usdc()),
+            "amount": amount,
+            "decimals": 6,
+        },
+    })
+    .to_string()
+}
+
+#[tokio::test]
+#[ignore = "requires AGENT_CONTROL_TEST_DATABASE_URL pointing to a dedicated test database"]
+async fn a_swig_wrapped_payment_for_the_bound_role_is_allowed() {
+    let h = harness("swig", active_agent).await;
+    let (authority, source) = swig_payer_and_source();
+    let exact = swig_transaction(authority, 1, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&exact, source, "2500000")).await,
+        allowed(&h.org)
+    );
+    let other_role = swig_transaction(authority, 2, 2_500_000, None);
+    assert_eq!(
+        h.inspect(&swig_request(&other_role, source, "2500000"))
+            .await,
+        denied(&h.org, json!({"code": "swig_role_mismatch"}))
+    );
+    assert_eq!(
+        h.inspect(&swig_request(&exact, SOURCE, "2500000")).await,
+        denied(
+            &h.org,
+            json!({"code": "intent_source_not_swig_token_account"})
+        )
+    );
+    let over_limit = swig_transaction(authority, 1, 5_000_001, None);
+    assert_eq!(
+        h.inspect(&swig_request(&over_limit, source, "5000001"))
+            .await,
+        denied(&h.org, json!({"code": "amount_above_limit"}))
+    );
+    let memo = crate::swig::Instruction {
+        program_id: crate::swig::Pubkey::from_bytes(OTHER_PROGRAM.0),
+        accounts: Vec::new(),
+        data: vec![1],
+    };
+    let unknown_inner = swig_transaction(authority, 1, 2_500_000, Some(memo));
+    assert_eq!(
+        h.inspect(&swig_request(&unknown_inner, source, "2500000"))
+            .await,
+        denied(
+            &h.org,
+            json!({"code": "unknown_inner_program", "instruction": 0, "program": base58(OTHER_PROGRAM)})
+        )
     );
 }
 

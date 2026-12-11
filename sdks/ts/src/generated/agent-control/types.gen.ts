@@ -61,11 +61,11 @@ export type DeclaredPayment = {
      */
     mint: string;
     /**
-     * Fee payer and transfer authority.
+     * Fee payer. For a direct transfer, also its authority; for a Swig SignV2, the agent's bound Swig role authority.
      */
     payer: string;
     /**
-     * Token account the transfer debits.
+     * Token account the transfer debits. For a Swig SignV2, the Swig wallet's associated token account for the mint.
      */
     source_token_account: string;
 };
@@ -83,13 +83,13 @@ export type InspectTransaction = {
 };
 
 export type InspectionDenial = {
-    code: 'unknown_program' | 'program_from_lookup_table' | 'account_from_lookup_table' | 'unsupported_token_instruction' | 'unchecked_transfer' | 'unsupported_compute_budget_instruction' | 'duplicate_compute_budget_instruction' | 'priority_fee_above_cap' | 'fee_payer_mismatch' | 'malformed_instruction' | 'no_transfer' | 'multiple_transfers' | 'source_mismatch' | 'destination_mismatch' | 'authority_mismatch' | 'mint_mismatch' | 'decimals_mismatch' | 'amount_mismatch' | 'mint_not_allowed' | 'amount_above_limit' | 'policy_revoked' | 'policy_closed';
+    code: 'unknown_program' | 'program_from_lookup_table' | 'account_from_lookup_table' | 'unsupported_token_instruction' | 'unchecked_transfer' | 'unsupported_compute_budget_instruction' | 'duplicate_compute_budget_instruction' | 'priority_fee_above_cap' | 'fee_payer_mismatch' | 'malformed_instruction' | 'no_transfer' | 'multiple_transfers' | 'source_mismatch' | 'destination_mismatch' | 'authority_mismatch' | 'mint_mismatch' | 'decimals_mismatch' | 'amount_mismatch' | 'mint_not_allowed' | 'amount_above_limit' | 'policy_revoked' | 'policy_closed' | 'unsupported_swig_instruction' | 'swig_account_mismatch' | 'swig_wallet_mismatch' | 'swig_role_mismatch' | 'swig_authority_mismatch' | 'swig_inner_instruction_count' | 'unknown_inner_program' | 'swig_transfer_authority_mismatch' | 'swig_source_mismatch' | 'payer_not_agent_authority' | 'intent_source_not_swig_token_account';
     /**
      * Index of the instruction that caused the denial, when one did.
      */
     instruction?: number;
     /**
-     * Program the instruction invokes, for `unknown_program`.
+     * Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2 wraps, for `unknown_inner_program`.
      */
     program?: string;
 };

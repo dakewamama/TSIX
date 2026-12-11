@@ -2,6 +2,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 
 use super::{wire::*, *};
+use crate::swig::{self, AccountMeta, Instruction};
 
 const FIXTURES: &str = include_str!("../../tests/fixtures/inspection/fixtures.json");
 
@@ -10,6 +11,15 @@ const SOURCE: Address = Address([2; 32]);
 const DESTINATION: Address = Address([3; 32]);
 const MINT: Address = Address([4; 32]);
 const AMOUNT: u64 = 2_500_000;
+
+const SWIG_ACCOUNT: Address = Address([0x21; 32]);
+const AGENT: Address = Address([0x31; 32]);
+const OTHER: Address = Address([0x41; 32]);
+const BINDING: SwigBinding = SwigBinding {
+    account: SWIG_ACCOUNT,
+    role_id: 1,
+    authority: AGENT,
+};
 
 struct Case {
     name: String,
@@ -108,6 +118,11 @@ fn program_ids_match_their_base58_names() {
             TOKEN_2022_PROGRAM,
             "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
         ),
+        (
+            ASSOCIATED_TOKEN_PROGRAM,
+            "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+        ),
+        (SWIG_PROGRAM, "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB"),
     ] {
         assert_eq!(constant, address(&Value::from(name)), "{name}");
     }
@@ -338,9 +353,14 @@ fn verdict_table() {
             .find(|c| c.name == name)
             .unwrap_or_else(|| panic!("missing fixture {name}"));
         assert_eq!(
-            inspect(&case.wire, &case.intent, &case.policy),
+            inspect(&case.wire, &case.intent, &case.policy, None),
             expected,
             "{name}"
+        );
+        assert_eq!(
+            inspect(&case.wire, &case.intent, &case.policy, Some(&BINDING)),
+            expected,
+            "{name} with a Swig binding"
         );
     }
 }
@@ -380,7 +400,7 @@ fn wire_framing_errors_are_undecodable() {
     ];
     for (name, bytes, error) in table {
         assert_eq!(
-            inspect(&bytes, &allow.intent, &allow.policy),
+            inspect(&bytes, &allow.intent, &allow.policy, None),
             Verdict::Undecodable(error),
             "{name}"
         );
@@ -415,7 +435,7 @@ fn every_single_byte_mutation_and_truncation_is_safe() {
     ] {
         let case = case(name);
         for len in 0..case.wire.len() {
-            let verdict = inspect(&case.wire[..len], &case.intent, &case.policy);
+            let verdict = inspect(&case.wire[..len], &case.intent, &case.policy, None);
             assert!(
                 matches!(verdict, Verdict::Undecodable(_)),
                 "{name}: truncated to {len} gave {verdict:?}"
@@ -428,7 +448,7 @@ fn every_single_byte_mutation_and_truncation_is_safe() {
                 }
                 let mut mutated = case.wire.clone();
                 mutated[position] = value;
-                let verdict = inspect(&mutated, &case.intent, &case.policy);
+                let verdict = inspect(&mutated, &case.intent, &case.policy, None);
                 assert_safe(
                     &mutated,
                     &verdict,
@@ -464,7 +484,7 @@ fn random_bytes_never_panic_or_allow() {
         buffer.clear();
         let len = rng.below(wire::MAX_TRANSACTION_SIZE + 8);
         buffer.extend((0..len).map(|_| rng.next() as u8));
-        let verdict = inspect(&buffer, &allow.intent, &allow.policy);
+        let verdict = inspect(&buffer, &allow.intent, &allow.policy, None);
         assert!(
             !matches!(verdict, Verdict::Allow(_)),
             "iteration {iteration} allowed random bytes"
@@ -482,7 +502,7 @@ fn random_multi_byte_mutations_are_safe() {
             let position = rng.below(mutated.len());
             mutated[position] = rng.next() as u8;
         }
-        let verdict = inspect(&mutated, &allow.intent, &allow.policy);
+        let verdict = inspect(&mutated, &allow.intent, &allow.policy, None);
         assert_safe(
             &mutated,
             &verdict,
@@ -512,4 +532,478 @@ fn priority_fee_rounds_up_and_uses_the_default_limit() {
         Some(u64::from(u32::MAX))
     );
     assert_eq!(fee(Some(u32::MAX), Some(u64::MAX), 1), None);
+}
+
+fn pubkey(address: Address) -> swig::Pubkey {
+    swig::Pubkey::from_bytes(address.0)
+}
+
+pub(crate) fn swig_wallet(account: Address) -> Address {
+    let (wallet, _) = swig::find_swig_wallet_address(&pubkey(account)).expect("wallet address");
+    Address(wallet.to_bytes())
+}
+
+fn short_vec(wire: &mut Vec<u8>, len: usize) {
+    let mut value = u16::try_from(len).expect("short_vec length");
+    loop {
+        let byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value == 0 {
+            wire.push(byte);
+            return;
+        }
+        wire.push(byte | 0x80);
+    }
+}
+
+fn merge(metas: &mut Vec<AccountMeta>, meta: AccountMeta) {
+    match metas.iter_mut().find(|m| m.pubkey == meta.pubkey) {
+        Some(existing) => {
+            existing.is_signer |= meta.is_signer;
+            existing.is_writable |= meta.is_writable;
+        }
+        None => metas.push(meta),
+    }
+}
+
+/// An unsigned legacy transaction paid by `payer`. Keys are ordered writable signers (payer
+/// first), readonly signers, writable non-signers, then readonly non-signers.
+pub(crate) fn legacy_transaction(payer: Address, instructions: &[Instruction]) -> Vec<u8> {
+    let mut metas = vec![AccountMeta::writable_signer(pubkey(payer))];
+    for instruction in instructions {
+        for meta in &instruction.accounts {
+            merge(&mut metas, *meta);
+        }
+        merge(&mut metas, AccountMeta::readonly(instruction.program_id));
+    }
+    metas.sort_by_key(|m| (!m.is_signer, !m.is_writable));
+    let count = |n: usize| u8::try_from(n).expect("u8 count");
+    let signers = metas.iter().filter(|m| m.is_signer).count();
+    let readonly_signed = metas.iter().filter(|m| m.is_signer && !m.is_writable);
+    let readonly_unsigned = metas.iter().filter(|m| !m.is_signer && !m.is_writable);
+    let index = |key: swig::Pubkey| count(metas.iter().position(|m| m.pubkey == key).expect("key"));
+
+    let mut wire = Vec::new();
+    short_vec(&mut wire, signers);
+    for _ in 0..signers {
+        wire.extend([0u8; 64]);
+    }
+    wire.extend([
+        count(signers),
+        count(readonly_signed.count()),
+        count(readonly_unsigned.count()),
+    ]);
+    short_vec(&mut wire, metas.len());
+    for meta in &metas {
+        wire.extend(meta.pubkey.to_bytes());
+    }
+    wire.extend([9u8; 32]);
+    short_vec(&mut wire, instructions.len());
+    for instruction in instructions {
+        wire.push(index(instruction.program_id));
+        short_vec(&mut wire, instruction.accounts.len());
+        wire.extend(instruction.accounts.iter().map(|m| index(m.pubkey)));
+        short_vec(&mut wire, instruction.data.len());
+        wire.extend(&instruction.data);
+    }
+    wire
+}
+
+/// An SPL Token `TransferChecked` of six-decimal `MINT`-style tokens.
+pub(crate) fn transfer_checked(
+    token_program: Address,
+    source: Address,
+    mint: Address,
+    destination: Address,
+    authority: Address,
+    amount: u64,
+) -> Instruction {
+    let mut data = vec![12];
+    data.extend(amount.to_le_bytes());
+    data.push(6);
+    Instruction {
+        program_id: pubkey(token_program),
+        accounts: vec![
+            AccountMeta::writable(pubkey(source)),
+            AccountMeta::readonly(pubkey(mint)),
+            AccountMeta::writable(pubkey(destination)),
+            AccountMeta::readonly_signer(pubkey(authority)),
+        ],
+        data,
+    }
+}
+
+/// A Swig `SignV2` from the repository's own encoder.
+pub(crate) fn sign(
+    account: Address,
+    wallet: Address,
+    authority: Address,
+    role_id: u32,
+    inner: &[Instruction],
+) -> Instruction {
+    swig::sign_v2(
+        pubkey(account),
+        pubkey(wallet),
+        pubkey(authority),
+        role_id,
+        inner,
+    )
+    .expect("encode SignV2")
+}
+
+fn compute_budget(data: Vec<u8>) -> Instruction {
+    Instruction {
+        program_id: pubkey(COMPUTE_BUDGET_PROGRAM),
+        accounts: Vec::new(),
+        data,
+    }
+}
+
+/// `AMOUNT` of `MINT` from the bound Swig wallet's token account to `DESTINATION`.
+struct SwigCase {
+    wallet: Address,
+    source: Address,
+    intent: PaymentIntent,
+    policy: PolicySnapshot,
+}
+
+fn swig_case() -> SwigCase {
+    let wallet = swig_wallet(SWIG_ACCOUNT);
+    let source = associated_token_account(wallet, TOKEN_PROGRAM, MINT).expect("token account");
+    SwigCase {
+        wallet,
+        source,
+        intent: PaymentIntent {
+            payer: AGENT,
+            source_token_account: source,
+            destination_token_account: DESTINATION,
+            mint: MINT,
+            amount: AMOUNT,
+            decimals: 6,
+        },
+        policy: PolicySnapshot {
+            mints: vec![MintLimit {
+                mint: MINT,
+                per_payment_limit: 5_000_000,
+            }],
+            max_priority_fee_lamports: 10_000,
+        },
+    }
+}
+
+impl SwigCase {
+    fn transfer(&self, amount: u64) -> Instruction {
+        transfer_checked(
+            TOKEN_PROGRAM,
+            self.source,
+            MINT,
+            DESTINATION,
+            self.wallet,
+            amount,
+        )
+    }
+
+    fn signed(&self, inner: &[Instruction]) -> Instruction {
+        sign(SWIG_ACCOUNT, self.wallet, AGENT, 1, inner)
+    }
+
+    fn wire(&self, instructions: &[Instruction]) -> Vec<u8> {
+        legacy_transaction(AGENT, instructions)
+    }
+
+    fn inspect(&self, wire: &[u8], intent: &PaymentIntent) -> Verdict {
+        inspect(wire, intent, &self.policy, Some(&BINDING))
+    }
+
+    fn allowed(&self) -> Verdict {
+        Verdict::Allow(TokenTransfer {
+            token_program: TOKEN_PROGRAM,
+            source: self.source,
+            mint: MINT,
+            destination: DESTINATION,
+            authority: self.wallet,
+            amount: AMOUNT,
+            decimals: 6,
+        })
+    }
+}
+
+#[test]
+fn an_exact_swig_wrapped_transfer_within_policy_is_allowed() {
+    let c = swig_case();
+    let wire = c.wire(&[c.signed(&[c.transfer(AMOUNT)])]);
+    assert_eq!(c.inspect(&wire, &c.intent), c.allowed());
+
+    let mut limit = vec![2];
+    limit.extend(40_000u32.to_le_bytes());
+    let mut price = vec![3];
+    price.extend(1_000u64.to_le_bytes());
+    let budgeted = c.wire(&[
+        compute_budget(limit),
+        compute_budget(price),
+        c.signed(&[c.transfer(AMOUNT)]),
+    ]);
+    assert_eq!(c.inspect(&budgeted, &c.intent), c.allowed());
+}
+
+#[test]
+fn a_swig_wrapped_token_2022_transfer_is_allowed() {
+    let c = swig_case();
+    let source = associated_token_account(c.wallet, TOKEN_2022_PROGRAM, MINT).expect("ata");
+    assert_ne!(source, c.source);
+    let inner = transfer_checked(
+        TOKEN_2022_PROGRAM,
+        source,
+        MINT,
+        DESTINATION,
+        c.wallet,
+        AMOUNT,
+    );
+    let intent = PaymentIntent {
+        source_token_account: source,
+        ..c.intent.clone()
+    };
+    assert_eq!(
+        c.inspect(&c.wire(&[c.signed(&[inner])]), &intent),
+        Verdict::Allow(TokenTransfer {
+            token_program: TOKEN_2022_PROGRAM,
+            source,
+            mint: MINT,
+            destination: DESTINATION,
+            authority: c.wallet,
+            amount: AMOUNT,
+            decimals: 6,
+        })
+    );
+}
+
+#[test]
+fn swig_wrapped_payments_outside_the_binding_or_intent_are_denied() {
+    let c = swig_case();
+    let memo = address(&Value::from("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"));
+    let transfer = c.transfer(AMOUNT);
+    let from = |source, authority| {
+        transfer_checked(TOKEN_PROGRAM, source, MINT, DESTINATION, authority, AMOUNT)
+    };
+    let other_wallet = swig_wallet(OTHER);
+    let other_source = associated_token_account(other_wallet, TOKEN_PROGRAM, MINT).expect("ata");
+    let payer = |payer| PaymentIntent {
+        payer,
+        ..c.intent.clone()
+    };
+    let source = |source| PaymentIntent {
+        source_token_account: source,
+        ..c.intent.clone()
+    };
+    let mut unsigned = c.signed(std::slice::from_ref(&transfer));
+    unsigned.accounts[2].is_signer = false;
+    let mut unchecked = transfer.clone();
+    unchecked.data[0] = 3;
+    let memo_instruction = Instruction {
+        program_id: pubkey(memo),
+        accounts: Vec::new(),
+        data: b"tsix".to_vec(),
+    };
+    let remove =
+        swig::remove_authority_v1(pubkey(SWIG_ACCOUNT), pubkey(AGENT), pubkey(AGENT), 1, 1);
+
+    let table: Vec<(&str, Vec<u8>, PaymentIntent, DenyReason)> = vec![
+        (
+            "wrong role id",
+            c.wire(&[sign(
+                SWIG_ACCOUNT,
+                c.wallet,
+                AGENT,
+                2,
+                std::slice::from_ref(&transfer),
+            )]),
+            c.intent.clone(),
+            DenyReason::SwigRoleMismatch,
+        ),
+        (
+            "another Swig account with its own wallet",
+            c.wire(&[sign(
+                OTHER,
+                other_wallet,
+                AGENT,
+                1,
+                &[from(other_source, other_wallet)],
+            )]),
+            source(other_source),
+            DenyReason::SwigAccountMismatch,
+        ),
+        (
+            "a wallet not derived from the bound account",
+            c.wire(&[sign(
+                SWIG_ACCOUNT,
+                other_wallet,
+                AGENT,
+                1,
+                std::slice::from_ref(&transfer),
+            )]),
+            c.intent.clone(),
+            DenyReason::SwigWalletMismatch,
+        ),
+        (
+            "another agent authority",
+            legacy_transaction(
+                OTHER,
+                &[sign(
+                    SWIG_ACCOUNT,
+                    c.wallet,
+                    OTHER,
+                    1,
+                    std::slice::from_ref(&transfer),
+                )],
+            ),
+            payer(OTHER),
+            DenyReason::SwigAuthorityMismatch,
+        ),
+        (
+            "bound authority does not sign",
+            legacy_transaction(OTHER, &[unsigned]),
+            payer(OTHER),
+            DenyReason::SwigAuthorityMismatch,
+        ),
+        (
+            "declared payer is not the agent authority",
+            legacy_transaction(OTHER, &[c.signed(std::slice::from_ref(&transfer))]),
+            payer(OTHER),
+            DenyReason::PayerNotAgentAuthority,
+        ),
+        (
+            "declared source is not the Swig token account",
+            c.wire(&[c.signed(std::slice::from_ref(&transfer))]),
+            source(SOURCE),
+            DenyReason::IntentSourceNotSwigTokenAccount,
+        ),
+        (
+            "inner transfer from a non-Swig source",
+            c.wire(&[c.signed(&[from(other_source, c.wallet)])]),
+            source(other_source),
+            DenyReason::SwigSourceMismatch,
+        ),
+        (
+            "inner transfer not authorized by the Swig wallet",
+            c.wire(&[c.signed(&[from(c.source, AGENT)])]),
+            c.intent.clone(),
+            DenyReason::SwigTransferAuthorityMismatch,
+        ),
+        (
+            "two inner instructions",
+            c.wire(&[c.signed(&[transfer.clone(), transfer.clone()])]),
+            c.intent.clone(),
+            DenyReason::SwigInnerInstructionCount { instruction: 0 },
+        ),
+        (
+            "no inner instruction",
+            c.wire(&[c.signed(&[])]),
+            c.intent.clone(),
+            DenyReason::SwigInnerInstructionCount { instruction: 0 },
+        ),
+        (
+            "unknown inner program",
+            c.wire(&[c.signed(&[memo_instruction])]),
+            c.intent.clone(),
+            DenyReason::UnknownInnerProgram {
+                instruction: 0,
+                program: memo,
+            },
+        ),
+        (
+            "unchecked inner transfer",
+            c.wire(&[c.signed(&[unchecked])]),
+            c.intent.clone(),
+            DenyReason::UncheckedTransfer { instruction: 0 },
+        ),
+        (
+            "amount above the per-payment limit",
+            c.wire(&[c.signed(&[c.transfer(5_000_001)])]),
+            PaymentIntent {
+                amount: 5_000_001,
+                ..c.intent.clone()
+            },
+            DenyReason::AmountAboveLimit,
+        ),
+        (
+            "amount differs from the declared payment",
+            c.wire(&[c.signed(std::slice::from_ref(&transfer))]),
+            PaymentIntent {
+                amount: AMOUNT + 1,
+                ..c.intent.clone()
+            },
+            DenyReason::AmountMismatch,
+        ),
+        (
+            "destination differs from the declared payment",
+            c.wire(&[c.signed(std::slice::from_ref(&transfer))]),
+            PaymentIntent {
+                destination_token_account: OTHER,
+                ..c.intent.clone()
+            },
+            DenyReason::DestinationMismatch,
+        ),
+        (
+            "a Swig instruction other than SignV2",
+            c.wire(&[remove]),
+            c.intent.clone(),
+            DenyReason::UnsupportedSwigInstruction {
+                instruction: 0,
+                discriminator: Some(2),
+            },
+        ),
+        (
+            "a direct transfer beside the SignV2",
+            c.wire(&[
+                c.signed(std::slice::from_ref(&transfer)),
+                from(SOURCE, AGENT),
+            ]),
+            c.intent.clone(),
+            DenyReason::MultipleTransfers,
+        ),
+    ];
+    for (name, wire, intent, reason) in table {
+        assert_eq!(c.inspect(&wire, &intent), Verdict::Deny(reason), "{name}");
+    }
+}
+
+#[test]
+fn without_a_binding_swig_is_an_unknown_program() {
+    let c = swig_case();
+    let wire = c.wire(&[c.signed(&[c.transfer(AMOUNT)])]);
+    assert_eq!(
+        inspect(&wire, &c.intent, &c.policy, None),
+        Verdict::Deny(DenyReason::UnknownProgram {
+            instruction: 0,
+            program: SWIG_PROGRAM,
+        })
+    );
+}
+
+#[test]
+fn every_single_byte_mutation_of_a_swig_payment_is_safe() {
+    let c = swig_case();
+    let wire = c.wire(&[c.signed(&[c.transfer(AMOUNT)])]);
+    let allowed = c.allowed();
+    assert_eq!(c.inspect(&wire, &c.intent), allowed);
+    for len in 0..wire.len() {
+        let verdict = c.inspect(&wire[..len], &c.intent);
+        assert!(
+            matches!(verdict, Verdict::Undecodable(_)),
+            "truncated to {len} gave {verdict:?}"
+        );
+    }
+    for position in 0..wire.len() {
+        for value in 0..=u8::MAX {
+            if value == wire[position] {
+                continue;
+            }
+            let mut mutated = wire.clone();
+            mutated[position] = value;
+            let verdict = c.inspect(&mutated, &c.intent);
+            if matches!(verdict, Verdict::Allow(_)) {
+                assert_eq!(verdict, allowed, "byte {position} = {value:#04x}");
+            }
+        }
+    }
 }

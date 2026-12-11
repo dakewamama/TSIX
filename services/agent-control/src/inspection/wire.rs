@@ -91,6 +91,10 @@ impl Message {
         (index < self.account_keys.len() + self.loaded_account_count())
             .then_some(AccountRef::LookupTable)
     }
+
+    pub fn is_signer(&self, index: u8) -> bool {
+        index < self.header.num_required_signatures
+    }
 }
 
 pub fn decode_transaction(bytes: &[u8]) -> Result<DecodedTransaction, DecodeError> {

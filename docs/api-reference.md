@@ -158,7 +158,7 @@ curl --request GET http://localhost:8081/v1/organizations/example-org/agents/exa
 
 Inspect a transaction before signing
 
-Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. Any other program is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
+Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. Read-only: nothing is signed or sent, and the transaction is not simulated. On-chain state stays authoritative.
 
 **Required request headers**
 
