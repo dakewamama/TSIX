@@ -28,6 +28,8 @@ const budgetOutput = z.object({
     mint: z.string(),
     limit: units,
     remaining: units,
+    settled: units,
+    unresolved: units,
     window_slots: z.string().regex(/^[1-9][0-9]{0,19}$/).nullable(),
   })),
 });

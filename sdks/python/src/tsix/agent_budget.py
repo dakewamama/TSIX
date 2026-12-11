@@ -78,12 +78,27 @@ def _parse(data: object, credential: AgentCredential) -> dict[str, Any] | None:
     for entry in limits:
         if not isinstance(entry, dict) or not is_solana_address(entry.get("mint")):
             return None
-        limit, remaining, window = entry.get("limit"), entry.get("remaining"), entry.get("window_slots")
-        if not (_u64(limit, _UNITS) and _u64(remaining, _UNITS)) or int(remaining) > int(limit):
+        limit, remaining = entry.get("limit"), entry.get("remaining")
+        settled, unresolved, window = entry.get("settled"), entry.get("unresolved"), entry.get("window_slots")
+        if not (
+            _u64(limit, _UNITS)
+            and _u64(remaining, _UNITS)
+            and _u64(settled, _UNITS)
+            and _u64(unresolved, _UNITS)
+        ) or int(remaining) > int(limit):
             return None
         if window is not None and not _u64(window, _SLOTS):
             return None
-        parsed.append({"mint": entry["mint"], "limit": limit, "remaining": remaining, "window_slots": window})
+        parsed.append(
+            {
+                "mint": entry["mint"],
+                "limit": limit,
+                "remaining": remaining,
+                "settled": settled,
+                "unresolved": unresolved,
+                "window_slots": window,
+            }
+        )
     return {
         "organization_id": credential.organization_id,
         "agent_id": credential.agent_id,

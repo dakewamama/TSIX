@@ -291,11 +291,13 @@ components:
       - mint
       - limit
       - remaining
+      - settled
+      - unresolved
       - window_slots
       properties:
         limit:
           type: string
-          description: Limit for one window in integer base units of the mint.
+          description: Limit for one window in integer base units of the mint, capped by every parent in the delegation chain.
           pattern: ^(0|[1-9][0-9]{0,19})$
         mint:
           type: string
@@ -303,7 +305,15 @@ components:
           pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
         remaining:
           type: string
-          description: Amount left in the current window in integer base units of the mint.
+          description: Amount left in the current window in integer base units of the mint. Zero when the role or an ancestor is revoked.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        settled:
+          type: string
+          description: Amount already settled in the current window in integer base units of the mint. Stays visible after revocation.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        unresolved:
+          type: string
+          description: Amount reserved by executions that have not settled in integer base units of the mint. Stays visible after revocation.
           pattern: ^(0|[1-9][0-9]{0,19})$
         window_slots:
           type:

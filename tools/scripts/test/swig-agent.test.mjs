@@ -77,10 +77,10 @@ test("agent actions carry the limit and the token program, as swig-encode expect
 
 test("a fresh role reports its whole limit as remaining", () => {
   assert.deepEqual(expectedBudget(MINT, parseLimit({ limit: "25000000" })), {
-    mint: MINT, limit: "25000000", remaining: "25000000", window_slots: null,
+    mint: MINT, limit: "25000000", remaining: "25000000", settled: "0", unresolved: "0", window_slots: null,
   });
   assert.deepEqual(expectedBudget(MINT, parseLimit({ recurringLimit: "7000000", windowSlots: "216000" })), {
-    mint: MINT, limit: "7000000", remaining: "7000000", window_slots: "216000",
+    mint: MINT, limit: "7000000", remaining: "7000000", settled: "0", unresolved: "0", window_slots: "216000",
   });
 });
 

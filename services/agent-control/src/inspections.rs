@@ -83,7 +83,7 @@ where
         let Some((account, role)) = self.binding(organization_id, agent_id) else {
             return Ok(None);
         };
-        let Some(read) = self.read(organization_id, agent_id).await? else {
+        let Some(reads) = self.read_chain(organization_id, agent_id).await? else {
             return Ok(None);
         };
         let binding = SwigBinding {
@@ -91,27 +91,73 @@ where
             role_id: role.role_id,
             authority: role.authority,
         };
-        policy_from_read(&read, binding).map(Some)
+        policy_from_chain(&reads, binding).map(Some)
     }
 }
 
-/// Fails closed: an unavailable read or an inconsistent record is never inspected against.
-fn policy_from_read(read: &Read, binding: SwigBinding) -> Result<PolicyAt, Unavailable> {
-    let as_of_slot = match read {
-        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot.slot.0,
-        Read::Unavailable { .. } => return Err(Unavailable),
-    };
-    let policy = match read.authorize() {
-        Ok(snapshot) => AgentPolicy::Active(snapshot),
-        Err(Refusal::Revoked) => AgentPolicy::Revoked,
-        Err(Refusal::Closed) => AgentPolicy::Closed,
+/// Fails closed: an unavailable read or an inconsistent record is never inspected against. The
+/// agent's per-payment limit for each mint is capped by every ancestor's authorized limit, and a
+/// mint no ancestor allows is dropped. A revoked or closed ancestor revokes the child.
+fn policy_from_chain(reads: &[Read], binding: SwigBinding) -> Result<PolicyAt, Unavailable> {
+    let mut as_of_slot = snapshot_slot(&reads[0])?;
+    let mut policy = match reads[0].authorize() {
+        Ok(snapshot) => snapshot,
+        Err(Refusal::Revoked) => {
+            return Ok(PolicyAt {
+                as_of_slot,
+                policy: AgentPolicy::Revoked,
+                binding,
+            })
+        }
+        Err(Refusal::Closed) => {
+            return Ok(PolicyAt {
+                as_of_slot,
+                policy: AgentPolicy::Closed,
+                binding,
+            })
+        }
         Err(_) => return Err(Unavailable),
     };
+    for ancestor in &reads[1..] {
+        as_of_slot = as_of_slot.min(snapshot_slot(ancestor)?);
+        let limits = match ancestor.authorize() {
+            Ok(snapshot) => snapshot,
+            Err(Refusal::Revoked | Refusal::Closed) => {
+                return Ok(PolicyAt {
+                    as_of_slot,
+                    policy: AgentPolicy::Revoked,
+                    binding,
+                })
+            }
+            Err(_) => return Err(Unavailable),
+        };
+        policy.mints.retain_mut(|limit| {
+            match limits
+                .mints
+                .iter()
+                .find(|ancestor| ancestor.mint == limit.mint)
+            {
+                Some(ancestor) => {
+                    limit.per_payment_limit =
+                        limit.per_payment_limit.min(ancestor.per_payment_limit);
+                    true
+                }
+                None => false,
+            }
+        });
+    }
     Ok(PolicyAt {
         as_of_slot,
-        policy,
+        policy: AgentPolicy::Active(policy),
         binding,
     })
+}
+
+fn snapshot_slot(read: &Read) -> Result<u64, Unavailable> {
+    match read {
+        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => Ok(snapshot.slot.0),
+        Read::Unavailable { .. } => Err(Unavailable),
+    }
 }
 
 /// The payment the agent declares. Every field must match the transaction exactly.

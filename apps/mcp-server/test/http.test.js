@@ -51,7 +51,7 @@ async function startStack(t, { merchantKeyReads = true, withAgent = false } = {}
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({
       organization_id: "acme", agent_id: "worker", as_of_slot: "77",
-      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", window_slots: "9000" }],
+      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", settled: "500", unresolved: "0", window_slots: "9000" }],
     }));
   }));
   const agent = withAgent ? {
@@ -274,7 +274,7 @@ for (const era of ["legacy", "modern"]) {
     assert.ok(!budget.isError, JSON.stringify(budget));
     assert.deepEqual(budget.structuredContent, {
       organization_id: "acme", agent_id: "worker", as_of_slot: "77",
-      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", window_slots: "9000" }],
+      limits: [{ mint: "So11111111111111111111111111111111111111112", limit: "900", remaining: "400", settled: "500", unresolved: "0", window_slots: "9000" }],
     });
     assert.deepEqual(budgetRequests, [["GET", "/v1/organizations/acme/agents/worker/budget", true, undefined]]);
   });

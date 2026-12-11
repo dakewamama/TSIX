@@ -43,8 +43,20 @@ AGENT_CONTROL_SWIG_BINDINGS=acme/worker=<SWIG>#1@<AGENT_AUTHORITY>
 TSIX_AGENT_CONTROL_BASE_URL=http://127.0.0.1:8081
 TSIX_AGENT_ORGANIZATION_ID=acme
 TSIX_AGENT_ID=worker
-get_budget should return: {"mint":"7vCf...","limit":"25000000","remaining":"25000000","window_slots":null}
+get_budget should return: {"mint":"7vCf...","limit":"25000000","remaining":"25000000","settled":"0","unresolved":"0","window_slots":null}
 ```
+
+### Delegated agents (AC-09)
+
+Append `>organization/parent` to a child's binding to make it delegate from a bound parent:
+
+```text
+AGENT_CONTROL_SWIG_BINDINGS=acme/worker=<CHILD_SWIG>#1@<CHILD_AUTHORITY>>acme/treasury
+```
+
+`treasury` must have its own binding in the same list. Startup refuses an unknown parent, a cycle, or more than three parent links. The child's budget and inspection limit for each mint are the minimum of its own role and every ancestor's window limit and uncommitted amount. A mint the parent does not allow reads `remaining: "0"`, and a revoked or closed parent zeroes the child. The parent is not charged on chain: Swig roles are flat ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)), so the child's own on-chain role remains the hard bound.
+
+A revoked or closed role keeps its last finalized `settled` and `unresolved` amounts in the budget response with `remaining: "0"`. Those figures come from an in-memory cache and survive only until Agent Control restarts, until AC-07 persists commitments.
 
 ## 2. Start Agent Control against devnet
 
@@ -152,11 +164,11 @@ PASS provision worker swig=BxvN2JVMQnTUHF7y3nWjXzVykWQqD741Zz7e14cjQQSH role=1 f
 PASS provision subscriber swig=FQ9MJbcDebUVrhyK1auGVFGWi9gaLcAj3Vco3Cx6m2Zq role=1 funded=5000000 (rerun reused it)
 PASS agent-control up on http://127.0.0.1:18081 with 2 Swig bindings
 PASS registered organization ap04-mxhnwaej and agents worker, subscriber
-PASS sdk GET budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
-PASS mcp stdio get_budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
-PASS sdk GET budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","window_slots":"216000"}]
-PASS mcp stdio get_budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","window_slots":"216000"}]
-PASS mcp http get_budget sub=ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","window_slots":null}]
+PASS sdk GET budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","settled":"0","unresolved":"0","window_slots":null}]
+PASS mcp stdio get_budget ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","settled":"0","unresolved":"0","window_slots":null}]
+PASS sdk GET budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","settled":"0","unresolved":"0","window_slots":"216000"}]
+PASS mcp stdio get_budget ap04-mxhnwaej/subscriber as_of_slot=531574897 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"7000000","remaining":"7000000","settled":"0","unresolved":"0","window_slots":"216000"}]
+PASS mcp http get_budget sub=ap04-mxhnwaej/worker as_of_slot=531574894 [{"mint":"23yPe9zJsREa1vUrLxsthFoYUjZUArwx4LquqsWw3diu","limit":"25000000","remaining":"25000000","settled":"0","unresolved":"0","window_slots":null}]
 PASS mcp http hides get_budget from a token for another agent (sub=ap04-mxhnwaej/subscriber)
 ALL CHECKS PASSED
 ```
