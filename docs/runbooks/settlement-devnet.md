@@ -9,7 +9,7 @@ Owner: whoever holds the deploy wallet. Agents must not run this; the `deploy-gu
 1. Refuses any cluster that is not devnet or localhost, validates `--fee-bps` (integer 0 to 9999) and the addresses, and refuses signer URIs such as `usb://ledger` and `prompt://` as `--wallet`. Before anything is sent it checks the RPC's genesis hash: devnet must report `EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG`, localnet must be a URL whose host is exactly `127.0.0.1`, `localhost` or `[::1]`, and mainnet-beta is always refused. Then it asks you to type the cluster name.
 2. Creates the program keypair `.keys/tsix_payments-program.json` with `solana-keygen new --no-bip39-passphrase --silent` if it does not exist, so no seed phrase is printed. That key is the program ID. Back it up privately; losing it means a new program ID. If `deploy/<cluster>/settlement.json` names another program ID, the run stops here, before any file edit or build.
 3. Writes the program ID into `declare_id!` in `programs/tsix_payments/src/lib.rs` and into `[programs.devnet]` and `[programs.localnet]` in `Anchor.toml`, as `anchor keys sync -p tsix_payments` would.
-4. Builds with `cargo build-sbf --tools-version v1.52 --arch v0` (skip with `--skip-build`) and hashes `target/deploy/tsix_payments.so`.
+4. Builds with `cargo build-sbf --tools-version v1.56 --arch v3` (skip with `--skip-build`) and hashes `target/deploy/tsix_payments.so`.
 5. Reads chain state and prints a plan. Each step runs only when the chain needs it:
    - **deploy**: skipped when the program data on chain is the local `.so` byte for byte (plus zero padding) and the wallet is the upgrade authority. A different build is an upgrade. An immutable program or another upgrade authority stops the run.
    - **treasury**: the associated token account of `--treasury-owner` (default: the wallet) for the mint. Skipped when it exists with that mint and owner.
@@ -20,7 +20,7 @@ The mint defaults to the capstone test mint in `deploy/devnet/capstone.json`. Th
 
 ## Prerequisites
 
-- WSL Ubuntu with Agave 3.1.14 first on `PATH` (`solana`, `solana-keygen`, `spl-token`, `cargo build-sbf`). Anchor is not needed.
+- WSL Ubuntu with the Agave 4.5.0-rc.1 CLI first on `PATH` and Agave 3.1.14 after it: `export PATH="$HOME/.local/share/solana/install/releases/4.5.0-rc.1/solana-release/bin:$HOME/.local/share/solana/install/releases/3.1.14/solana-release/bin:$PATH"`. Devnet accepts only SBPF V3 deploys ([ADR 0051](../adr/0051-sbpf-v3-for-devnet-deploys.md)) and the 3.1.14 CLI cannot parse a V3 ELF; the 4.5 release has no `cargo-build-sbf`, so the build still comes from 3.1.14. Anchor is not needed.
 - `pnpm install` done (the script uses `@solana/kit` from `apps/capstone-cli` to send `initialize_config`).
 - A devnet keypair file as the wallet, by default `~/.config/solana/id.json`. `initialize_config` must be signed by the upgrade authority in the script's process, so the script refuses `usb://ledger`, `prompt://` and other signer URIs at the start, before it spends any SOL.
 - About 4.5 SOL for a first deploy (program data rent plus a temporary buffer of the same size, about 2.25 SOL each for a 320 KB build). The buffer rent comes back after the deploy. The script computes the exact amount from rent and stops before deploying if the wallet has less.

@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { requireAgaveForSbpfV3 } from "./lib/agave.mjs";
 import { formatTokenAmount, resolveCluster } from "./lib/devnet.mjs";
 import {
   PROGRAM,
@@ -44,8 +45,8 @@ import {
 } from "./lib/settlement.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PLATFORM_TOOLS = "v1.52";
-const SBPF_ARCH = "v0";
+const PLATFORM_TOOLS = "v1.56";
+const SBPF_ARCH = "v3";
 const SYSTEM_PROGRAM = "11111111111111111111111111111111";
 const LOADER = "BPFLoaderUpgradeab1e11111111111111111111111";
 
@@ -231,6 +232,7 @@ async function recoverInitSignature(config, programId) {
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url}), mint ${params.mint}, fee ${params.feeBps} bps`);
   checkWallet(opts.wallet);
+  requireAgaveForSbpfV3("solana");
   checkGenesis(cluster, await rpc("getGenesisHash", []));
   await confirmHuman();
   if (!existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
