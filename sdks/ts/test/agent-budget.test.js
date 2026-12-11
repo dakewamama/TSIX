@@ -12,8 +12,8 @@ const budget = {
   agent_id: "worker",
   as_of_slot: "412000017",
   limits: [
-    { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", window_slots: "216000" },
-    { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", window_slots: null },
+    { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", settled: "3750000", unresolved: "0", window_slots: "216000" },
+    { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", settled: "18446744073709551615", unresolved: "0", window_slots: null },
   ],
 };
 
@@ -65,6 +65,8 @@ test("readAgentBudget maps statuses to fixed messages and rejects inconsistent b
     [200, { ...budget, limits: [{ ...budget.limits[0], remaining: "5000001" }] }, "Agent budget is unavailable."],
     [200, { ...budget, limits: [{ ...budget.limits[0], limit: 5000000 }] }, "Agent budget is unavailable."],
     [200, { ...budget, limits: [{ ...budget.limits[0], limit: "18446744073709551616" }] }, "Agent budget is unavailable."],
+    [200, { ...budget, limits: [{ ...budget.limits[0], settled: "1.5" }] }, "Agent budget is unavailable."],
+    [200, { ...budget, limits: [{ ...budget.limits[0], unresolved: 0 }] }, "Agent budget is unavailable."],
     [200, { ...budget, limits: [{ ...budget.limits[0], window_slots: "0" }] }, "Agent budget is unavailable."],
   ]) {
     const agentControl = await startAgentControl(t, () => [status, body]);

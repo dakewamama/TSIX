@@ -25,7 +25,8 @@ use crate::{
             account_value, active_agent, chain, stub, Reply, Stub, CONTEXT_SLOT, FINALIZED_SLOT,
         },
         swig_account::tests::{swig_account, DEVNET_USDC},
-        RpcPolicySource,
+        AccountSnapshot, Commitment, MintBudget as MirrorMint, PolicyRecord, PolicyState,
+        RpcPolicySource, Slot,
     },
     swig::{decode_sign_v2, Actions, SWIG_PROGRAM_ID},
 };
@@ -782,4 +783,95 @@ async fn unauthenticated_requests_never_reach_the_policy_source() {
     }
     server.abort();
     assert!(stub.requests.lock().unwrap().is_empty());
+}
+
+fn active_policy(mint: Address, per_payment_limit: u64) -> PolicyState {
+    PolicyState::Active(PolicyRecord {
+        mints: vec![MirrorMint {
+            mint,
+            per_payment_limit,
+            available: per_payment_limit,
+            committed: 0,
+            settled: 0,
+            window_slots: None,
+        }],
+        max_priority_fee_lamports: 0,
+    })
+}
+
+fn policy_read(account: u8, slot: u64, state: PolicyState) -> Read {
+    Read::Rpc {
+        snapshot: AccountSnapshot {
+            account: Address([account; 32]),
+            slot: Slot(slot),
+            commitment: Commitment::Finalized,
+            state,
+        },
+        watermark: Slot(slot),
+        divergent: false,
+    }
+}
+
+#[test]
+fn ac09_a_child_is_refused_above_its_parent_in_inspection() {
+    let mint = usdc();
+    let binding = SwigBinding {
+        account: Address([0x5a; 32]),
+        role_id: 1,
+        authority: PAYER,
+    };
+    let child = policy_read(0x5a, 20, active_policy(mint, 5_000_000));
+    let parent = policy_read(0x6b, 19, active_policy(mint, 3_000_000));
+    let AgentPolicy::Active(policy) = policy_from_chain(&[child, parent], binding).unwrap().policy
+    else {
+        panic!("expected an active policy");
+    };
+    let intent = |amount| PaymentIntent {
+        payer: PAYER,
+        source_token_account: SOURCE,
+        destination_token_account: DESTINATION,
+        mint,
+        amount,
+        decimals: 6,
+    };
+    let above = STANDARD.decode(transaction(mint, 4_000_000, None)).unwrap();
+    assert_eq!(
+        inspect(&above, &intent(4_000_000), &policy, None),
+        Verdict::Deny(DenyReason::AmountAboveLimit)
+    );
+    let within = STANDARD.decode(transaction(mint, 2_500_000, None)).unwrap();
+    assert!(matches!(
+        inspect(&within, &intent(2_500_000), &policy, None),
+        Verdict::Allow(_)
+    ));
+}
+
+#[test]
+fn ac09_a_revoked_ancestor_revokes_the_child() {
+    let mint = usdc();
+    let binding = SwigBinding {
+        account: Address([0x5a; 32]),
+        role_id: 1,
+        authority: PAYER,
+    };
+    let child = policy_read(0x5a, 20, active_policy(mint, 5_000_000));
+    let parent = policy_read(0x6b, 19, PolicyState::Revoked);
+    let policy = policy_from_chain(&[child, parent], binding).unwrap();
+    assert!(matches!(policy.policy, AgentPolicy::Revoked));
+}
+
+#[test]
+fn ac09_a_mint_outside_the_parent_is_not_allowed() {
+    let binding = SwigBinding {
+        account: Address([0x5a; 32]),
+        role_id: 1,
+        authority: PAYER,
+    };
+    let child = policy_read(0x5a, 20, active_policy(usdc(), 5_000_000));
+    let parent = policy_read(0x6b, 19, active_policy(OTHER_MINT, 5_000_000));
+    let AgentPolicy::Active(policy) = policy_from_chain(&[child, parent], binding).unwrap().policy
+    else {
+        panic!("expected an active policy");
+    };
+    assert!(policy.mints.is_empty());
 }

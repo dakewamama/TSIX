@@ -45,6 +45,11 @@ pub(crate) fn swig_account(role_counter: u32, roles: &[RoleSpec<'_>]) -> Vec<u8>
     data
 }
 
+/// Role 1 held by `authority` with `actions`.
+pub(crate) fn role_account(authority: [u8; 32], actions: Actions) -> Vec<u8> {
+    swig_account(2, &[(AUTHORITY_ED25519, &authority, 1, actions)])
+}
+
 /// Owner role 0 with `All`; agent role 1 with a fixed and a recurring limit plus a program grant.
 pub(crate) fn agent_account() -> Vec<u8> {
     swig_account(

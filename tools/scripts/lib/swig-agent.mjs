@@ -92,6 +92,8 @@ export function expectedBudget(mint, limit) {
     mint,
     limit: limit.amount.toString(),
     remaining: limit.amount.toString(),
+    settled: "0",
+    unresolved: "0",
     window_slots: limit.windowSlots === null ? null : limit.windowSlots.toString(),
   };
 }

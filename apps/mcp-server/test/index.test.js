@@ -130,8 +130,8 @@ test("stdio exposes get_budget with only agent credentials", { timeout: 15_000 }
     response.end(JSON.stringify({
       organization_id: "acme", agent_id: "worker", as_of_slot: "412000017",
       limits: [
-        { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", window_slots: "216000" },
-        { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", window_slots: null },
+        { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", settled: "3750000", unresolved: "0", window_slots: "216000" },
+        { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", settled: "18446744073709551615", unresolved: "0", window_slots: null },
       ],
     }));
   }).listen(0, "127.0.0.1");
@@ -158,8 +158,8 @@ test("stdio exposes get_budget with only agent credentials", { timeout: 15_000 }
   assert.deepEqual(budget.structuredContent, {
     organization_id: "acme", agent_id: "worker", as_of_slot: "412000017",
     limits: [
-      { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", window_slots: "216000" },
-      { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", window_slots: null },
+      { mint: "So11111111111111111111111111111111111111112", limit: "5000000", remaining: "1250000", settled: "3750000", unresolved: "0", window_slots: "216000" },
+      { mint: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", limit: "18446744073709551615", remaining: "0", settled: "18446744073709551615", unresolved: "0", window_slots: null },
     ],
   });
   assert.deepEqual(JSON.parse(budget.content[0].text), budget.structuredContent);
