@@ -19,6 +19,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { requireAgaveForSbpfV3 } from "./lib/agave.mjs";
 import { formatTokenAmount, resolveCluster } from "./lib/devnet.mjs";
 import {
   PROGRAM,
@@ -231,6 +232,7 @@ async function recoverInitSignature(config, programId) {
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url}), mint ${params.mint}, fee ${params.feeBps} bps`);
   checkWallet(opts.wallet);
+  requireAgaveForSbpfV3("solana");
   checkGenesis(cluster, await rpc("getGenesisHash", []));
   await confirmHuman();
   if (!existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);
