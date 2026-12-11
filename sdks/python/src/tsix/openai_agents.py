@@ -14,6 +14,7 @@ from pydantic import Field
 from . import Money
 from ._base58 import is_solana_address
 from .agent_budget import AgentBudgetError, AgentCredential, read_agent_budget
+from .agent_inspection import AgentInspectionError, inspect_agent_transaction
 from ._generated.payments import AuthenticatedClient
 from ._generated.payments.api.payment_intents import get_payment_intent
 from ._generated.payments.models import CreatePaymentIntent, PaymentIntentResponse, SolanaNetwork
@@ -26,6 +27,12 @@ IntentId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z
 IdempotencyKey = Annotated[str, Field(min_length=16, max_length=255, pattern=r"^[A-Za-z0-9_-]+$")]
 BaseUnits = Annotated[str, Field(pattern=r"^[1-9][0-9]{0,19}$")]
 Mint = Annotated[str, Field(pattern=r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+Address = Annotated[str, Field(pattern=r"^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
+WireTransaction = Annotated[
+    str,
+    Field(min_length=4, max_length=1644, pattern=r"^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"),
+]
+Decimals = Annotated[int, Field(ge=0, le=255)]
 Purpose = Annotated[str, Field(max_length=500)]
 
 _READ_ERRORS = {
@@ -95,6 +102,52 @@ def _budget_tool(agent: AgentCredential) -> FunctionTool:
     return get_budget
 
 
+def _inspect_tool(agent: AgentCredential) -> FunctionTool:
+    @function_tool(strict_mode=True)
+    async def inspect_transaction(
+        ctx: ToolContext[Any],
+        transaction: WireTransaction,
+        payer: Address,
+        source_token_account: Address,
+        destination_token_account: Address,
+        mint: Mint,
+        amount: BaseUnits,
+        decimals: Decimals,
+    ) -> str:
+        """Check a Solana wire transaction against the payment it declares and this agent's TSIX policy.
+
+        Call it before anyone signs the transaction. Returns verdict allow or deny with reason codes.
+        Read-only: it never signs or sends. allow is a pre-check; the on-chain program enforces the
+        policy again.
+
+        Args:
+            transaction: Wire transaction in standard base64.
+            payer: Fee payer; for a Swig payment, the agent's Swig role authority.
+            source_token_account: Token account the transfer debits.
+            destination_token_account: Token account the transfer credits.
+            mint: Token mint of the transfer.
+            amount: Integer amount in the mint's base units, as a decimal string.
+            decimals: Decimals of the mint.
+        """
+        intent = {
+            "payer": payer,
+            "source_token_account": source_token_account,
+            "destination_token_account": destination_token_account,
+            "mint": mint,
+            "amount": amount,
+            "decimals": decimals,
+        }
+        _reject_unknown_arguments(ctx, {"transaction", *intent})
+        try:
+            return json.dumps(await inspect_agent_transaction(agent, transaction, intent))
+        except AgentInspectionError as error:
+            return str(error)
+        except (TypeError, ValueError):
+            return "The tool arguments are invalid."
+
+    return inspect_transaction
+
+
 def payment_tools(
     client: AuthenticatedClient,
     *,
@@ -103,9 +156,11 @@ def payment_tools(
 ) -> list[FunctionTool]:
     """Return TSIX tools for an Agent. Payment request creation needs an explicit policy.
 
-    ``get_budget`` is added only when ``agent`` is set; it reads that agent's own budget.
+    ``get_budget`` and ``inspect_transaction`` are added only when ``agent`` is set; they read that
+    agent's own budget and check a wire transaction against its declared payment and policy. Neither
+    signs nor sends a transaction.
     """
-    extra = [] if agent is None else [_budget_tool(agent)]
+    extra = [] if agent is None else [_budget_tool(agent), _inspect_tool(agent)]
 
     @function_tool(strict_mode=True)
     async def get_payment_status(ctx: ToolContext[Any], intent_id: IntentId) -> str:
