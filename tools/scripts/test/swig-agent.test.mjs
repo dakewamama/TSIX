@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
   agentActions,
@@ -30,6 +30,10 @@ const WALLET = "BMPdnk8cGwDtb8UVazJYCNbeMSKBXXzCjyAWaZouXw9f";
 const AUTHORITY = "Cv4f6PkTqzi3BRdRLaCWzwna3fjBsmUmoxzxUkd79ZLw";
 const REQUEST_KEY = "FtJoB8LgFU4fEAnWVBk3GTB4sZtoRqFgbUWdgVkfDDFD";
 const TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
+
+// Windows-style drive fixtures, resolved so they are absolute on POSIX as well.
+const DRIVE_ROOT = resolve("D:/");
+const REPO = join(DRIVE_ROOT, "repo");
 
 test("clusters: devnet, surfpool and loopback resolve; mainnet is refused by URL and by genesis", () => {
   assert.deepEqual(resolveSwigCluster(), { name: "devnet", url: "https://api.devnet.solana.com" });
@@ -120,11 +124,10 @@ test("a record is reused only for the same cluster, agent, mint, limit and keys"
 });
 
 test("request keys stay outside the repository or under .keys/", () => {
-  const repo = join("D:", "repo");
-  assert.equal(checkRequestKeyPath(join(repo, ".keys", "devnet", "k.b64"), repo), join(repo, ".keys", "devnet", "k.b64"));
-  assert.equal(checkRequestKeyPath(join("D:", "secrets", "k.b64"), repo), join("D:", "secrets", "k.b64"));
-  assert.throws(() => checkRequestKeyPath(join(repo, "deploy", "k.b64"), repo), /inside the repository/);
-  assert.throws(() => checkRequestKeyPath(join(repo, "k.b64"), repo), /inside the repository/);
+  assert.equal(checkRequestKeyPath(join(REPO, ".keys", "devnet", "k.b64"), REPO), join(REPO, ".keys", "devnet", "k.b64"));
+  assert.equal(checkRequestKeyPath(join(DRIVE_ROOT, "secrets", "k.b64"), REPO), join(DRIVE_ROOT, "secrets", "k.b64"));
+  assert.throws(() => checkRequestKeyPath(join(REPO, "deploy", "k.b64"), REPO), /inside the repository/);
+  assert.throws(() => checkRequestKeyPath(join(REPO, "k.b64"), REPO), /inside the repository/);
 });
 
 test("registration and environment lines carry public values only", () => {
@@ -157,24 +160,23 @@ test("the record lists fields in a fixed order", () => {
 });
 
 test("keys dir stays under .keys/ or outside the repository; the record stays in deploy/<cluster>/", () => {
-  const repo = join("D:", "repo");
-  assert.equal(checkKeysDir(join(repo, ".keys", "devnet"), repo), join(repo, ".keys", "devnet"));
-  assert.equal(checkKeysDir(join("D:", "secrets"), repo), join("D:", "secrets"));
-  assert.equal(checkKeysDir(join("D:", "repo-other", "keys"), repo), join("D:", "repo-other", "keys"));
-  assert.throws(() => checkKeysDir(repo, repo), /--keys-dir .* is inside the repository/);
-  assert.throws(() => checkKeysDir(join(repo, "deploy", "devnet"), repo), /--keys-dir .* is inside the repository/);
-  assert.throws(() => checkKeysDir(join(repo, ".keys-public"), repo), /inside the repository/);
+  assert.equal(checkKeysDir(join(REPO, ".keys", "devnet"), REPO), join(REPO, ".keys", "devnet"));
+  assert.equal(checkKeysDir(join(DRIVE_ROOT, "secrets"), REPO), join(DRIVE_ROOT, "secrets"));
+  assert.equal(checkKeysDir(join(DRIVE_ROOT, "repo-other", "keys"), REPO), join(DRIVE_ROOT, "repo-other", "keys"));
+  assert.throws(() => checkKeysDir(REPO, REPO), /--keys-dir .* is inside the repository/);
+  assert.throws(() => checkKeysDir(join(REPO, "deploy", "devnet"), REPO), /--keys-dir .* is inside the repository/);
+  assert.throws(() => checkKeysDir(join(REPO, ".keys-public"), REPO), /inside the repository/);
 
-  const devnetRecord = join(repo, "deploy", "devnet", "swig-agent.json");
-  assert.equal(checkRecordPath(devnetRecord, repo, "devnet"), devnetRecord);
-  assert.equal(checkRecordPath(join(repo, "deploy", "devnet", "second.json"), repo, "devnet"), join(repo, "deploy", "devnet", "second.json"));
-  assert.throws(() => checkRecordPath(join(repo, "deploy", "devnet"), repo, "devnet"), /must be a \.json file inside deploy\/devnet\//);
-  assert.throws(() => checkRecordPath(join(repo, "deploy", "devnet", "notes.txt"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.throws(() => checkRecordPath(join(repo, "deploy", "localnet", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.throws(() => checkRecordPath(join(repo, ".keys", "devnet", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.throws(() => checkRecordPath(join("D:", "tmp", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.equal(checkRecordPath(join("D:", "tmp", "worker.json"), repo, "surfpool"), join("D:", "tmp", "worker.json"));
-  assert.throws(() => checkRecordPath(join(repo, "worker.json"), repo, "surfpool"), /inside deploy\/surfpool\//);
+  const devnetRecord = join(REPO, "deploy", "devnet", "swig-agent.json");
+  assert.equal(checkRecordPath(devnetRecord, REPO, "devnet"), devnetRecord);
+  assert.equal(checkRecordPath(join(REPO, "deploy", "devnet", "second.json"), REPO, "devnet"), join(REPO, "deploy", "devnet", "second.json"));
+  assert.throws(() => checkRecordPath(join(REPO, "deploy", "devnet"), REPO, "devnet"), /must be a \.json file inside deploy\/devnet\//);
+  assert.throws(() => checkRecordPath(join(REPO, "deploy", "devnet", "notes.txt"), REPO, "devnet"), /inside deploy\/devnet\//);
+  assert.throws(() => checkRecordPath(join(REPO, "deploy", "localnet", "swig-agent.json"), REPO, "devnet"), /inside deploy\/devnet\//);
+  assert.throws(() => checkRecordPath(join(REPO, ".keys", "devnet", "swig-agent.json"), REPO, "devnet"), /inside deploy\/devnet\//);
+  assert.throws(() => checkRecordPath(join(DRIVE_ROOT, "tmp", "swig-agent.json"), REPO, "devnet"), /inside deploy\/devnet\//);
+  assert.equal(checkRecordPath(join(DRIVE_ROOT, "tmp", "worker.json"), REPO, "surfpool"), join(DRIVE_ROOT, "tmp", "worker.json"));
+  assert.throws(() => checkRecordPath(join(REPO, "worker.json"), REPO, "surfpool"), /inside deploy\/surfpool\//);
 });
 
 test("step planning resumes a pending record on the same Swig and funds only the shortfall", () => {
