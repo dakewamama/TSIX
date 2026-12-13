@@ -49,7 +49,7 @@ After every payment it asserts that a failed transaction created no receipt and 
 
 `mise run demo` (`tools/scripts/e2e-localnet.mjs`) runs the built program on a throwaway `solana-test-validator` and drives it only through `apps/capstone-cli`: one registration, one co-signed payment verified against its receipt and balances, then one refused attempt for REQ-03 and REQ-07 to REQ-15, each matched to its named program error, and a final check that no refusal moved tokens. CI runs it after the program build. Latest recorded run: [`demo-localnet.md`](demo-localnet.md).
 
-REQ-01, REQ-05 and REQ-06 (missing signatures) and REQ-04 (duplicate registration) are not reachable through the CLI, which always collects both signatures and skips an existing registration; the LiteSVM tests above prove them.
+REQ-01, REQ-05 and REQ-06 (missing signatures) are not reachable through the CLI, which always collects both signatures; the LiteSVM tests above prove them. REQ-04 (duplicate registration) is skipped by default and reachable with `--force` (covered by `mise run test:devnet` below).
 
 ## Devnet evidence
 

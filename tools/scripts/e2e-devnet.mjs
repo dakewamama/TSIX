@@ -9,10 +9,10 @@
 // lamports of fees. The script passes key paths to apps/capstone-cli and never
 // opens them. Mainnet is refused.
 //
-// The LiteSVM suite remains the complete requirement suite. Four constraints
-// (REQ-01, REQ-04 duplicate registration is covered here, REQ-05, REQ-06) are
-// signature checks that cannot be expressed through a signed devnet
-// transaction; `programs/tsix_agent_payments/tests/requirements.rs` proves them.
+// The LiteSVM suite remains the complete requirement suite. Three constraints
+// (REQ-01, REQ-05, REQ-06) are missing-signature checks that cannot be
+// expressed through a signed devnet transaction;
+// `programs/tsix_agent_payments/tests/requirements.rs` proves them.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -206,7 +206,10 @@ async function main() {
   const payWith = (overrides = {}) => {
     const merged = { ...terms, ...overrides };
     const args = ["pay"];
-    for (const [flag, value] of Object.entries(merged)) if (value !== undefined) args.push(flag, value);
+    for (const [flag, value] of Object.entries(merged)) {
+      if (flag.includes("=")) args.push(flag);
+      else if (value !== undefined) args.push(flag, value);
+    }
     return cli(args);
   };
 
