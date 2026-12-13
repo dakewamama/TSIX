@@ -73,7 +73,7 @@ The Lean 4 proofs establish properties of the abstract state machine only. End-t
 3. **Legacy SPL Token program**: faithful execution of `transfer_checked` under `TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`, balance updates, and rejection of `u64` balance overflow.
 4. **Validator Clock sysvar**: availability and accuracy of `Clock::get()?.unix_timestamp`. Safety invariants hold even under arbitrary clock skew, but timely permissionless expiry cleanup requires validator clocks to advance.
 5. **Key custody**: physical and operational security of owner and agent private keys.
-6. **Lean-to-Rust correspondence**: the pure Rust accounting engine in `crates/spending_engine/` is a structural 1:1 mirror validated by unit tests and randomized stateful fuzzing, not mechanically extracted via Charon or Aeneas.
+6. **Lean-to-Rust correspondence**: the pure Rust accounting engine in `crates/spending_engine/` is a structural 1:1 mirror validated by unit tests, randomized stateful fuzzing, and step-by-step differential tests against the compiled Lean evaluator (`spending_authority_eval`), not mechanically extracted via Charon or Aeneas.
 7. **Off-chain RPC and indexing infrastructure**: transaction submission, confirmation tracking, and audit indexing.
 
 ## What Is Not Promised

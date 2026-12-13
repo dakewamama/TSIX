@@ -98,10 +98,14 @@ const expectedIds = new Set(["RT-07"]);
 for (let i = 1; i <= 49; i++) {
   expectedIds.add(`REQ-${String(i).padStart(2, "0")}`);
 }
+for (let i = 1; i <= 5; i++) {
+  expectedIds.add(`RS-10-${String(i).padStart(2, "0")}`);
+}
 
 const declaredTheorems = new Set([
   ...extractDeclaredTheorems(readUtf8("SpendingAuthority/Proofs.lean")),
   ...extractDeclaredTheorems(readUtf8("SpendingAuthority/Witness.lean")),
+  ...extractDeclaredTheorems(readUtf8("SpendingAuthority/RS10SharedExposure.lean")),
 ]);
 const verdictTheorems = extractVerdictTheorems(readUtf8("SpendingAuthority/Verdict.lean"));
 const rustTests = extractRustTests(rustTestsDir);
@@ -170,7 +174,7 @@ for (const entry of ledger.properties) {
       fail(`${id}: invalid theorem name ${JSON.stringify(thm)}`);
     }
     if (!declaredTheorems.has(thm)) {
-      fail(`${id}: theorem '${thm}' not found in Proofs.lean or Witness.lean`);
+      fail(`${id}: theorem '${thm}' not found in Proofs.lean, Witness.lean, or RS10SharedExposure.lean`);
     }
     if (!verdictTheorems.has(thm)) {
       fail(`${id}: theorem '${thm}' is not audited in Verdict.lean`);
@@ -194,6 +198,12 @@ for (const entry of ledger.properties) {
 for (const id of expectedIds) {
   if (!seenIds.has(id)) {
     fail(`missing required entry id: ${id}`);
+  }
+}
+
+for (const thm of verdictTheorems) {
+  if (!referencedTheorems.has(thm)) {
+    fail(`theorem '${thm}' is audited in Verdict.lean but not referenced in properties.json`);
   }
 }
 

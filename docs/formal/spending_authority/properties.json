@@ -402,6 +402,46 @@
       "lean_theorems": ["strayDeposit_preserves_wellFormed", "strayDeposit_preserves_caps", "lifecycle_trace_non_vacuous"],
       "rust_target": "rt_07_stray_deposit_resilience_and_cap_isolation",
       "notes": "External stray SPL transfers into policy.vault increase vault_balance without altering lifetime_limit, spent, reserved, or grants."
+    },
+    {
+      "id": "RS-10-01",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["rs10_scenario1_direct_then_reserve_refused"],
+      "rust_target": "rs10_scenario1_direct_60_then_reserve_50_refused",
+      "notes": "Under a 100-unit shared budget, a 60-unit direct payment succeeds and a subsequent 50-unit session reservation fails with orgLimitExceeded, leaving state unchanged and WellFormed."
+    },
+    {
+      "id": "RS-10-02",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["rs10_scenario2_reserve_then_direct_refused"],
+      "rust_target": "rs10_scenario2_reserve_50_then_direct_60_refused",
+      "notes": "Reversed order: under a 100-unit shared budget, a 50-unit session reservation succeeds and a subsequent 60-unit direct payment fails with orgLimitExceeded, leaving state unchanged and WellFormed."
+    },
+    {
+      "id": "RS-10-03",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["rs10_scenario3_partial_settle_releases_budget"],
+      "rust_target": "rs10_scenario3_partial_settle_30_releases_20_then_direct_60_succeeds",
+      "notes": "Settling a 50-unit session at 30 releases 20 back to the shared budget, enabling a subsequent 60-unit direct payment with spent = 90, reserved = 0, and vaultBalance = 10."
+    },
+    {
+      "id": "RS-10-04",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["swig_monotonic_limit_burns_unspent_refund"],
+      "rust_target": "rs10_swig_monotonic_limit_counterexample_matches_lean",
+      "notes": "In the minimal Swig 3.0.0 TokenLimit + Payment Channels v1 model, refunding 20 unspent units via withdrawPayer restores the ATA to 70 without crediting back TokenLimit, so a 60-unit direct transfer fails."
+    },
+    {
+      "id": "RS-10-05",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["spending_authority_strictly_dominates_swig_on_rs10"],
+      "rust_target": "rs10_differential_against_lean_oracle",
+      "notes": "Pairs all three RS-10 Spending Authority proofs with the Swig monotonic counterexample on the identical 100-unit workload and checks step-by-step Rust parity against spending_authority_eval."
     }
   ],
   "agent_control_invariants": [

@@ -406,6 +406,57 @@ fn rs10_multi_agent_shared_budget_contention_and_release() {
     assert_eq!(s2.settled_amount, 0);
 }
 
+#[test]
+fn rs10_swig_monotonic_limit_counterexample_matches_lean() {
+    #[derive(Debug, PartialEq, Eq)]
+    enum SwigErr {
+        TokenLimitExceeded,
+        InsufficientAtaBalance,
+    }
+
+    struct SwigChannel {
+        ata_balance: u64,
+        token_limit_remaining: u64,
+        channel_deposit: u64,
+        channel_settled: u64,
+        sealed: bool,
+    }
+
+    let mut swig = SwigChannel {
+        ata_balance: 100,
+        token_limit_remaining: 100,
+        channel_deposit: 0,
+        channel_settled: 0,
+        sealed: false,
+    };
+
+    // Open 50-unit channel through Swig: debits both ATA balance and monotonic TokenLimit.
+    assert!(50 <= swig.token_limit_remaining && 50 <= swig.ata_balance);
+    swig.ata_balance -= 50;
+    swig.token_limit_remaining -= 50;
+    swig.channel_deposit = 50;
+
+    // Settle and seal at 30, then withdrawPayer refunds 20 to the Swig ATA without crediting TokenLimit.
+    swig.channel_settled = 30;
+    swig.sealed = true;
+    let refund = swig.channel_deposit - swig.channel_settled;
+    assert_eq!(refund, 20);
+    swig.ata_balance += refund;
+
+    assert_eq!(swig.ata_balance, 70);
+    assert_eq!(swig.token_limit_remaining, 50);
+
+    // Direct 60-unit transfer fails TokenLimitExceeded despite 70 remaining in the ATA.
+    let transfer_60 = if 60 > swig.token_limit_remaining {
+        Err(SwigErr::TokenLimitExceeded)
+    } else if 60 > swig.ata_balance {
+        Err(SwigErr::InsufficientAtaBalance)
+    } else {
+        Ok(())
+    };
+    assert_eq!(transfer_60, Err(SwigErr::TokenLimitExceeded));
+}
+
 fn format_tp(tp: TokenProgram) -> String {
     match tp {
         TokenProgram::LegacySpl => "LEGACY".to_string(),

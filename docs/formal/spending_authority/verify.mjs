@@ -113,7 +113,7 @@ for (const match of axiomMatches) {
 }
 console.log(`[verify] Verdict axiom gate PASS (31/31 theorems, standard kernel axioms only)`);
 
-// Stage 2: Machine traceability ledger check (50/50 REQs across Lean + Rust).
+// Stage 2: Machine traceability ledger check (55/55 spending authority entries + 21 Agent Control invariants).
 const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");
 process.stdout.write(ledgerOut);
 
@@ -185,16 +185,35 @@ console.log("[verify] RS-10 shared exposure differential parity PASS (executed s
 run("cargo", ["test", "-p", "tsix_common"], repoRoot, "Rust baseline tsix_common check");
 
 // Stage 4: Ownership boundary, AGENTS drift, style hygiene, and commit message check.
+function resolveMergeBase() {
+  for (const ref of ["origin/main", "main"]) {
+    const res = spawnSync("git", ["merge-base", ref, "HEAD"], {
+      cwd: repoRoot,
+      env,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const sha = (res.stdout ?? "").trim();
+    if (res.status === 0 && sha.length > 0) {
+      return { ref, sha };
+    }
+  }
+  fail("could not resolve git merge-base against origin/main or main");
+}
+
+const { ref: baseRef, sha: baseSha } = resolveMergeBase();
+console.log(`[verify] Resolved base commit ${baseSha.slice(0, 7)} via merge-base(${baseRef}, HEAD)`);
+
 const programDiff = run(
   "git",
-  ["diff", "main", "--", "programs/"],
+  ["diff", baseSha, "--", "programs/"],
   repoRoot,
-  "Check programs/ untouched vs main"
+  `Check programs/ untouched vs ${baseRef} (${baseSha.slice(0, 7)})`
 );
 if (programDiff.trim().length > 0) {
-  fail("programs/ was modified relative to main");
+  fail(`programs/ was modified relative to ${baseRef} (${baseSha.slice(0, 7)})`);
 }
-console.log("[verify] Ownership boundary PASS (programs/ untouched vs main)");
+console.log(`[verify] Ownership boundary PASS (programs/ untouched vs ${baseRef})`);
 
 run("node", ["tools/scripts/check-agents-drift.mjs"], repoRoot, "AGENTS drift check");
 
@@ -219,7 +238,12 @@ console.log(`[verify] Style hygiene PASS (${checkedCount} files checked, 0 viola
 const { checkCommitMessage } = await import(
   join(repoRoot, ".claude", "hooks", "commit-msg-check.mjs")
 );
-const commitShas = run("git", ["rev-list", "main..HEAD"], repoRoot, "List branch commits")
+const commitShas = run(
+  "git",
+  ["rev-list", `${baseSha}..HEAD`],
+  repoRoot,
+  `List branch commits since ${baseSha.slice(0, 7)}`
+)
   .split("\n")
   .map((s) => s.trim())
   .filter(Boolean);
