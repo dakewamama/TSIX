@@ -334,3 +334,87 @@ test("get_budget reports an unavailable budget source with a fixed message", asy
   assert.equal(part.error.message, "Agent Control budget data is unavailable.");
   assert.ok(!seenByModel.includes(leaked));
 });
+async function startInspections(t, reply) {
+  const reads = [];
+  const agentControl = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    reads.push([request.method, request.url, Boolean(request.headers["x-tsix-signature"]), body ? JSON.parse(body) : undefined]);
+    const [status, payload] = reply(reads.length);
+    response.statusCode = status;
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify(payload));
+  }).listen(0, "127.0.0.1");
+  t.after(() => agentControl.close());
+  await once(agentControl, "listening");
+  const { privateKey } = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]);
+  const agent = { baseUrl: `http://127.0.0.1:${agentControl.address().port}`, organizationId: "acme", agentId: "worker", privateKey };
+  return { reads, agent };
+}
+
+const inspectInput = {
+  transaction: "Zml4dHVyZSB3aXJlIHRyYW5zYWN0aW9uIGJ5dGVz",
+  payer: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+  source_token_account: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+  destination_token_account: otherMint,
+  mint,
+  amount: "250",
+  decimals: 9,
+};
+
+test("inspect_transaction is offered only with an agent credential and returns the signed verdict", async (t) => {
+  const payments = await startPayments(t);
+  assert.ok(!("inspect_transaction" in tools(payments.baseUrl)));
+  const { reads, agent } = await startInspections(t, (call) => [200, call === 1
+    ? { organization_id: "acme", agent_id: "worker", verdict: "allow", reasons: [], as_of_slot: "77", note: leaked }
+    : { organization_id: "acme", agent_id: "worker", verdict: "deny", reasons: [{ code: "amount_mismatch", instruction: 2 }], as_of_slot: "78" }]);
+  const toolSet = tools(payments.baseUrl, { agent });
+  assert.deepEqual(Object.keys(toolSet), ["get_payment_status", "get_budget", "inspect_transaction", "create_payment_intent"]);
+  const allowed = await callAsModel(toolSet, "inspect_transaction", inspectInput);
+  assert.equal(allowed.part.type, "tool-result");
+  assert.deepEqual(allowed.part.output, { organization_id: "acme", agent_id: "worker", verdict: "allow", reasons: [], as_of_slot: "77" });
+  assert.ok(!allowed.seenByModel.includes(leaked));
+  const denied = await callAsModel(toolSet, "inspect_transaction", { ...inspectInput, amount: "251" });
+  assert.deepEqual(denied.part.output, {
+    organization_id: "acme",
+    agent_id: "worker",
+    verdict: "deny",
+    reasons: [{ code: "amount_mismatch", instruction: 2 }],
+    as_of_slot: "78",
+  });
+  const { transaction, ...intent } = inspectInput;
+  assert.deepEqual(reads, [
+    ["POST", "/v1/organizations/acme/agents/worker/inspections", true, { transaction, intent }],
+    ["POST", "/v1/organizations/acme/agents/worker/inspections", true, { transaction, intent: { ...intent, amount: "251" } }],
+  ]);
+  assert.deepEqual(payments.requests, []);
+});
+
+test("inspect_transaction refuses float amounts and malformed arguments before any request", async (t) => {
+  const payments = await startPayments(t);
+  const { reads, agent } = await startInspections(t, () => [500, { message: leaked }]);
+  const toolSet = tools(payments.baseUrl, { agent });
+  for (const input of [
+    { ...inspectInput, amount: 250 },
+    { ...inspectInput, amount: "2.5" },
+    { ...inspectInput, amount: "0" },
+    { ...inspectInput, mint: "USDC" },
+    { ...inspectInput, decimals: 6.5 },
+    { ...inspectInput, transaction: "not base64!" },
+    { ...inspectInput, agent_id: "other" },
+  ]) {
+    const { part } = await callAsModel(toolSet, "inspect_transaction", input);
+    assert.equal(part.type, "tool-error", JSON.stringify(input));
+  }
+  assert.deepEqual(reads, []);
+});
+
+test("inspect_transaction reports Agent Control errors with fixed messages", async (t) => {
+  const payments = await startPayments(t);
+  const { reads, agent } = await startInspections(t, () => [503, { message: leaked }]);
+  const { part, seenByModel } = await callAsModel(tools(payments.baseUrl, { agent }), "inspect_transaction", inspectInput);
+  assert.equal(part.type, "tool-error");
+  assert.equal(part.error.message, "Agent Control policy data is unavailable.");
+  assert.ok(!seenByModel.includes(leaked));
+  assert.equal(reads.length, 1);
+});

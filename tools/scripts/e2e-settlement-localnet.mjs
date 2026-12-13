@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { requireAgaveForSbpfV3 } from "./lib/agave.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(join(root, "apps/capstone-cli/package.json"));
@@ -130,6 +131,7 @@ try {
     ...[admin, merchant, payer, other].map((signer, index) =>
       genesis(`signer-${index}`, signer.address, system, Buffer.alloc(0))),
   ]);
+  requireAgaveForSbpfV3("solana-test-validator");
   validator = spawn("solana-test-validator", [
     "--quiet", "--bind-address", "127.0.0.1", "--ledger", join(dir, "ledger"),
     "--rpc-port", String(rpcPort), "--faucet-port", String(rpcPort + 2),

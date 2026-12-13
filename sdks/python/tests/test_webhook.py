@@ -49,3 +49,17 @@ def test_enforces_key_and_header_format() -> None:
         verify_webhook(BODY, headers, "whsec_no")
     wrong = "whsec_" + base64.b64encode(bytes([18]) * 32).decode()
     assert not verify_webhook(BODY, headers, wrong)
+
+
+def test_verifies_the_standard_webhooks_vector_that_payments_core_signs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tsix._webhook.time.time_ns", lambda: 1614265330 * 1_000_000_000)
+    headers = {
+        "webhook-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+        "webhook-timestamp": "1614265330",
+        "webhook-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+    }
+    secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+    assert verify_webhook(b'{"test": 2432232314}', headers, secret) is True
+    assert verify_webhook(b'{"test": 2432232315}', headers, secret) is False

@@ -161,7 +161,7 @@ def test_get_budget_tool_is_added_only_with_an_agent_credential() -> None:
         return httpx.Response(200, json=BUDGET) if len(seen) == 1 else httpx.Response(503, text=LEAK)
 
     tools = {tool.name: tool for tool in payment_tools(payments, agent=credential(send))}
-    assert list(tools) == ["get_payment_status", "get_budget"]
+    assert list(tools) == ["get_payment_status", "get_budget", "inspect_transaction"]
     assert json.loads(invoke(tools["get_budget"], "{}")) == BUDGET
     assert invoke(tools["get_budget"], "{}") == "Agent Control budget data is unavailable."
     assert LEAK not in invoke(tools["get_budget"], '{"agent_id": "other"}')

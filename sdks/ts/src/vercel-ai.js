@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createPaymentIntent, getPaymentIntent } from "@tsix/sdk/payments";
 import { AgentBudgetError, agentCredential, readAgentBudget } from "./agent-budget.js";
+import { AgentInspectionError, inspectAgentTransaction } from "./agent-inspection.js";
 import { isSolanaAddress } from "./base58.js";
 import { Money } from "./index.js";
 
@@ -12,6 +13,8 @@ const MAX_REMEMBERED_KEYS = 1_000;
 const intentId = z.string().min(1).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const idempotencyKey = z.string().min(16).max(128).regex(/^[A-Za-z0-9_-]+$/);
 const amount = z.string().regex(/^[1-9][0-9]{0,19}$/);
+const address = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/).refine(isSolanaAddress);
+const base64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const paymentStatus = z.enum([
   "requires_payment", "processing", "requires_action", "succeeded", "expired",
   "canceled", "failed", "refund_pending", "refunded",
@@ -223,12 +226,39 @@ function getBudgetTool(credential, timeoutMs) {
   });
 }
 
+function inspectTransactionTool(credential, timeoutMs) {
+  const inputSchema = z.strictObject({
+    transaction: z.string().min(4).max(1644).regex(base64).describe("Wire transaction in standard base64"),
+    payer: address.describe("Fee payer; for a Swig payment, the agent's Swig role authority"),
+    source_token_account: address.describe("Token account the transfer debits"),
+    destination_token_account: address.describe("Token account the transfer credits"),
+    mint: address.describe("Token mint of the transfer"),
+    amount: amount.describe("Integer base units of the mint as a decimal string"),
+    decimals: z.number().int().min(0).max(255).describe("Decimals of the mint"),
+  });
+  return tool({
+    description: "Check a Solana wire transaction against the payment it declares and this agent's TSIX policy " +
+      "before anyone signs it. Returns verdict allow or deny with reason codes. Read-only: it never signs or sends. " +
+      "allow is a pre-check; the on-chain program enforces the policy again.",
+    inputSchema,
+    execute: async (input, { abortSignal } = {}) => {
+      const { transaction, ...intent } = parseInput(inputSchema, input);
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = abortSignal ? AbortSignal.any([abortSignal, timeout]) : timeout;
+      return inspectAgentTransaction(credential, { transaction, intent }, { signal }).catch((error) => {
+        throw new TsixToolError(error instanceof AgentInspectionError ? error.message : "Transaction inspection is unavailable.");
+      });
+    },
+  });
+}
+
 /**
  * Build Vercel AI SDK tools backed by the TSIX Payments API.
  * `get_payment_status` is always present. `create_payment_intent` is present only when
  * `paymentRequests` is set; the model can choose only the listed assets and destinations,
- * amounts up to each asset's limit, and must supply its own idempotency key. `get_budget` is present only when
- * `agent` is set; it reads that agent's own budget with a signed Agent Control request.
+ * amounts up to each asset's limit, and must supply its own idempotency key. `get_budget` and `inspect_transaction`
+ * are present only when `agent` is set; they read that agent's own budget and check a wire transaction against its
+ * declared payment and policy with signed Agent Control requests. Neither signs nor sends a transaction.
  * Tool errors carry fixed messages and never include upstream response bodies.
  * @param {{
  *   baseUrl: string,
@@ -251,7 +281,11 @@ export function createTsixTools(options) {
     timeoutMs: checkTimeout(options?.timeoutMs),
   };
   const tools = { get_payment_status: getPaymentStatusTool(connection) };
-  if (options.agent !== undefined) tools.get_budget = getBudgetTool(agentCredential(options.agent), connection.timeoutMs);
+  if (options.agent !== undefined) {
+    const credential = agentCredential(options.agent);
+    tools.get_budget = getBudgetTool(credential, connection.timeoutMs);
+    tools.inspect_transaction = inspectTransactionTool(credential, connection.timeoutMs);
+  }
   if (options.paymentRequests === undefined) return tools;
   return { ...tools, create_payment_intent: createPaymentIntentTool(connection, paymentRequestPolicy(options.paymentRequests)) };
 }

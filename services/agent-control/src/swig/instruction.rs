@@ -279,6 +279,108 @@ fn account_index(index: usize) -> Result<u8, EncodeError> {
     u8::try_from(index).map_err(|_| EncodeError::AccountIndexOutOfRange { index })
 }
 
+/// One inner instruction of a `SignV2`, with every index pointing into the `SignV2` account list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompactInstruction {
+    pub program_index: u8,
+    pub accounts: Vec<u8>,
+    pub data: Vec<u8>,
+}
+
+/// A decoded `SignV2` for an Ed25519 role.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignV2 {
+    pub role_id: u32,
+    pub instructions: Vec<CompactInstruction>,
+    /// Index of the signing authority in the `SignV2` account list.
+    pub authority_index: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignV2DecodeError {
+    /// The data does not start with the `SignV2` discriminator.
+    NotSignV2 { discriminator: Option<u16> },
+    /// The lengths do not account for every byte, or the authority payload is not one index.
+    Malformed,
+}
+
+/// Decodes the data [`sign_v2`] writes, and nothing else: the payload must be consumed exactly and
+/// be followed by a one-byte Ed25519 authority index.
+pub fn decode_sign_v2(data: &[u8]) -> Result<SignV2, SignV2DecodeError> {
+    let discriminator = data
+        .get(..2)
+        .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]));
+    if discriminator != Some(SIGN_V2) {
+        return Err(SignV2DecodeError::NotSignV2 { discriminator });
+    }
+    let mut reader = CompactReader { data, offset: 2 };
+    let payload_len = usize::from(reader.u16()?);
+    let role_id = reader.u32()?;
+    let payload_end = reader
+        .offset
+        .checked_add(payload_len)
+        .ok_or(SignV2DecodeError::Malformed)?;
+
+    let count = reader.u8()?;
+    let mut instructions = Vec::with_capacity(usize::from(count));
+    for _ in 0..count {
+        let program_index = reader.u8()?;
+        let account_count = reader.u8()?;
+        let accounts = reader.take(usize::from(account_count))?.to_vec();
+        let data_len = reader.u16()?;
+        let data = reader.take(usize::from(data_len))?.to_vec();
+        instructions.push(CompactInstruction {
+            program_index,
+            accounts,
+            data,
+        });
+    }
+    if reader.offset != payload_end {
+        return Err(SignV2DecodeError::Malformed);
+    }
+    let authority_index = reader.u8()?;
+    if reader.offset != data.len() {
+        return Err(SignV2DecodeError::Malformed);
+    }
+    Ok(SignV2 {
+        role_id,
+        instructions,
+        authority_index,
+    })
+}
+
+struct CompactReader<'a> {
+    data: &'a [u8],
+    offset: usize,
+}
+
+impl CompactReader<'_> {
+    fn take(&mut self, len: usize) -> Result<&[u8], SignV2DecodeError> {
+        let end = self
+            .offset
+            .checked_add(len)
+            .filter(|end| *end <= self.data.len())
+            .ok_or(SignV2DecodeError::Malformed)?;
+        let bytes = &self.data[self.offset..end];
+        self.offset = end;
+        Ok(bytes)
+    }
+
+    fn u8(&mut self) -> Result<u8, SignV2DecodeError> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, SignV2DecodeError> {
+        let bytes = self.take(2)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn u32(&mut self) -> Result<u32, SignV2DecodeError> {
+        let bytes = self.take(4)?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+}
+
 // Account indices of the acting authority in each instruction's meta list.
 const AUTHORITY_INDEX_ADD: u8 = 3;
 const AUTHORITY_INDEX_REMOVE: u8 = 3;
@@ -389,6 +491,88 @@ mod tests {
         assert_eq!(instruction.accounts.len(), 7);
         assert!(instruction.accounts[2].is_signer);
         assert_eq!(instruction.accounts[3].pubkey, key(TOKEN_PROGRAM));
+    }
+
+    #[test]
+    fn decode_sign_v2_inverts_the_reference_fixture() {
+        let data = hex("0b00130002000000010304040506010a000c801d2c04000000000602");
+        assert_eq!(
+            decode_sign_v2(&data),
+            Ok(SignV2 {
+                role_id: 2,
+                instructions: vec![CompactInstruction {
+                    program_index: 3,
+                    accounts: vec![4, 5, 6, 1],
+                    data: hex("0c801d2c040000000006"),
+                }],
+                authority_index: 2,
+            })
+        );
+    }
+
+    #[test]
+    fn decode_sign_v2_round_trips_several_inner_instructions() {
+        let (swig, wallet, authority) = swig_wallet_authority();
+        let inner = vec![
+            token_instruction(vec![AccountMeta::writable(unique_key(1))], vec![1, 2, 3]),
+            Instruction {
+                program_id: unique_key(2),
+                accounts: vec![AccountMeta::readonly(wallet), AccountMeta::readonly(swig)],
+                data: Vec::new(),
+            },
+        ];
+        let encoded = sign_v2(swig, wallet, authority, 7, &inner).expect("encode");
+        let decoded = decode_sign_v2(&encoded.data).expect("decode");
+        assert_eq!(decoded.role_id, 7);
+        assert_eq!(decoded.authority_index, AUTHORITY_INDEX_SIGN);
+        assert_eq!(decoded.instructions.len(), 2);
+        for (compact, original) in decoded.instructions.iter().zip(&inner) {
+            let account = |index: &u8| encoded.accounts[usize::from(*index)].pubkey;
+            assert_eq!(account(&compact.program_index), original.program_id);
+            let keys: Vec<Pubkey> = compact.accounts.iter().map(account).collect();
+            let expected: Vec<Pubkey> = original.accounts.iter().map(|m| m.pubkey).collect();
+            assert_eq!(keys, expected);
+            assert_eq!(compact.data, original.data);
+        }
+    }
+
+    #[test]
+    fn decode_sign_v2_rejects_other_instructions_and_bad_lengths() {
+        let data = hex("0b00130002000000010304040506010a000c801d2c04000000000602");
+        let with = |edit: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = data.clone();
+            edit(&mut bytes);
+            decode_sign_v2(&bytes)
+        };
+        let malformed = Err(SignV2DecodeError::Malformed);
+        assert_eq!(
+            decode_sign_v2(&[]),
+            Err(SignV2DecodeError::NotSignV2 {
+                discriminator: None
+            })
+        );
+        assert_eq!(
+            with(&|d| d[0] = 1),
+            Err(SignV2DecodeError::NotSignV2 {
+                discriminator: Some(1)
+            })
+        );
+        assert_eq!(with(&|d| d[2] += 1), malformed, "payload length too long");
+        assert_eq!(with(&|d| d[2] -= 1), malformed, "payload length too short");
+        assert_eq!(
+            with(&|d| d.push(2)),
+            malformed,
+            "two-byte authority payload"
+        );
+        assert_eq!(
+            with(&|d| d.truncate(d.len() - 1)),
+            malformed,
+            "no authority"
+        );
+        assert_eq!(with(&|d| d[8] = 2), malformed, "count past payload");
+        for len in 0..data.len() {
+            assert!(decode_sign_v2(&data[..len]).is_err(), "truncated to {len}");
+        }
     }
 
     fn swig_wallet_authority() -> (Pubkey, Pubkey, Pubkey) {

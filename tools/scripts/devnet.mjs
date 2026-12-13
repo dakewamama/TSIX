@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { requireAgaveForSbpfV3 } from "./lib/agave.mjs";
 import {
   DECIMALS,
   formatTokenAmount,
@@ -25,8 +26,8 @@ import {
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROGRAM = "tsix_agent_payments";
-const PLATFORM_TOOLS = "v1.52";
-const SBPF_ARCH = "v0";
+const PLATFORM_TOOLS = "v1.56";
+const SBPF_ARCH = "v3";
 const SMOKE_AMOUNT = "1000000";
 
 const { values: opts } = parseArgs({
@@ -122,6 +123,7 @@ async function confirmHuman() {
 
 async function main() {
   step(`cluster ${cluster.name} (${cluster.url})`);
+  requireAgaveForSbpfV3("solana");
   await confirmHuman();
   const signerUri = /^(usb|prompt):\/\//.test(opts.wallet);
   if (!signerUri && !existsSync(opts.wallet)) throw new Error(`wallet ${opts.wallet} not found (pass --wallet)`);

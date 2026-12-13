@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { GetAgentBudgetData, GetAgentBudgetErrors, GetAgentBudgetResponses, GetAgentIdentityData, GetAgentIdentityErrors, GetAgentIdentityResponses, GetHealthData, GetHealthResponses, GetOpenApiData, GetOpenApiResponses, RegisterAgentData, RegisterAgentErrors, RegisterAgentResponses, RegisterOrganizationData, RegisterOrganizationErrors, RegisterOrganizationResponses } from './types.gen.js';
+import type { GetAgentBudgetData, GetAgentBudgetErrors, GetAgentBudgetResponses, GetAgentIdentityData, GetAgentIdentityErrors, GetAgentIdentityResponses, GetHealthData, GetHealthResponses, GetOpenApiData, GetOpenApiResponses, InspectTransactionData, InspectTransactionErrors, InspectTransactionResponses, RegisterAgentData, RegisterAgentErrors, RegisterAgentResponses, RegisterOrganizationData, RegisterOrganizationErrors, RegisterOrganizationResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -71,3 +71,17 @@ export const registerAgent = <ThrowOnError extends boolean = false>(options: Opt
  * Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
  */
 export const getAgentBudget = <ThrowOnError extends boolean = false>(options: Options<GetAgentBudgetData, ThrowOnError>): RequestResult<GetAgentBudgetResponses, GetAgentBudgetErrors, ThrowOnError> => (options.client ?? client).get<GetAgentBudgetResponses, GetAgentBudgetErrors, ThrowOnError>({ url: '/v1/organizations/{organization_id}/agents/{agent_id}/budget', ...options });
+
+/**
+ * Inspect a transaction before signing
+ *
+ * Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank's recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.
+ */
+export const inspectTransaction = <ThrowOnError extends boolean = false>(options: Options<InspectTransactionData, ThrowOnError>): RequestResult<InspectTransactionResponses, InspectTransactionErrors, ThrowOnError> => (options.client ?? client).post<InspectTransactionResponses, InspectTransactionErrors, ThrowOnError>({
+    url: '/v1/organizations/{organization_id}/agents/{agent_id}/inspections',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

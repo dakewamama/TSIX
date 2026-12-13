@@ -20,9 +20,9 @@ import (
 	"github.com/dakewamama/TSIX/services/payments-core/internal/telemetry"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
-	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 )
 
 func main() {
@@ -64,12 +64,24 @@ func run(ctx context.Context, args []string) error {
 	var keys merchants.Keys
 	var retries runPaymentOnce
 	var intentStore paymentIntents
+	var jobs *river.Client[pgx.Tx]
 	if db != nil {
-		jobs, err := river.NewClient(riverpgxv5.New(db), &river.Config{})
-		if err != nil {
-			return fmt.Errorf("configure job insertion: %w", err)
+		var box *webhooks.SecretBox
+		if encoded, configured := os.LookupEnv("PAYMENTS_CORE_WEBHOOK_ENCRYPTION_KEY"); configured {
+			var err error
+			if box, err = webhooks.NewSecretBox(encoded); err != nil {
+				return err
+			}
 		}
-		intentStore = paymentIntents{get: paymentsdb.New(db).GetStoredPaymentIntent, jobs: jobs}
+		var err error
+		jobs, err = newJobClient(db, box)
+		if err != nil {
+			return fmt.Errorf("configure jobs: %w", err)
+		}
+		intentStore = paymentIntents{get: paymentsdb.New(db).GetStoredPaymentIntent, jobs: jobs, db: db}
+		if box != nil {
+			intentStore.webhooks = webhooks.NewEndpoints(box, net.DefaultResolver)
+		}
 		keys = merchants.NewKeys(db)
 		store := idempotency.NewStore(db)
 		retries = store.Run
@@ -116,6 +128,13 @@ func run(ctx context.Context, args []string) error {
 			return fmt.Errorf("chain event inbox startup failed: %w", err)
 		}
 		mux.Post("/internal/chain-events", inbox.ServeHTTP)
+	}
+	if jobs != nil {
+		stopJobs, err := startJobs(ctx, db, jobs)
+		if err != nil {
+			return err
+		}
+		defer stopJobs()
 	}
 
 	listener, err := net.Listen("tcp", addr)

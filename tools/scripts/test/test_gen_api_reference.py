@@ -88,14 +88,15 @@ class ApiReferenceTests(unittest.TestCase):
         path = self.root / PAYMENTS
         contract = path.read_text(encoding="utf-8")
         contract = contract.replace(
-            "components:\n",
+            "\npaths:\n",
+            "\npaths:\n"
             "  /version:\n"
             "    get:\n"
             "      operationId: getVersion\n"
             "      responses:\n"
             "        '200':\n"
-            "          description: The service version\n"
-            "components:\n",
+            "          description: The service version\n",
+            1,
         )
         path.write_text(contract, encoding="utf-8")
         result = self.generate()

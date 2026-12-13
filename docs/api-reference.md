@@ -124,6 +124,75 @@ curl --request PUT http://localhost:8081/v1/organizations/example-org/agents/exa
 - `409` Agent ID already denotes a different identity
 - `503` Registry is unavailable
 
+### `/v1/organizations/{organization_id}/agents/{agent_id}/budget`
+
+#### `GET /v1/organizations/{organization_id}/agents/{agent_id}/budget`
+
+Read the authenticated agent budget
+
+Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
+
+**Required request headers**
+
+- `X-TSIX-Timestamp`
+- `X-TSIX-Nonce`
+- `X-TSIX-Signature`
+
+```sh
+curl --request GET http://localhost:8081/v1/organizations/example-org/agents/example-agent/budget \
+  --header 'X-TSIX-Timestamp: YOUR_UNIX_TIMESTAMP_SECONDS' \
+  --header 'X-TSIX-Nonce: YOUR_FRESH_NONCE' \
+  --header 'X-TSIX-Signature: YOUR_BASE58_SIGNATURE'
+```
+
+**Responses**
+
+- `200` Agent budget
+- `401` Invalid, expired or replayed authentication
+- `404` No budget is configured for this agent
+- `503` Registry or budget source is unavailable
+
+### `/v1/organizations/{organization_id}/agents/{agent_id}/inspections`
+
+#### `POST /v1/organizations/{organization_id}/agents/{agent_id}/inspections`
+
+Inspect a transaction before signing
+
+Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank's recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.
+
+**Required request headers**
+
+- `X-TSIX-Timestamp`
+- `X-TSIX-Nonce`
+- `X-TSIX-Signature`
+
+```sh
+curl --request POST http://localhost:8081/v1/organizations/example-org/agents/example-agent/inspections \
+  --header 'X-TSIX-Timestamp: YOUR_UNIX_TIMESTAMP_SECONDS' \
+  --header 'X-TSIX-Nonce: YOUR_FRESH_NONCE' \
+  --header 'X-TSIX-Signature: YOUR_BASE58_SIGNATURE' \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "transaction": "YOUR_BASE64_WIRE_TRANSACTION",
+  "intent": {
+    "payer": "YOUR_BASE58_PAYER_ADDRESS",
+    "source_token_account": "YOUR_BASE58_SOURCE_TOKEN_ACCOUNT",
+    "destination_token_account": "YOUR_BASE58_DESTINATION_TOKEN_ACCOUNT",
+    "mint": "YOUR_BASE58_MINT_ADDRESS",
+    "amount": "1000000",
+    "decimals": 6
+  }
+}'
+```
+
+**Responses**
+
+- `200` Inspection verdict
+- `400` Malformed request or undecodable transaction
+- `401` Invalid, expired or replayed authentication
+- `404` No policy is configured for this agent
+- `503` Registry, policy source or simulation RPC is unavailable
+
 ## TSIX Payments API
 
 Payments Core health probes and payment intent operations.
@@ -231,4 +300,180 @@ curl --request GET http://localhost:8080/v1/payment_intents/YOUR_PAYMENT_INTENT_
 - `404` The intent could not be found for the authenticated organization.
 - `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
 - `501` Payment intent operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints`
+
+#### `POST /v1/webhook_endpoints`
+
+Register a webhook endpoint
+
+Requires webhooks:write. The endpoint receives every event of the authenticated organization and key mode, signed with Standard Webhooks v1 headers. The URL must use https and resolve only to public addresses. Read the signing secret with getWebhookEndpointSecret.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_endpoints \
+  --header 'Idempotency-Key: example-endpoint-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY' \
+  --header 'Content-Type: application/json' \
+  --data '{
+  "url": "https://YOUR_PUBLIC_HOST/webhooks/tsix",
+  "description": "Order service"
+}'
+```
+
+**Responses**
+
+- `201` Registered endpoint.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `409` A request with this idempotency key is still in progress.
+- `413` The request body exceeds 8 KiB.
+- `422` The URL is not an https URL that resolves only to public addresses, or the idempotency key was reused with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+#### `GET /v1/webhook_endpoints`
+
+List webhook endpoints
+
+Requires webhooks:read. Returns enabled and disabled endpoints of the authenticated organization and key mode.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` Registered endpoints, oldest first.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/secret`
+
+#### `GET /v1/webhook_endpoints/{endpoint_id}/secret`
+
+Read an endpoint signing secret
+
+Requires webhooks:write. Returns the whsec_ secret that verifies this endpoint's deliveries.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/secret \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` The signing secret.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/disable`
+
+#### `POST /v1/webhook_endpoints/{endpoint_id}/disable`
+
+Disable a webhook endpoint
+
+Requires webhooks:write. A disabled endpoint receives no new events, and its pending deliveries fail without another attempt.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/disable \
+  --header 'Idempotency-Key: example-disable-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` The disabled endpoint.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `409` A request with this idempotency key is still in progress.
+- `422` The idempotency key was used with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_endpoints/{endpoint_id}/deliveries`
+
+#### `GET /v1/webhook_endpoints/{endpoint_id}/deliveries`
+
+List recent deliveries to an endpoint
+
+Requires webhooks:read. Returns the 100 most recent deliveries, newest first, including failed deliveries that exhausted their retries.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+```sh
+curl --request GET http://localhost:8080/v1/webhook_endpoints/YOUR_WEBHOOK_ENDPOINT_ID/deliveries \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `200` Recent deliveries.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
+- `503` Merchant authentication is unavailable.
+
+### `/v1/webhook_deliveries/{delivery_id}/replay`
+
+#### `POST /v1/webhook_deliveries/{delivery_id}/replay`
+
+Replay a completed delivery
+
+Requires webhooks:write. Sends the same body with the same webhook-id again as a new delivery with its own retries. A replay is outside the per-object order, so consumers deduplicate on webhook-id.
+
+Bearer token required (`MerchantKey`, via `Authorization`). Payments Core merchant API key.
+
+**Required request headers**
+
+- `Idempotency-Key`
+
+```sh
+curl --request POST http://localhost:8080/v1/webhook_deliveries/YOUR_WEBHOOK_DELIVERY_ID/replay \
+  --header 'Idempotency-Key: example-replay-001' \
+  --header 'Authorization: Bearer YOUR_MERCHANT_API_KEY'
+```
+
+**Responses**
+
+- `202` The replay delivery, queued for sending.
+- `400` The request could not be parsed.
+- `401` The API key is missing or invalid.
+- `403` The API key does not permit the operation.
+- `404` The endpoint or delivery could not be found for the authenticated organization and key mode.
+- `409` The delivery is still pending, a replay of the same event is still pending, its endpoint is disabled, or a request with this idempotency key is in progress.
+- `422` The idempotency key was used with a different request.
+- `429` The merchant exceeded its request rate for this key mode. Retry after the number of seconds in Retry-After.
+- `501` Webhook operations are unavailable in this deployment.
 - `503` Merchant authentication is unavailable.

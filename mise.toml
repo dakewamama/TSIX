@@ -3,13 +3,16 @@
 #
 # Externally managed (not installed by mise, checked by `mise run setup`):
 #   anchor-cli 1.2.2   -> avm install 1.2.2 && avm use 1.2.2
+#   solana-cli 4.5.0-rc.1 -> Agave release archive from release.anza.xyz, first on PATH;
+#                         deploys and local validators need it for SBPF V3 (ADR 0051)
+#   cargo-build-sbf 3.1.14 -> Agave 3.1.14 after it; the 4.5 release ships no cargo-build-sbf
 #   solana-cli 3.1.14  -> Agave release archive from github.com/anza-xyz/agave
 #                         (on Windows the agave-install-init installer needs admin
 #                         rights; extracting solana-release-x86_64-pc-windows-msvc.tar.bz2
 #                         and adding its bin to PATH does not)
 # Anchor 1.2.2 defaults to platform-tools v1.57 and SBPF v3, which target Agave 4.x.
-# With Agave 3.1.14 the program builds with platform-tools v1.52 and SBPF v0,
-# so build:program passes those flags explicitly.
+# Devnet (Agave 4.5) accepts only SBPF V3 deploys (ADR 0051), so the programs build
+# with platform-tools v1.56 and SBPF v3, passed explicitly by build:program.
 
 [tools]
 rust = "1.89.0"
@@ -23,11 +26,13 @@ uv = "0.10.6"
 # Agave must win over stale solana binaries that rustup's ~/.cargo/bin may hold.
 # First entry: official installer layout. Second: Windows archive layout (ADR 0009).
 _.path = [
+  "~/.local/share/solana/install/releases/4.5.0-rc.1/solana-release/bin",
+  "~/.local/share/solana/install/releases/3.1.14/solana-release/bin",
   "~/.local/share/solana/install/active_release/bin",
   "~/.local/share/agave/v3.1.14/solana-release/bin",
 ]
-TSIX_PLATFORM_TOOLS = "v1.52"
-TSIX_SBPF_ARCH = "v0"
+TSIX_PLATFORM_TOOLS = "v1.56"
+TSIX_SBPF_ARCH = "v3"
 
 [tasks.setup]
 description = "Check external toolchains, install dependencies and git hooks"
@@ -74,9 +79,17 @@ run = "node tools/scripts/devnet.mjs --url devnet"
 description = "Human only: same as deploy:devnet against a running solana-test-validator"
 run = "node tools/scripts/devnet.mjs --url localnet"
 
+[tasks."deploy:settlement"]
+description = "Human only: deploy tsix_payments, create its treasury, initialize its config and record (PP-01)"
+run = "node tools/scripts/settlement-devnet.mjs --url devnet"
+
 [tasks."deploy:mirrors"]
 description = "Human only: create the USDT and USDG mirror mints on devnet and record them (PP-04)"
 run = "node tools/scripts/mirror-mints.mjs --url devnet"
+
+[tasks."deploy:swig-agent"]
+description = "Human only: create and fund a Swig wallet with a spending limit for one agent on devnet and print the get_budget configuration (AP-04, AP-05)"
+run = "node tools/scripts/swig-agent-devnet.mjs --url devnet"
 
 [tasks."test:mirrors"]
 description = "PP-04: clone the mainnet USDT and USDG mints into a local validator and verify the mirror shape"
@@ -116,6 +129,10 @@ run = "uv run --all-packages pytest sdks/python"
 [tasks."test:ac03"]
 description = "AC-03 on-chain proof: Swig spending limit and revocation on a devnet fork (needs Surfpool)"
 run = "node tools/scripts/ac03-swig-enforcement.mjs"
+
+[tasks."test:ap04-budget"]
+description = "AP-04 rehearsal: Swig agent wallet, agent-control budget and MCP stdio get_budget on a devnet fork (needs Surfpool and a throwaway Postgres; pass --rpc and --database-url)"
+run = "node tools/scripts/ap04-budget-surfpool.mjs"
 
 [tasks."test:pp03"]
 description = "PP-03 on-chain proof: Solana Subscriptions collection and keeper fee on a devnet fork (needs Surfpool)"

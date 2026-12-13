@@ -2,7 +2,7 @@
 
 import { client } from './client.gen.js';
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client/index.js';
-import type { CreatePaymentIntentData, CreatePaymentIntentErrors, CreatePaymentIntentResponses, GetHealthData, GetHealthResponses, GetPaymentIntentData, GetPaymentIntentErrors, GetPaymentIntentResponses, GetReadinessData, GetReadinessErrors, GetReadinessResponses } from './types.gen.js';
+import type { CreatePaymentIntentData, CreatePaymentIntentErrors, CreatePaymentIntentResponses, CreateWebhookEndpointData, CreateWebhookEndpointErrors, CreateWebhookEndpointResponses, DisableWebhookEndpointData, DisableWebhookEndpointErrors, DisableWebhookEndpointResponses, GetHealthData, GetHealthResponses, GetPaymentIntentData, GetPaymentIntentErrors, GetPaymentIntentResponses, GetReadinessData, GetReadinessErrors, GetReadinessResponses, GetWebhookEndpointSecretData, GetWebhookEndpointSecretErrors, GetWebhookEndpointSecretResponses, ListWebhookDeliveriesData, ListWebhookDeliveriesErrors, ListWebhookDeliveriesResponses, ListWebhookEndpointsData, ListWebhookEndpointsErrors, ListWebhookEndpointsResponses, ReplayWebhookDeliveryData, ReplayWebhookDeliveryErrors, ReplayWebhookDeliveryResponses } from './types.gen.js';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -55,5 +55,75 @@ export const createPaymentIntent = <ThrowOnError extends boolean = false>(option
 export const getPaymentIntent = <ThrowOnError extends boolean = false>(options: Options<GetPaymentIntentData, ThrowOnError>): RequestResult<GetPaymentIntentResponses, GetPaymentIntentErrors, ThrowOnError> => (options.client ?? client).get<GetPaymentIntentResponses, GetPaymentIntentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v1/payment_intents/{intent_id}',
+    ...options
+});
+
+/**
+ * List webhook endpoints
+ *
+ * Requires webhooks:read. Returns enabled and disabled endpoints of the authenticated organization and key mode.
+ */
+export const listWebhookEndpoints = <ThrowOnError extends boolean = false>(options?: Options<ListWebhookEndpointsData, ThrowOnError>): RequestResult<ListWebhookEndpointsResponses, ListWebhookEndpointsErrors, ThrowOnError> => (options?.client ?? client).get<ListWebhookEndpointsResponses, ListWebhookEndpointsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_endpoints',
+    ...options
+});
+
+/**
+ * Register a webhook endpoint
+ *
+ * Requires webhooks:write. The endpoint receives every event of the authenticated organization and key mode, signed with Standard Webhooks v1 headers. The URL must use https and resolve only to public addresses. Read the signing secret with getWebhookEndpointSecret.
+ */
+export const createWebhookEndpoint = <ThrowOnError extends boolean = false>(options: Options<CreateWebhookEndpointData, ThrowOnError>): RequestResult<CreateWebhookEndpointResponses, CreateWebhookEndpointErrors, ThrowOnError> => (options.client ?? client).post<CreateWebhookEndpointResponses, CreateWebhookEndpointErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_endpoints',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Read an endpoint signing secret
+ *
+ * Requires webhooks:write. Returns the whsec_ secret that verifies this endpoint's deliveries.
+ */
+export const getWebhookEndpointSecret = <ThrowOnError extends boolean = false>(options: Options<GetWebhookEndpointSecretData, ThrowOnError>): RequestResult<GetWebhookEndpointSecretResponses, GetWebhookEndpointSecretErrors, ThrowOnError> => (options.client ?? client).get<GetWebhookEndpointSecretResponses, GetWebhookEndpointSecretErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_endpoints/{endpoint_id}/secret',
+    ...options
+});
+
+/**
+ * Disable a webhook endpoint
+ *
+ * Requires webhooks:write. A disabled endpoint receives no new events, and its pending deliveries fail without another attempt.
+ */
+export const disableWebhookEndpoint = <ThrowOnError extends boolean = false>(options: Options<DisableWebhookEndpointData, ThrowOnError>): RequestResult<DisableWebhookEndpointResponses, DisableWebhookEndpointErrors, ThrowOnError> => (options.client ?? client).post<DisableWebhookEndpointResponses, DisableWebhookEndpointErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_endpoints/{endpoint_id}/disable',
+    ...options
+});
+
+/**
+ * List recent deliveries to an endpoint
+ *
+ * Requires webhooks:read. Returns the 100 most recent deliveries, newest first, including failed deliveries that exhausted their retries.
+ */
+export const listWebhookDeliveries = <ThrowOnError extends boolean = false>(options: Options<ListWebhookDeliveriesData, ThrowOnError>): RequestResult<ListWebhookDeliveriesResponses, ListWebhookDeliveriesErrors, ThrowOnError> => (options.client ?? client).get<ListWebhookDeliveriesResponses, ListWebhookDeliveriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_endpoints/{endpoint_id}/deliveries',
+    ...options
+});
+
+/**
+ * Replay a completed delivery
+ *
+ * Requires webhooks:write. Sends the same body with the same webhook-id again as a new delivery with its own retries. A replay is outside the per-object order, so consumers deduplicate on webhook-id.
+ */
+export const replayWebhookDelivery = <ThrowOnError extends boolean = false>(options: Options<ReplayWebhookDeliveryData, ThrowOnError>): RequestResult<ReplayWebhookDeliveryResponses, ReplayWebhookDeliveryErrors, ThrowOnError> => (options.client ?? client).post<ReplayWebhookDeliveryResponses, ReplayWebhookDeliveryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/webhook_deliveries/{delivery_id}/replay',
     ...options
 });
