@@ -75,14 +75,27 @@ try {
 }
 
 async function rpc(method, params = []) {
-  const res = await fetch(cluster.url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  const body = await res.json();
-  if (body.error) throw new Error(`${method}: ${body.error.message}`);
-  return body.result;
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
+    try {
+      const res = await fetch(cluster.url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        lastError = new Error(`${method}: HTTP ${res.status}`);
+        continue;
+      }
+      const body = await res.json();
+      if (body.error) throw new Error(`${method}: ${body.error.message}`);
+      return body.result;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
 }
 
 const balance = async (account) =>
