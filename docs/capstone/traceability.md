@@ -54,3 +54,5 @@ REQ-01, REQ-05 and REQ-06 (missing signatures) and REQ-04 (duplicate registratio
 ## Devnet evidence
 
 Recorded by `mise run deploy:devnet` (CP-10, run by a human with their wallet) in [`devnet.md`](devnet.md): program ID, test mint, token accounts and, with `--smoke`, one successful payment.
+
+`mise run test:devnet` runs the deployed program through `apps/capstone-cli` and records [`devnet-tests.md`](devnet-tests.md): a fresh registration, a co-signed payment verified against the receipt and balances, and one refused attempt for REQ-03, REQ-04 and REQ-07 to REQ-15. REQ-02, REQ-16, REQ-17 and REQ-18 are checked there too. REQ-01, REQ-05 and REQ-06 stay LiteSVM-only because a signed devnet transaction cannot omit a required signature.
