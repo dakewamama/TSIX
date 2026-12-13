@@ -46,6 +46,12 @@ A Ledger is not visible inside WSL unless it is attached with `usbipd-win`, and 
 
 `mise run e2e:localnet` runs the program and `apps/capstone-cli` against a throwaway validator with generated keys: register, pay, then one refused attempt for each CLI-reachable refusal (REQ-03, REQ-07 to REQ-15). Build the program first (`mise run build:program`); the task only builds the clients. `solana-test-validator` needs symlink rights, so on Windows run it inside WSL with the Linux Agave CLI.
 
+## Devnet test suite
+
+`mise run test:devnet` runs the same checks against the deployed devnet program and the provisioned test mint, signs with `~/.config/solana/id.json` (or `--wallet`), and writes `docs/capstone/devnet-tests.md`. It needs a few thousand lamports of fees. It registers one fresh agent, creates one token account owned by an unregistered wallet for the wrong-owner refusals, and leaves them on devnet. It refuses mainnet and a wallet that does not match `deploy/devnet/capstone.json`, so the teammate who holds the deploy owner keypair must run it if that key is not on your machine.
+
+The LiteSVM suite stays the complete requirement suite: REQ-01, REQ-05 and REQ-06 are missing-signature checks that a signed devnet transaction cannot express.
+
 ## Run
 
 ```powershell
@@ -58,7 +64,7 @@ Localnet: start `solana-test-validator` and run `mise run deploy:localnet`. It a
 
 ## After a run
 
-Commit `programs/tsix_agent_payments/test-mint.toml`, `deploy/devnet/capstone.json` and `docs/capstone/devnet.md`. Never commit `.keys/`. Back up `.keys/devnet/` and the program keypair somewhere private; the mint keypair is not needed again once the mint exists, but the agent keypair signs every payment.
+Commit `programs/tsix_agent_payments/test-mint.toml`, `deploy/devnet/capstone.json`, `docs/capstone/devnet.md` and `docs/capstone/devnet-tests.md`. Never commit `.keys/`. Back up `.keys/devnet/` and the program keypair somewhere private; the mint keypair is not needed again once the mint exists, but the agent keypair signs every payment.
 
 ## Failure handling
 

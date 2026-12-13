@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { test } from "node:test";
 import {
   agentActions,
@@ -120,9 +121,9 @@ test("a record is reused only for the same cluster, agent, mint, limit and keys"
 });
 
 test("request keys stay outside the repository or under .keys/", () => {
-  const repo = join("D:", "repo");
+  const repo = resolve(tmpdir(), "tsix-repo");
   assert.equal(checkRequestKeyPath(join(repo, ".keys", "devnet", "k.b64"), repo), join(repo, ".keys", "devnet", "k.b64"));
-  assert.equal(checkRequestKeyPath(join("D:", "secrets", "k.b64"), repo), join("D:", "secrets", "k.b64"));
+  assert.equal(checkRequestKeyPath(join(tmpdir(), "tsix-secrets", "k.b64"), repo), join(tmpdir(), "tsix-secrets", "k.b64"));
   assert.throws(() => checkRequestKeyPath(join(repo, "deploy", "k.b64"), repo), /inside the repository/);
   assert.throws(() => checkRequestKeyPath(join(repo, "k.b64"), repo), /inside the repository/);
 });
@@ -157,10 +158,10 @@ test("the record lists fields in a fixed order", () => {
 });
 
 test("keys dir stays under .keys/ or outside the repository; the record stays in deploy/<cluster>/", () => {
-  const repo = join("D:", "repo");
+  const repo = resolve(tmpdir(), "tsix-repo");
   assert.equal(checkKeysDir(join(repo, ".keys", "devnet"), repo), join(repo, ".keys", "devnet"));
-  assert.equal(checkKeysDir(join("D:", "secrets"), repo), join("D:", "secrets"));
-  assert.equal(checkKeysDir(join("D:", "repo-other", "keys"), repo), join("D:", "repo-other", "keys"));
+  assert.equal(checkKeysDir(join(tmpdir(), "tsix-secrets"), repo), join(tmpdir(), "tsix-secrets"));
+  assert.equal(checkKeysDir(join(tmpdir(), "tsix-repo-other", "keys"), repo), join(tmpdir(), "tsix-repo-other", "keys"));
   assert.throws(() => checkKeysDir(repo, repo), /--keys-dir .* is inside the repository/);
   assert.throws(() => checkKeysDir(join(repo, "deploy", "devnet"), repo), /--keys-dir .* is inside the repository/);
   assert.throws(() => checkKeysDir(join(repo, ".keys-public"), repo), /inside the repository/);
@@ -172,8 +173,8 @@ test("keys dir stays under .keys/ or outside the repository; the record stays in
   assert.throws(() => checkRecordPath(join(repo, "deploy", "devnet", "notes.txt"), repo, "devnet"), /inside deploy\/devnet\//);
   assert.throws(() => checkRecordPath(join(repo, "deploy", "localnet", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
   assert.throws(() => checkRecordPath(join(repo, ".keys", "devnet", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.throws(() => checkRecordPath(join("D:", "tmp", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
-  assert.equal(checkRecordPath(join("D:", "tmp", "worker.json"), repo, "surfpool"), join("D:", "tmp", "worker.json"));
+  assert.throws(() => checkRecordPath(join(tmpdir(), "tsix-tmp", "swig-agent.json"), repo, "devnet"), /inside deploy\/devnet\//);
+  assert.equal(checkRecordPath(join(tmpdir(), "tsix-tmp", "worker.json"), repo, "surfpool"), join(tmpdir(), "tsix-tmp", "worker.json"));
   assert.throws(() => checkRecordPath(join(repo, "worker.json"), repo, "surfpool"), /inside deploy\/surfpool\//);
 });
 

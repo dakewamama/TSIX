@@ -40,7 +40,7 @@ run = "node tools/scripts/setup.mjs"
 
 [tasks."build:program"]
 description = "Build the capstone program and its IDL"
-run = "anchor build -p tsix_agent_payments --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
+run = "anchor build -p tsix_agent_payments --ignore-keys --tools-version {{env.TSIX_PLATFORM_TOOLS}} --arch {{env.TSIX_SBPF_ARCH}}"
 
 [tasks."test:program"]
 description = "LiteSVM tests for the capstone program"
@@ -104,6 +104,11 @@ run = "node tools/scripts/e2e-localnet.mjs"
 description = "CP-11 demo: one successful and every CLI-reachable refused payment on a local validator; records docs/capstone/demo-localnet.md"
 depends = ["build:program", "build:clients"]
 run = "node tools/scripts/e2e-localnet.mjs --record docs/capstone/demo-localnet.md"
+
+[tasks."test:devnet"]
+description = "Human only: run the capstone requirement checks against devnet with your wallet and record the evidence"
+depends = ["build:clients"]
+run = "node tools/scripts/e2e-devnet.mjs --record docs/capstone/devnet-tests.md"
 
 [tasks."test:scripts"]
 description = "Unit tests for tools/scripts helpers"
