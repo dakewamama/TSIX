@@ -15,9 +15,30 @@
   ],
   "plugins": [{ "type": "node-workspace", "merge": false }],
   "packages": {
-    "sdks/ts": { "release-type": "node", "component": "sdk-ts" },
-    "sdks/python": { "release-type": "python", "component": "sdk-python", "package-name": "tsix" },
-    "apps/mcp-server": { "release-type": "node", "component": "mcp-server" },
+    "sdks/ts": {
+      "release-type": "node",
+      "component": "sdk-ts",
+      "package-name": "@tsix/sdk",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "alpha"
+    },
+    "sdks/python": {
+      "release-type": "python",
+      "component": "sdk-python",
+      "package-name": "tsix",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "alpha"
+    },
+    "apps/mcp-server": {
+      "release-type": "node",
+      "component": "mcp-server",
+      "package-name": "@tsix/mcp-server",
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "alpha"
+    },
     "services/payments-core": { "release-type": "go", "component": "payments-core" },
     "services/agent-control": { "release-type": "rust", "component": "agent-control" },
     "services/chain-indexer": { "release-type": "rust", "component": "chain-indexer" }
