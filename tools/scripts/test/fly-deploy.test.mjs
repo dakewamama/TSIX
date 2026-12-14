@@ -238,11 +238,11 @@ function getServiceHealthPaths(serviceName) {
 }
 
 function collectFlyFiles() {
-  return walkFiles(DEPLOY_DIR).filter((f) => /^fly(\.[a-z0-9-]+)?\.toml$/.test(basename(f)));
+  return walkFiles(join(DEPLOY_DIR, "fly")).filter((f) => /^fly(\.[a-z0-9-]+)?\.toml$/.test(basename(f)));
 }
 
 function collectDockerfiles() {
-  return walkFiles(DEPLOY_DIR).filter((f) => /Dockerfile$/i.test(basename(f)));
+  return walkFiles(join(DEPLOY_DIR, "docker")).filter((f) => /Dockerfile$/i.test(basename(f)));
 }
 
 const SECRET_ENV_KEY_PATTERN =
