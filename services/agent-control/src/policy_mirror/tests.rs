@@ -606,3 +606,53 @@ fn a_panicking_source_leaves_no_pending_fallback() {
     assert_eq!(mirror.lock().unwrap().tracked(), 0);
     assert_eq!(mirror.lock().unwrap().request(ACCOUNT), Lookup::Fallback);
 }
+
+#[test]
+fn ingest_change_handles_unbound_accounts_and_decode_failures_safely() {
+    use super::swig_account::tests::{agent_account, AGENT};
+
+    let mut mirror = PolicyMirror::new(3, Slot(100), 4).unwrap();
+    let roles = HashMap::from([(ACCOUNT, AGENT)]);
+
+    // Unbound account advances watermark but is not cached.
+    let unbound = PolicyAccountChange {
+        account: OTHER_ACCOUNT,
+        slot: Slot(105),
+        commitment: Commitment::Finalized,
+        data: agent_account(),
+        lamports: 3_000_000,
+    };
+    assert_eq!(
+        mirror.ingest_change(&unbound, &roles),
+        IngestOutcome::IgnoredUnbound
+    );
+    assert_eq!(mirror.watermark(), Slot(105));
+    assert_eq!(mirror.cached(&OTHER_ACCOUNT), None);
+
+    // Valid bound account update is applied.
+    let valid = PolicyAccountChange {
+        account: ACCOUNT,
+        slot: Slot(106),
+        commitment: Commitment::Finalized,
+        data: agent_account(),
+        lamports: 3_000_000,
+    };
+    assert_eq!(mirror.ingest_change(&valid, &roles), IngestOutcome::Applied);
+    assert_eq!(mirror.cached(&ACCOUNT).unwrap().slot, Slot(106));
+
+    // Undecodable update at a newer slot fails closed and keeps the last good snapshot.
+    let corrupt = PolicyAccountChange {
+        account: ACCOUNT,
+        slot: Slot(110),
+        commitment: Commitment::Finalized,
+        data: vec![0x99; 16],
+        lamports: 3_000_000,
+    };
+    assert!(matches!(
+        mirror.ingest_change(&corrupt, &roles),
+        IngestOutcome::DecodeFailed(_)
+    ));
+    assert_eq!(mirror.cached(&ACCOUNT).unwrap().slot, Slot(106));
+    // Watermark advanced to 110 > 106 + 3, so next request falls back to RPC.
+    assert_eq!(mirror.request(ACCOUNT), Lookup::Fallback);
+}
