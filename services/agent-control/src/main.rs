@@ -1,3 +1,4 @@
+mod approvals;
 mod audit;
 mod budget;
 mod chain_events;
@@ -141,6 +142,11 @@ fn app<P: budget::BudgetSource + inspections::PolicyLookup + simulation::Simulat
             policy_source,
             execution::UnconfiguredSigner,
             execution::UnconfiguredSubmitter,
+        ))
+        .merge(approvals::routes(
+            db.clone(),
+            approvals::PgApprovalStore::new(db.clone()),
+            None,
         ))
         .with_state(db)
 }
