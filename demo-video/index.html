@@ -1,0 +1,1193 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>TSIX Platform Demo - Stablecoin Payments & AI Agent Controls on Solana</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --bg: #0a0e11;
+        --surface: #11181d;
+        --surface-2: #162027;
+        --border: #25343f;
+        --border-strong: #354b5a;
+        --fg: #f1f6f4;
+        --muted: #b6c6c2;
+        --emerald: #10b981;
+        --emerald-soft: rgba(16, 185, 129, 0.16);
+        --amber: #f59e0b;
+        --amber-soft: rgba(245, 158, 11, 0.16);
+        --crimson: #ef4444;
+        --crimson-soft: rgba(239, 68, 68, 0.16);
+        --sans: system-ui, sans-serif;
+        --mono: ui-monospace, monospace;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--sans);
+        overflow: hidden;
+      }
+
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+      }
+
+      /* Persistent technical background layer */
+      .bg-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+
+      .bg-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(to right, rgba(16, 185, 129, 0.06) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(16, 185, 129, 0.06) 1px, transparent 1px);
+        background-size: 80px 80px;
+      }
+
+      .bg-glow-a {
+        position: absolute;
+        top: -220px;
+        right: -140px;
+        width: 960px;
+        height: 960px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(16, 185, 129, 0) 70%);
+      }
+
+      .bg-glow-b {
+        position: absolute;
+        bottom: -260px;
+        left: -180px;
+        width: 900px;
+        height: 900px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(245, 158, 11, 0.14) 0%, rgba(245, 158, 11, 0) 70%);
+      }
+
+      .bg-ghost {
+        position: absolute;
+        bottom: 64px;
+        right: 72px;
+        font-size: 220px;
+        font-weight: 900;
+        letter-spacing: -0.05em;
+        color: rgba(241, 246, 244, 0.04);
+        line-height: 0.9;
+        user-select: none;
+      }
+
+      /* Persistent top HUD bar + bottom chapter progress */
+      .hud-top {
+        position: absolute;
+        top: 32px;
+        left: 72px;
+        right: 72px;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        z-index: 40;
+        border-bottom: 2px solid var(--border);
+        padding-bottom: 12px;
+      }
+
+      .hud-brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-weight: 800;
+        font-size: 24px;
+        letter-spacing: 0.08em;
+      }
+
+      .hud-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        background: var(--emerald);
+      }
+
+      .hud-meta {
+        font-family: var(--mono);
+        font-size: 20px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        gap: 28px;
+      }
+
+      .hud-pill {
+        padding: 4px 14px;
+        border-radius: 6px;
+        background: var(--emerald-soft);
+        border: 2px solid var(--emerald);
+        color: #6ee7b7;
+        font-weight: 700;
+        font-size: 18px;
+      }
+
+      .hud-bottom {
+        position: absolute;
+        left: 72px;
+        right: 72px;
+        bottom: 28px;
+        height: 8px;
+        background: var(--surface-2);
+        border-radius: 4px;
+        overflow: hidden;
+        z-index: 40;
+      }
+
+      .hud-progress {
+        width: 100%;
+        height: 100%;
+        background: var(--emerald);
+        transform-origin: left center;
+      }
+
+      /* Clips */
+      .clip {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+      }
+
+      .cam {
+        position: absolute;
+        inset: 0;
+        padding: 104px 72px 64px 72px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        transform-origin: center center;
+      }
+
+      /* Typography */
+      .kicker {
+        font-family: var(--mono);
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: #6ee7b7;
+        margin: 0 0 18px 0;
+      }
+
+      .kicker-amber {
+        color: #fcd34d;
+      }
+
+      .h1-hero {
+        font-size: 92px;
+        font-weight: 900;
+        line-height: 1.04;
+        letter-spacing: -0.03em;
+        margin: 0 0 28px 0;
+        max-width: 1420px;
+      }
+
+      .h2-scene {
+        font-size: 62px;
+        font-weight: 850;
+        line-height: 1.08;
+        letter-spacing: -0.025em;
+        margin: 0 0 18px 0;
+      }
+
+      .lead {
+        font-size: 32px;
+        line-height: 1.38;
+        color: var(--muted);
+        margin: 0;
+        max-width: 1320px;
+      }
+
+      .accent {
+        color: #34d399;
+      }
+
+      .accent-amber {
+        color: #fbbf24;
+      }
+
+      .accent-red {
+        color: #f87171;
+      }
+
+      /* Layout utilities */
+      .split {
+        display: grid;
+        grid-template-columns: 1.05fr 1.15fr;
+        gap: 44px;
+        align-items: stretch;
+        margin-top: 28px;
+      }
+
+      .split-even {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 44px;
+        align-items: stretch;
+        margin-top: 28px;
+      }
+
+      .panel {
+        background: var(--surface);
+        border: 2px solid var(--border-strong);
+        border-radius: 16px;
+        padding: 32px 36px;
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+
+      .panel-emerald {
+        border-color: var(--emerald);
+      }
+
+      .panel-amber {
+        border-color: var(--amber);
+      }
+
+      .panel-red {
+        border-color: var(--crimson);
+      }
+
+      .panel-title {
+        font-size: 28px;
+        font-weight: 800;
+        margin: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .badge {
+        display: inline-block;
+        padding: 6px 14px;
+        border-radius: 8px;
+        font-family: var(--mono);
+        font-size: 19px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+      }
+
+      .badge-emerald {
+        background: var(--emerald);
+        color: #05130e;
+      }
+
+      .badge-amber {
+        background: var(--amber);
+        color: #1c1202;
+      }
+
+      .badge-red {
+        background: var(--crimson);
+        color: #fff5f5;
+      }
+
+      .badge-slate {
+        background: var(--surface-2);
+        border: 2px solid var(--border-strong);
+        color: var(--fg);
+      }
+
+      /* Terminal window */
+      .terminal {
+        background: #070a0d;
+        border: 2px solid var(--border-strong);
+        border-radius: 16px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .term-bar {
+        height: 48px;
+        padding: 0 22px;
+        background: #121a21;
+        border-bottom: 2px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-family: var(--mono);
+        font-size: 20px;
+        color: var(--muted);
+      }
+
+      .term-dots {
+        display: flex;
+        gap: 10px;
+      }
+
+      .term-dot {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #334654;
+      }
+
+      .term-body {
+        padding: 28px 30px;
+        font-family: var(--mono);
+        font-size: 23px;
+        line-height: 1.55;
+        color: #e2ece8;
+      }
+
+      .term-line {
+        margin: 0 0 8px 0;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .t-cmd {
+        color: #6ee7b7;
+        font-weight: 700;
+      }
+
+      .t-key {
+        color: #93c5fd;
+      }
+
+      .t-val {
+        color: #fde68a;
+      }
+
+      .t-ok {
+        color: #34d399;
+        font-weight: 800;
+      }
+
+      .t-err {
+        color: #f87171;
+        font-weight: 800;
+      }
+
+      .t-dim {
+        color: #94a8a3;
+      }
+
+      /* Step list */
+      .steps {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        margin-top: 8px;
+      }
+
+      .step-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 18px;
+        background: var(--surface-2);
+        border: 2px solid var(--border);
+        border-radius: 12px;
+        padding: 18px 22px;
+      }
+
+      .step-num {
+        flex: 0 0 42px;
+        height: 42px;
+        border-radius: 10px;
+        background: var(--emerald);
+        color: #05130e;
+        font-family: var(--mono);
+        font-weight: 900;
+        font-size: 22px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .step-num-amber {
+        background: var(--amber);
+        color: #1c1202;
+      }
+
+      .step-text {
+        font-size: 25px;
+        line-height: 1.35;
+        color: var(--fg);
+        margin: 0;
+      }
+
+      .step-sub {
+        font-family: var(--mono);
+        font-size: 20px;
+        color: var(--muted);
+        margin: 6px 0 0 0;
+      }
+
+      /* Metric strip */
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 24px;
+        margin-top: 32px;
+      }
+
+      .metric-box {
+        background: var(--surface);
+        border: 2px solid var(--border-strong);
+        border-radius: 14px;
+        padding: 24px 26px;
+      }
+
+      .metric-val {
+        font-family: var(--mono);
+        font-size: 46px;
+        font-weight: 900;
+        color: #34d399;
+        margin: 0 0 6px 0;
+      }
+
+      .metric-label {
+        font-size: 22px;
+        color: var(--muted);
+        margin: 0;
+      }
+
+      /* Horizontal divider rule */
+      .rule {
+        height: 3px;
+        background: var(--emerald);
+        width: 100%;
+        margin: 22px 0;
+        transform-origin: left center;
+      }
+
+      /* Pipeline strip */
+      .pipeline {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 22px;
+        margin-top: 26px;
+      }
+
+      .pipe-stage {
+        background: var(--surface);
+        border: 2px solid var(--border-strong);
+        border-radius: 14px;
+        padding: 24px;
+      }
+
+      .pipe-stage-title {
+        font-family: var(--mono);
+        font-size: 21px;
+        font-weight: 800;
+        color: #6ee7b7;
+        margin: 0 0 10px 0;
+      }
+
+      .pipe-stage-desc {
+        font-size: 23px;
+        line-height: 1.35;
+        color: var(--fg);
+        margin: 0;
+      }
+
+      /* Verdict grid */
+      .verdicts {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 26px;
+        margin-top: 28px;
+      }
+
+      /* Architecture diagram container */
+      .arch-wrap {
+        margin-top: 24px;
+        background: var(--surface);
+        border: 2px solid var(--border-strong);
+        border-radius: 18px;
+        padding: 28px;
+      }
+
+      /* Closing lockup */
+      .closing-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 24px;
+        margin-top: 36px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="tsix-demo"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="135"
+    >
+      <!-- Persistent Background Layer -->
+      <div class="bg-layer">
+        <div class="bg-grid" id="bg-grid"></div>
+        <div class="bg-glow-a" id="bg-glow-a"></div>
+        <div class="bg-glow-b" id="bg-glow-b"></div>
+      </div>
+
+      <!-- Persistent Top HUD -->
+      <header class="hud-top">
+        <div class="hud-brand">
+          <div class="hud-dot"></div>
+          <span>TSIX PLATFORM DEMO</span>
+        </div>
+        <div class="hud-meta">
+          <span>SOLANA DEVNET</span>
+          <span>PROGRAM 9vXtMjXB...xS1</span>
+          <span class="hud-pill">SILENT-READABLE WALKTHROUGH</span>
+        </div>
+      </header>
+
+      <!-- Persistent Bottom Timeline Bar -->
+      <div class="hud-bottom">
+        <div class="hud-progress" id="hud-progress"></div>
+      </div>
+
+      <!-- =========================================================
+           SCENE 1 (0s - 12s): HOOK & TITLE LOCKUP
+           ========================================================= -->
+      <section id="scene-1" class="clip" data-start="0" data-duration="12">
+        <div class="cam" id="s1-cam">
+          <p class="kicker" id="s1-kicker">01 / STABLECOIN INFRASTRUCTURE FOR B2B & AI AGENTS</p>
+          <h1 class="h1-hero" id="s1-title">
+            Let AI agents pay on Solana <span class="accent">without a blank check.</span>
+          </h1>
+          <div class="rule" id="s1-rule"></div>
+          <p class="lead" id="s1-lead">
+            TSIX ships two independent backend platforms: Stablecoin Payments for merchants and
+            Hardware-Enforced Spending Controls for autonomous AI agents.
+          </p>
+          <div class="metrics" id="s1-metrics">
+            <div class="metric-box s1-m">
+              <p class="metric-val">2</p>
+              <p class="metric-label">Independent Products (Zero Shared DB)</p>
+            </div>
+            <div class="metric-box s1-m">
+              <p class="metric-val">u64</p>
+              <p class="metric-label">Integer Base Units Only (Zero Floats)</p>
+            </div>
+            <div class="metric-box s1-m">
+              <p class="metric-val">Swig</p>
+              <p class="metric-label">On-Chain Limits & Revocation</p>
+            </div>
+            <div class="metric-box s1-m">
+              <p class="metric-val">HSM</p>
+              <p class="metric-label">Turnkey Non-Root Policy Signing</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 2 (12s - 26s): ARCHITECTURE & ISOLATION BOUNDARY
+           ========================================================= -->
+      <section id="scene-2" class="clip" data-start="12" data-duration="14">
+        <div class="cam" id="s2-cam">
+          <p class="kicker" id="s2-kicker">02 / SYSTEM ARCHITECTURE</p>
+          <h2 class="h2-scene" id="s2-title">
+            Two isolated services. <span class="accent">Public APIs only.</span>
+          </h2>
+          <p class="lead" id="s2-lead">
+            Merchants can use TSIX Payments alone. AI teams can use Agent Controls alone. Together,
+            agents pay merchants strictly across public HTTP and on-chain interfaces.
+          </p>
+          <div class="arch-wrap" id="s2-arch">
+            <svg viewBox="0 0 1720 450" width="100%" height="440" role="img" aria-label="TSIX Architecture">
+              <!-- Left box: TSIX Payments -->
+              <rect x="20" y="30" width="700" height="390" rx="18" fill="#162027" stroke="#10b981" stroke-width="3" />
+              <text x="56" y="88" fill="#34d399" font-size="24" font-weight="800" font-family="ui-monospace, monospace">PRODUCT 1: TSIX PAYMENTS (Go)</text>
+              <text x="56" y="136" fill="#f1f6f4" font-size="34" font-weight="800">payments-core + tsix_payments</text>
+              <text x="56" y="188" fill="#b6c6c2" font-size="24">Direct Solana intents, Jupiter v2 routing, Circle Mint</text>
+              <text x="56" y="228" fill="#b6c6c2" font-size="24">Double-entry ledger, refunds, subscriptions, compliance</text>
+              <rect x="56" y="272" width="628" height="58" rx="10" fill="#0b1115" stroke="#354b5a" stroke-width="2" />
+              <text x="78" y="309" fill="#fde68a" font-size="20" font-family="ui-monospace, monospace">DB: payments (Postgres) | 9vXtMjXB...xS1</text>
+              <rect x="56" y="346" width="628" height="48" rx="10" fill="#0f2920" stroke="#10b981" stroke-width="2" />
+              <text x="78" y="378" fill="#6ee7b7" font-size="19" font-family="ui-monospace, monospace">POST /v1/payment_intents | Webhooks v1</text>
+
+              <!-- Center isolation boundary -->
+              <line id="s2-wall" x1="860" y1="20" x2="860" y2="430" stroke="#f59e0b" stroke-width="4" stroke-dasharray="14 10" />
+              <rect x="744" y="182" width="232" height="84" rx="12" fill="#231906" stroke="#f59e0b" stroke-width="3" />
+              <text x="860" y="218" text-anchor="middle" fill="#fcd34d" font-size="20" font-weight="800" font-family="ui-monospace, monospace">ZERO SHARED DB</text>
+              <text x="860" y="248" text-anchor="middle" fill="#f1f6f4" font-size="19" font-family="ui-monospace, monospace">PUBLIC APIs ONLY</text>
+
+              <!-- Right box: TSIX Agent Controls -->
+              <rect x="1000" y="30" width="700" height="390" rx="18" fill="#162027" stroke="#10b981" stroke-width="3" />
+              <text x="1036" y="88" fill="#34d399" font-size="24" font-weight="800" font-family="ui-monospace, monospace">PRODUCT 2: TSIX AGENT CONTROLS (Rust)</text>
+              <text x="1036" y="136" fill="#f1f6f4" font-size="34" font-weight="800">agent-control + Swig + Turnkey</text>
+              <text x="1036" y="188" fill="#b6c6c2" font-size="24">Ed25519 request auth, policy mirror + RPC fallback</text>
+              <text x="1036" y="228" fill="#b6c6c2" font-size="24">Simulation inspection, terms-bound approvals, MCP</text>
+              <rect x="1036" y="272" width="628" height="58" rx="10" fill="#0b1115" stroke="#354b5a" stroke-width="2" />
+              <text x="1058" y="309" fill="#fde68a" font-size="20" font-family="ui-monospace, monospace">DB: agents (Postgres) | Swig: swigypWH...QMB</text>
+              <rect x="1036" y="346" width="628" height="48" rx="10" fill="#0f2920" stroke="#10b981" stroke-width="2" />
+              <text x="1058" y="378" fill="#6ee7b7" font-size="19" font-family="ui-monospace, monospace">POST /v1/inspections | /executions | /approvals</text>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 3 (26s - 42s): FLOW A - DIRECT MERCHANT PAYMENT
+           ========================================================= -->
+      <section id="scene-3" class="clip" data-start="26" data-duration="16">
+        <div class="cam" id="s3-cam">
+          <p class="kicker" id="s3-kicker">03 / FLOW A - DIRECT MERCHANT STABLECOIN PAYMENT</p>
+          <h2 class="h2-scene" id="s3-title">
+            Idempotent intents. <span class="accent">Zero-sum double-entry ledger.</span>
+          </h2>
+          <div class="split">
+            <div class="terminal" id="s3-term">
+              <div class="term-bar">
+                <div class="term-dots"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span></div>
+                <span>POST /v1/payment_intents</span>
+              </div>
+              <div class="term-body">
+                <p class="term-line s3-l"><span class="t-cmd">Idempotency-Key:</span> <span class="t-val">idem-flow-a-001</span></p>
+                <p class="term-line s3-l">{</p>
+                <p class="term-line s3-l">  <span class="t-key">"amount"</span>: <span class="t-val">"1500000"</span>,  <span class="t-dim">// 1.50 USDC in u64 base units</span></p>
+                <p class="term-line s3-l">  <span class="t-key">"mint"</span>: <span class="t-val">"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"</span>,</p>
+                <p class="term-line s3-l">  <span class="t-key">"network"</span>: <span class="t-val">"solana-devnet"</span></p>
+                <p class="term-line s3-l">}</p>
+                <p class="term-line s3-l t-dim">--- settlement via tsix_payments (9vXtMjXB...xS1) ---</p>
+                <p class="term-line s3-l"><span class="t-ok">confirmed -&gt; processing</span> (revision 2)</p>
+                <p class="term-line s3-l"><span class="t-ok">finalized -&gt; succeeded</span>  (revision 3)</p>
+                <p class="term-line s3-l"><span class="t-ok">ledger_batches: 2 | zero_sum_balanced: true</span></p>
+              </div>
+            </div>
+            <div class="panel panel-emerald" id="s3-panel">
+              <h3 class="panel-title">
+                <span>Settlement Lifecycle</span>
+                <span class="badge badge-emerald">SUCCEEDED</span>
+              </h3>
+              <div class="steps">
+                <div class="step-row s3-s">
+                  <div class="step-num">1</div>
+                  <div>
+                    <p class="step-text">Canonical Mint + Integer Base Units</p>
+                    <p class="step-sub">Symbol-only assets and floats rejected at the API boundary</p>
+                  </div>
+                </div>
+                <div class="step-row s3-s">
+                  <div class="step-num">2</div>
+                  <div>
+                    <p class="step-text">On-Chain PDA Receipt Verification</p>
+                    <p class="step-sub">Pure-Go Edwards25519 PDA match against live devnet config</p>
+                  </div>
+                </div>
+                <div class="step-row s3-s">
+                  <div class="step-num">3</div>
+                  <div>
+                    <p class="step-text">Signed Chain-Indexer Delivery (PC-10)</p>
+                    <p class="step-sub">Deduped on (signature, instruction_index); fork reversal opens break</p>
+                  </div>
+                </div>
+                <div class="step-row s3-s">
+                  <div class="step-num">4</div>
+                  <div>
+                    <p class="step-text">Balanced Double-Entry Postings</p>
+                    <p class="step-sub">payer_clearing -&gt; merchant_pending -&gt; merchant_available (+ fees)</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 4 (42s - 58s): FLOW B - CROSS-MINT ROUTING & FAILOVER GUARD
+           ========================================================= -->
+      <section id="scene-4" class="clip" data-start="42" data-duration="16">
+        <div class="cam" id="s4-cam">
+          <p class="kicker kicker-amber" id="s4-kicker">04 / FLOW B - CROSS-MINT ROUTING & FAIL-CLOSED SAFETY</p>
+          <h2 class="h2-scene" id="s4-title">
+            Route USDT or USDG to USDC. <span class="accent-amber">Never double-charge.</span>
+          </h2>
+          <div class="split-even">
+            <div class="panel panel-amber" id="s4-left">
+              <h3 class="panel-title">
+                <span>Fail-Closed Unresolved Guard</span>
+                <span class="badge badge-amber">HTTP 409</span>
+              </h3>
+              <p class="lead" style="font-size: 26px;">
+                If a provider attempt times out or returns an ambiguous state, TSIX marks it
+                <strong class="accent-amber">unresolved</strong> and strictly blocks failover until
+                reconciled.
+              </p>
+              <div class="terminal">
+                <div class="term-bar">
+                  <div class="term-dots"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span></div>
+                  <span>router.Route(intent_pi_2ad8e74f)</span>
+                </div>
+                <div class="term-body" style="font-size: 21px;">
+                  <p class="term-line s4-l"><span class="t-dim">Prior attempt:</span> status = <span class="t-val">"unresolved"</span></p>
+                  <p class="term-line s4-l"><span class="t-err">HTTP 409 Conflict: failover_blocked</span></p>
+                  <p class="term-line s4-l t-dim">// Reconciled to verified terminal failure -&gt;</p>
+                  <p class="term-line s4-l"><span class="t-ok">Failover permitted to next healthy provider</span></p>
+                </div>
+              </div>
+            </div>
+            <div class="panel panel-emerald" id="s4-right">
+              <h3 class="panel-title">
+                <span>Deterministic Go Router (ADR 0052)</span>
+                <span class="badge badge-emerald">JUPITER V2</span>
+              </h3>
+              <div class="steps">
+                <div class="step-row s4-s">
+                  <div class="step-num">1</div>
+                  <div>
+                    <p class="step-text">Token-2022 & SPL Safety Registry (PC-11)</p>
+                    <p class="step-sub">USDC, USDT, and USDG (Token-2022) with extension checks</p>
+                  </div>
+                </div>
+                <div class="step-row s4-s">
+                  <div class="step-num">2</div>
+                  <div>
+                    <p class="step-text">Quote Ranking & Circuit Breakers (PC-13)</p>
+                    <p class="step-sub">Ranks by integer cost, closed breaker health, provider name</p>
+                  </div>
+                </div>
+                <div class="step-row s4-s">
+                  <div class="step-num">3</div>
+                  <div>
+                    <p class="step-text">Guaranteed Output Floor</p>
+                    <p class="step-sub">JupiterV2 out_amount = 2,001,200 &gt;= required 2,000,000 USDC</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 5 (58s - 76s): AGENT CONTROLS - SWIG & INSPECTION PIPELINE
+           ========================================================= -->
+      <section id="scene-5" class="clip" data-start="58" data-duration="18">
+        <div class="cam" id="s5-cam">
+          <p class="kicker" id="s5-kicker">05 / TSIX AGENT CONTROLS - PRE-SIGN INSPECTION PIPELINE</p>
+          <h2 class="h2-scene" id="s5-title">
+            Every transaction is decoded, mirrored, and <span class="accent">simulated first.</span>
+          </h2>
+          <div class="pipeline" id="s5-pipe">
+            <div class="pipe-stage s5-p">
+              <p class="pipe-stage-title">STAGE 1: AUTH & DECODE</p>
+              <p class="pipe-stage-desc">Ed25519 request signature, nonce replay check, wire tx decode.</p>
+            </div>
+            <div class="pipe-stage s5-p">
+              <p class="pipe-stage-title">STAGE 2: POLICY MIRROR</p>
+              <p class="pipe-stage-desc">Indexer-fed Swig account state + automatic RPC fallback.</p>
+            </div>
+            <div class="pipe-stage s5-p">
+              <p class="pipe-stage-title">STAGE 3: SIMULATION</p>
+              <p class="pipe-stage-desc">Finalized Solana simulateTransaction + exact token delta check.</p>
+            </div>
+            <div class="pipe-stage s5-p">
+              <p class="pipe-stage-title">STAGE 4: VERDICT</p>
+              <p class="pipe-stage-desc">Fail-closed allow or deny before any key ever signs.</p>
+            </div>
+          </div>
+          <div class="verdicts">
+            <div class="panel panel-red s5-v">
+              <h3 class="panel-title">
+                <span>Bare Transfer</span>
+                <span class="badge badge-red">DENIED</span>
+              </h3>
+              <p class="step-text">Swig-bound agent sends a plain SPL transfer skipping limits.</p>
+              <p class="step-sub">Reason: swig_required</p>
+            </div>
+            <div class="panel panel-red s5-v">
+              <h3 class="panel-title">
+                <span>Over Budget</span>
+                <span class="badge badge-red">DENIED</span>
+              </h3>
+              <p class="step-text">Agent requests 12,000,000 when hard limit is 10,000,000.</p>
+              <p class="step-sub">Reason: exceeds_hard_limit</p>
+            </div>
+            <div class="panel panel-emerald s5-v">
+              <h3 class="panel-title">
+                <span>Swig Payment</span>
+                <span class="badge badge-emerald">ALLOW</span>
+              </h3>
+              <p class="step-text">Swig SignV2 matches role, destination, and exact token delta.</p>
+              <p class="step-sub">Proceeds to Turnkey HSM signer</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 6 (76s - 90s): LIVE TURNKEY HSM POLICY ENFORCEMENT
+           ========================================================= -->
+      <section id="scene-6" class="clip" data-start="76" data-duration="14">
+        <div class="cam" id="s6-cam">
+          <p class="kicker" id="s6-kicker">06 / DEFENSE IN DEPTH - LIVE TURNKEY HSM POLICY</p>
+          <h2 class="h2-scene" id="s6-title">
+            Zero raw private keys. <span class="accent">Hardware refuses foreign programs.</span>
+          </h2>
+          <div class="split">
+            <div class="terminal" id="s6-term">
+              <div class="term-bar">
+                <div class="term-dots"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span></div>
+                <span>cargo run -p agent-control --example turnkey_policy_smoke</span>
+              </div>
+              <div class="term-body">
+                <p class="term-line s6-l"><span class="t-dim">Sub-Org:</span> <span class="t-val">94177b9b-e7e1-444f-a018-f03565b5a5c6</span></p>
+                <p class="term-line s6-l"><span class="t-dim">Wallet:</span>  <span class="t-val">9txrEq6XYtxQkKefTeU9mXyNS62ztpp4dUDTy4iBcndr</span></p>
+                <p class="term-line s6-l"><span class="t-dim">Policy:</span>  <span class="t-val">99ff4df1-7ec9-468a-87c1-39ed9d0e7faf</span> (non-root)</p>
+                <p class="term-line s6-l t-dim">--------------------------------------------------</p>
+                <p class="term-line s6-l"><span class="t-cmd">1. Swig tx (swigypWH...QMB):</span> <span class="t-ok">200 ACTIVITY_STATUS_COMPLETED</span></p>
+                <p class="term-line s6-l"><span class="t-cmd">2. Memo tx (MemoSq4g...cHr):</span> <span class="t-err">403 POLICY REJECTED</span></p>
+                <p class="term-line s6-l t-dim">--------------------------------------------------</p>
+                <p class="term-line s6-l"><span class="t-ok">Turnkey signed the allowlisted transaction and rejected the foreign-program transaction.</span></p>
+              </div>
+            </div>
+            <div class="panel panel-emerald" id="s6-panel">
+              <h3 class="panel-title">
+                <span>Live Devnet Verified</span>
+                <span class="badge badge-emerald">AC-06 / PC-08</span>
+              </h3>
+              <div class="steps">
+                <div class="step-row s6-s">
+                  <div class="step-num">1</div>
+                  <div>
+                    <p class="step-text">Dedicated Sub-Org Per Customer</p>
+                    <p class="step-sub">Non-root P-256 API user verified via get_whoami</p>
+                  </div>
+                </div>
+                <div class="step-row s6-s">
+                  <div class="step-num">2</div>
+                  <div>
+                    <p class="step-text">Byte-Preservation Verification</p>
+                    <p class="step-sub">Rejects any signed response that mutates message bytes</p>
+                  </div>
+                </div>
+                <div class="step-row s6-s">
+                  <div class="step-num">3</div>
+                  <div>
+                    <p class="step-text">Compromise Containment</p>
+                    <p class="step-sub">Even a compromised backend cannot sign arbitrary programs</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 7 (90s - 110s): FLOW C - AI AGENT + APPROVAL HANDOFF
+           ========================================================= -->
+      <section id="scene-7" class="clip" data-start="90" data-duration="20">
+        <div class="cam" id="s7-cam">
+          <p class="kicker" id="s7-kicker">07 / FLOW C - AI AGENT PAYS TSIX MERCHANT (MCP + SDKs)</p>
+          <h2 class="h2-scene" id="s7-title">
+            Above auto-approve? <span class="accent-amber">Terms-bound owner co-signature.</span>
+          </h2>
+          <div class="split">
+            <div class="terminal" id="s7-term">
+              <div class="term-bar">
+                <div class="term-dots"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span></div>
+                <span>@tsix/mcp-server (OAuth 2.1 + PKCE S256)</span>
+              </div>
+              <div class="term-body" style="font-size: 21px;">
+                <p class="term-line s7-l"><span class="t-cmd">&gt; get_budget()</span></p>
+                <p class="term-line s7-l">  remaining: <span class="t-val">"10000000"</span> | auto_approve_limit: <span class="t-val">"1000000"</span></p>
+                <p class="term-line s7-l"><span class="t-cmd">&gt; pay({ amount: "2500000", idempotency_key: "agent-001" })</span></p>
+                <p class="term-line s7-l">  outcome: <span class="t-val">"requires_approval"</span> | id: <span class="t-val">apr_a2224be5...</span></p>
+                <p class="term-line s7-l t-dim">// Owner opens single-use magic link &amp; signs SHA-256 terms digest</p>
+                <p class="term-line s7-l"><span class="t-ok">  Ed25519 co-signature verified (any changed term invalidates!)</span></p>
+                <p class="term-line s7-l"><span class="t-cmd">&gt; pay({ ..., approval_id: "apr_a2224be5..." })</span></p>
+                <p class="term-line s7-l"><span class="t-ok">  exec_48953f59... | signCount: 1 | merchant intent: succeeded</span></p>
+              </div>
+            </div>
+            <div class="panel panel-amber" id="s7-panel">
+              <h3 class="panel-title">
+                <span>End-to-End Agent Interop</span>
+                <span class="badge badge-amber">FLOW C</span>
+              </h3>
+              <div class="steps">
+                <div class="step-row s7-s">
+                  <div class="step-num step-num-amber">1</div>
+                  <div>
+                    <p class="step-text">No Raw Transactions in MCP</p>
+                    <p class="step-sub">Structured payment terms only; opt-in TSIX_MCP_ENABLE_PAY=1</p>
+                  </div>
+                </div>
+                <div class="step-row s7-s">
+                  <div class="step-num step-num-amber">2</div>
+                  <div>
+                    <p class="step-text">Cryptographic Terms Binding (AC-08)</p>
+                    <p class="step-sub">Altering amount by 1 base unit invalidates owner approval</p>
+                  </div>
+                </div>
+                <div class="step-row s7-s">
+                  <div class="step-num step-num-amber">3</div>
+                  <div>
+                    <p class="step-text">Idempotent Execution & SDKs</p>
+                    <p class="step-sub">TS SDK, Python SDK, Vercel AI, OpenAI Agents, MCP</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 8 (110s - 124s): LIVE TERMINAL DEMO & TEST EVIDENCE
+           ========================================================= -->
+      <section id="scene-8" class="clip" data-start="110" data-duration="14">
+        <div class="cam" id="s8-cam">
+          <p class="kicker" id="s8-kicker">08 / VERIFIED EXECUTION & TEST SUITE</p>
+          <h2 class="h2-scene" id="s8-title">
+            One command runs all three flows. <span class="accent">Every invariant tested.</span>
+          </h2>
+          <div class="terminal" id="s8-term" style="margin-top: 20px;">
+            <div class="term-bar">
+              <div class="term-dots"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span></div>
+              <span>$ node tools/scripts/demo-platform.mjs</span>
+            </div>
+            <div class="term-body" style="font-size: 22px;">
+              <p class="term-line s8-l"><span class="t-dim">Payments Core: http://127.0.0.1:65189 (db: payments) | Agent Control: http://127.0.0.1:65190 (db: agents)</span></p>
+              <p class="term-line s8-l"><span class="t-ok">Flow A:</span> Intent pi_2526da7b (1500000 USDC) -&gt; succeeded (rev 3) | ledger zero-sum: true</p>
+              <p class="term-line s8-l"><span class="t-ok">Flow B:</span> Failover while unresolved -&gt; HTTP 409 | JupiterV2 2001200 &gt;= 2000000 -&gt; succeeded</p>
+              <p class="term-line s8-l"><span class="t-ok">Flow C:</span> Over-limit denied -&gt; Approval Ed25519 co-signed -&gt; signCount=1 -&gt; succeeded</p>
+              <p class="term-line s8-l"><span class="t-ok">=== Summary: Flows A, B, C succeeded. Total ledger batches: 6, all balanced to 0: true ===</span></p>
+            </div>
+          </div>
+          <div class="metrics" id="s8-metrics" style="margin-top: 26px;">
+            <div class="metric-box s8-m">
+              <p class="metric-val">376</p>
+              <p class="metric-label">Go Payments Tests (23 pkgs)</p>
+            </div>
+            <div class="metric-box s8-m">
+              <p class="metric-val">138</p>
+              <p class="metric-label">Rust Agent Control Tests</p>
+            </div>
+            <div class="metric-box s8-m">
+              <p class="metric-val">198</p>
+              <p class="metric-label">TS (42) + Python (156) SDK</p>
+            </div>
+            <div class="metric-box s8-m">
+              <p class="metric-val">16/16</p>
+              <p class="metric-label">Devnet Capstone + 37 MCP</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           SCENE 9 (124s - 135s): CLOSING LOCKUP (HOLDS CLEANLY)
+           ========================================================= -->
+      <section id="scene-9" class="clip" data-start="124" data-duration="11">
+        <div class="cam" id="s9-cam">
+          <p class="kicker" id="s9-kicker">09 / READY FOR WEB3 PAYMENTS & AUTONOMOUS AGENTS</p>
+          <h1 class="h1-hero" id="s9-title" style="font-size: 98px;">
+            TSIX<span class="accent">.</span>
+          </h1>
+          <p class="lead" id="s9-lead" style="font-size: 36px; max-width: 1440px;">
+            Industrial-grade stablecoin payments and verifiable AI agent spending controls on Solana.
+          </p>
+          <div class="rule" id="s9-rule"></div>
+          <div class="closing-grid">
+            <div class="panel panel-emerald s9-c">
+              <p class="kicker" style="margin-bottom: 8px;">OPEN SOURCE & DOCS</p>
+              <p class="step-text" style="font-family: var(--mono); font-size: 24px;">github.com/dakewamama/TSIX</p>
+              <p class="step-sub">OpenAPI v1 contracts, 53 ADRs, Lean formal proofs</p>
+            </div>
+            <div class="panel s9-c">
+              <p class="kicker" style="margin-bottom: 8px;">DEVNET SETTLEMENT</p>
+              <p class="step-text" style="font-family: var(--mono); font-size: 22px;">9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1</p>
+              <p class="step-sub">Live on Solana Devnet (SBPF V3)</p>
+            </div>
+            <div class="panel s9-c">
+              <p class="kicker" style="margin-bottom: 8px;">DEVELOPER INTERFACES</p>
+              <p class="step-text" style="font-size: 24px;">TS SDK, Python SDK, MCP Server</p>
+              <p class="step-sub">Vercel AI &amp; OpenAI Agents adapters included</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      const root = document.querySelector("[data-composition-id]");
+      const compositionId = root.dataset.compositionId;
+      const tl = gsap.timeline({ paused: true });
+
+      // Global persistent progress bar & ambient background motion (0s -> 135s)
+      tl.fromTo("#hud-progress", { scaleX: 0 }, { scaleX: 1, duration: 135, ease: "none" }, 0);
+      tl.fromTo("#bg-glow-a", { scale: 1, x: 0, y: 0 }, { scale: 1.15, x: -45, y: 35, duration: 67.5, ease: "sine.inOut", yoyo: true, repeat: 1 }, 0);
+      tl.fromTo("#bg-glow-b", { scale: 1, x: 0, y: 0 }, { scale: 1.18, x: 55, y: -30, duration: 67.5, ease: "sine.inOut", yoyo: true, repeat: 1 }, 0);
+
+      // SCENE 1 (0 - 12s)
+      tl.addLabel("scene-1", 0);
+      tl.fromTo("#s1-kicker", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 0.3);
+      tl.fromTo("#s1-title", { y: 42, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out" }, 0.55);
+      tl.fromTo("#s1-rule", { scaleX: 0 }, { scaleX: 1, duration: 0.65, ease: "power2.out" }, 1.1);
+      tl.fromTo("#s1-lead", { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power2.out" }, 1.35);
+      tl.fromTo(".s1-m", { y: 34, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, stagger: 0.14, ease: "back.out(1.2)" }, 2.1);
+      tl.fromTo("#s1-cam", { scale: 1 }, { scale: 1.03, duration: 9.0, ease: "none" }, 2.0);
+      tl.to("#s1-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 11.5);
+
+      // SCENE 2 (12 - 26s)
+      tl.addLabel("scene-2", 12);
+      tl.fromTo("#s2-kicker", { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 12.2);
+      tl.fromTo("#s2-title", { y: 32, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 12.45);
+      tl.fromTo("#s2-lead", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power2.out" }, 12.9);
+      tl.fromTo("#s2-arch", { scale: 0.95, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.7, ease: "power3.out" }, 13.4);
+      // Camera gentle push-in keeping both panels 100% inside safe frame
+      tl.to("#s2-cam", {
+        keyframes: [
+          { scale: 1.0, y: 0, duration: 3.0 },
+          { scale: 1.035, y: -8, duration: 1.2, ease: "power2.inOut" },
+          { scale: 1.035, y: -8, duration: 3.5 },
+          { scale: 1.0, y: 0, duration: 1.0, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 14.5);
+      tl.to("#s2-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 25.5);
+
+      // SCENE 3 (26 - 42s)
+      tl.addLabel("scene-3", 26);
+      tl.fromTo("#s3-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 26.2);
+      tl.fromTo("#s3-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 26.45);
+      tl.fromTo("#s3-term", { x: -40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 26.9);
+      tl.fromTo("#s3-panel", { x: 40, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 27.1);
+      tl.fromTo(".s3-l", { x: -16, opacity: 0 }, { x: 0, opacity: 1, duration: 0.32, stagger: 0.48, ease: "power2.out" }, 27.6);
+      tl.fromTo(".s3-s", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, stagger: 0.55, ease: "power2.out" }, 28.4);
+      // Subtle focus zoom on terminal while keeping right panel inside safe frame
+      tl.to("#s3-term", {
+        keyframes: [
+          { scale: 1.0, duration: 3.5 },
+          { scale: 1.025, duration: 1.0, ease: "power2.inOut" },
+          { scale: 1.025, duration: 4.5 },
+          { scale: 1.0, duration: 1.0, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 28.0);
+      tl.to("#s3-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 41.5);
+
+      // SCENE 4 (42 - 58s)
+      tl.addLabel("scene-4", 42);
+      tl.fromTo("#s4-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 42.2);
+      tl.fromTo("#s4-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 42.45);
+      tl.fromTo("#s4-left", { y: 36, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 42.9);
+      tl.fromTo("#s4-right", { y: 36, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 43.2);
+      tl.fromTo(".s4-l", { x: -16, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, stagger: 0.75, ease: "power2.out" }, 43.8);
+      tl.fromTo(".s4-s", { x: 24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.45, stagger: 0.65, ease: "power2.out" }, 44.5);
+      tl.to("#s4-left", {
+        keyframes: [
+          { scale: 1.0, duration: 3.5 },
+          { scale: 1.025, duration: 1.0, ease: "power2.inOut" },
+          { scale: 1.025, duration: 4.0 },
+          { scale: 1.0, duration: 1.0, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 44.0);
+      tl.to("#s4-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 57.5);
+
+      // SCENE 5 (58 - 76s)
+      tl.addLabel("scene-5", 58);
+      tl.fromTo("#s5-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 58.2);
+      tl.fromTo("#s5-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 58.45);
+      tl.fromTo(".s5-p", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, stagger: 0.35, ease: "power3.out" }, 59.1);
+      tl.fromTo(".s5-v", { scale: 0.92, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.55, stagger: 0.85, ease: "back.out(1.2)" }, 62.2);
+      tl.to("#s5-cam", {
+        keyframes: [
+          { scale: 1.0, y: 0, duration: 5.5 },
+          { scale: 1.03, y: -8, duration: 1.1, ease: "power2.inOut" },
+          { scale: 1.03, y: -8, duration: 5.0 },
+          { scale: 1.0, y: 0, duration: 1.0, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 59.5);
+      tl.to("#s5-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 75.5);
+
+      // SCENE 6 (76 - 90s)
+      tl.addLabel("scene-6", 76);
+      tl.fromTo("#s6-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 76.2);
+      tl.fromTo("#s6-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 76.45);
+      tl.fromTo("#s6-term", { x: -36, opacity: 0 }, { x: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 76.9);
+      tl.fromTo("#s6-panel", { x: 36, opacity: 0 }, { x: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 77.1);
+      tl.fromTo(".s6-l", { x: -16, opacity: 0 }, { x: 0, opacity: 1, duration: 0.32, stagger: 0.52, ease: "power2.out" }, 77.6);
+      tl.fromTo(".s6-s", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, stagger: 0.6, ease: "power2.out" }, 78.4);
+      tl.to("#s6-term", {
+        keyframes: [
+          { scale: 1.0, duration: 3.5 },
+          { scale: 1.025, duration: 1.0, ease: "power2.inOut" },
+          { scale: 1.025, duration: 3.8 },
+          { scale: 1.0, duration: 0.9, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 78.0);
+      tl.to("#s6-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 89.5);
+
+      // SCENE 7 (90 - 110s)
+      tl.addLabel("scene-7", 90);
+      tl.fromTo("#s7-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 90.2);
+      tl.fromTo("#s7-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 90.45);
+      tl.fromTo("#s7-term", { x: -36, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 90.9);
+      tl.fromTo("#s7-panel", { x: 36, opacity: 0 }, { x: 0, opacity: 1, duration: 0.6, ease: "power3.out" }, 91.2);
+      tl.fromTo(".s7-l", { x: -16, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, stagger: 0.72, ease: "power2.out" }, 91.8);
+      tl.fromTo(".s7-s", { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, stagger: 0.85, ease: "power2.out" }, 93.0);
+      tl.to("#s7-term", {
+        keyframes: [
+          { scale: 1.0, duration: 5.0 },
+          { scale: 1.025, duration: 1.1, ease: "power2.inOut" },
+          { scale: 1.025, duration: 5.5 },
+          { scale: 1.0, duration: 1.0, ease: "power2.out" },
+        ],
+        ease: "none",
+      }, 92.5);
+      tl.to("#s7-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 109.5);
+
+      // SCENE 8 (110 - 124s)
+      tl.addLabel("scene-8", 110);
+      tl.fromTo("#s8-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.45, ease: "power3.out" }, 110.2);
+      tl.fromTo("#s8-title", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 110.45);
+      tl.fromTo("#s8-term", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, ease: "power3.out" }, 110.9);
+      tl.fromTo(".s8-l", { x: -18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.38, stagger: 0.65, ease: "power2.out" }, 111.5);
+      tl.fromTo(".s8-m", { y: 32, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, stagger: 0.16, ease: "back.out(1.2)" }, 114.6);
+      tl.to("#s8-cam", { scale: 1.04, duration: 8.0, ease: "none" }, 113.0);
+      tl.to("#s8-cam", { opacity: 0, duration: 0.45, ease: "power2.in" }, 123.5);
+
+      // SCENE 9 (124 - 135s) - Final lockup with clean 6s hold (no fade to black!)
+      tl.addLabel("scene-9", 124);
+      tl.fromTo("#s9-kicker", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "power3.out" }, 124.2);
+      tl.fromTo("#s9-title", { y: 38, opacity: 0 }, { y: 0, opacity: 1, duration: 0.7, ease: "power3.out" }, 124.5);
+      tl.fromTo("#s9-lead", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: "power2.out" }, 125.0);
+      tl.fromTo("#s9-rule", { scaleX: 0 }, { scaleX: 1, duration: 0.65, ease: "power2.out" }, 125.4);
+      tl.fromTo(".s9-c", { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, stagger: 0.18, ease: "power3.out" }, 125.9);
+
+      window.__timelines[compositionId] = tl;
+    </script>
+  </body>
+</html>
