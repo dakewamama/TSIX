@@ -23,7 +23,7 @@ export type AgentIdentity = {
 
 export type BudgetLimit = {
     /**
-     * Limit for one window in integer base units of the mint.
+     * Limit for one window in integer base units of the mint, capped by every parent in the delegation chain.
      */
     limit: string;
     /**
@@ -31,9 +31,17 @@ export type BudgetLimit = {
      */
     mint: string;
     /**
-     * Amount left in the current window in integer base units of the mint.
+     * Amount left in the current window in integer base units of the mint. Zero when the role or an ancestor is revoked.
      */
     remaining: string;
+    /**
+     * Amount already settled in the current window in integer base units of the mint. Stays visible after revocation.
+     */
+    settled: string;
+    /**
+     * Amount reserved by executions that have not settled in integer base units of the mint. Stays visible after revocation.
+     */
+    unresolved: string;
     /**
      * Window length in slots, or null for a limit that never resets.
      */

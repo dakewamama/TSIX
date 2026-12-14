@@ -13,15 +13,23 @@ T = TypeVar("T", bound="BudgetLimit")
 class BudgetLimit:
     """
     Attributes:
-        limit (str): Limit for one window in integer base units of the mint.
+        limit (str): Limit for one window in integer base units of the mint, capped by every parent in the delegation
+            chain.
         mint (str): Token mint the limit applies to.
-        remaining (str): Amount left in the current window in integer base units of the mint.
+        remaining (str): Amount left in the current window in integer base units of the mint. Zero when the role or an
+            ancestor is revoked.
+        settled (str): Amount already settled in the current window in integer base units of the mint. Stays visible
+            after revocation.
+        unresolved (str): Amount reserved by executions that have not settled in integer base units of the mint. Stays
+            visible after revocation.
         window_slots (None | str): Window length in slots, or null for a limit that never resets.
     """
 
     limit: str
     mint: str
     remaining: str
+    settled: str
+    unresolved: str
     window_slots: None | str
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -31,6 +39,10 @@ class BudgetLimit:
         mint = self.mint
 
         remaining = self.remaining
+
+        settled = self.settled
+
+        unresolved = self.unresolved
 
         window_slots: None | str
         window_slots = self.window_slots
@@ -42,6 +54,8 @@ class BudgetLimit:
                 "limit": limit,
                 "mint": mint,
                 "remaining": remaining,
+                "settled": settled,
+                "unresolved": unresolved,
                 "window_slots": window_slots,
             }
         )
@@ -57,6 +71,10 @@ class BudgetLimit:
 
         remaining = d.pop("remaining")
 
+        settled = d.pop("settled")
+
+        unresolved = d.pop("unresolved")
+
         def _parse_window_slots(data: object) -> None | str:
             if data is None:
                 return data
@@ -68,6 +86,8 @@ class BudgetLimit:
             limit=limit,
             mint=mint,
             remaining=remaining,
+            settled=settled,
+            unresolved=unresolved,
             window_slots=window_slots,
         )
 

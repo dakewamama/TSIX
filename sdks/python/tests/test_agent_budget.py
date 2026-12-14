@@ -19,8 +19,22 @@ BUDGET = {
     "agent_id": "worker",
     "as_of_slot": "412000017",
     "limits": [
-        {"mint": MINT, "limit": "5000000", "remaining": "1250000", "window_slots": "216000"},
-        {"mint": OTHER_MINT, "limit": "18446744073709551615", "remaining": "0", "window_slots": None},
+        {
+            "mint": MINT,
+            "limit": "5000000",
+            "remaining": "1250000",
+            "settled": "3750000",
+            "unresolved": "0",
+            "window_slots": "216000",
+        },
+        {
+            "mint": OTHER_MINT,
+            "limit": "18446744073709551615",
+            "remaining": "0",
+            "settled": "18446744073709551615",
+            "unresolved": "0",
+            "window_slots": None,
+        },
     ],
 }
 
@@ -75,6 +89,8 @@ def test_read_agent_budget_signs_the_exact_target_and_returns_decimal_strings() 
         (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "remaining": "5000001"}]}, "Agent budget is unavailable."),
         (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "limit": 5000000}]}, "Agent budget is unavailable."),
         (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "limit": "1.5"}]}, "Agent budget is unavailable."),
+        (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "settled": "1.5"}]}, "Agent budget is unavailable."),
+        (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "unresolved": 0}]}, "Agent budget is unavailable."),
         (200, {**BUDGET, "limits": [{**BUDGET["limits"][0], "window_slots": "0"}]}, "Agent budget is unavailable."),
     ],
 )

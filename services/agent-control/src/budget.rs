@@ -20,24 +20,34 @@ use crate::{
     identity::valid_id,
     inspection::Address,
     policy_mirror::{
-        read_policy, PolicyMirror, PolicySource, PolicyState, Read, RoleBinding, Slot,
-        WatermarkSource,
+        read_policy, AccountSnapshot, PolicyMirror, PolicyRecord, PolicySource, PolicyState, Read,
+        Refusal, RoleBinding, Slot, WatermarkSource,
     },
     request_auth::authenticate,
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MintBudget {
     pub mint: [u8; 32],
     pub limit: u64,
     pub remaining: u64,
+    /// Amount already settled in the current window, in base units of the mint.
+    pub settled: u64,
+    /// Exposure reserved by executions that have not settled or failed yet.
+    pub unresolved: u64,
     pub window_slots: Option<u64>,
 }
+
+/// The deepest delegation chain the bindings may describe, counted as parent links. The design
+/// caps delegation depth at 3.
+pub const MAX_DELEGATION_DEPTH: usize = 3;
 
 pub struct Budget {
     pub as_of_slot: u64,
     pub limits: Vec<MintBudget>,
 }
 
+#[derive(Debug)]
 pub struct Unavailable;
 
 /// Read model for agent budgets, keyed by organization and agent.
@@ -74,22 +84,30 @@ impl<S: BudgetSource> BudgetSource for Arc<S> {
 }
 
 /// One agent's Swig account, the id of its role in that account and the role's authority key.
+/// A delegated agent also names the agent it delegates from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub organization_id: String,
     pub agent_id: String,
     pub account: Address,
     pub role: RoleBinding,
+    pub parent: Option<(String, String)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BindingError {
     Empty,
-    /// Entry `n` (from zero) is not `organization/agent=ACCOUNT#ROLE@AUTHORITY`.
+    /// Entry `n` (from zero) is not `organization/agent=ACCOUNT#ROLE@AUTHORITY[>organization/agent]`.
     Malformed(usize),
     DuplicateAgent(usize),
     /// The mirror holds one policy per account, so two agents cannot share one.
     DuplicateAccount(usize),
+    /// Entry `n` names a parent that is not bound.
+    UnknownParent(usize),
+    /// Entry `n` is part of a delegation cycle.
+    DelegationCycle(usize),
+    /// Entry `n` sits below more than [`MAX_DELEGATION_DEPTH`] parent links.
+    DelegationTooDeep(usize),
 }
 
 impl fmt::Display for BindingError {
@@ -98,7 +116,7 @@ impl fmt::Display for BindingError {
             Self::Empty => f.write_str("AGENT_CONTROL_SWIG_BINDINGS lists no agents"),
             Self::Malformed(n) => write!(
                 f,
-                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is not organization/agent=ACCOUNT#ROLE@AUTHORITY"
+                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is not organization/agent=ACCOUNT#ROLE@AUTHORITY[>organization/agent]"
             ),
             Self::DuplicateAgent(n) => {
                 write!(f, "AGENT_CONTROL_SWIG_BINDINGS entry {n} repeats an agent")
@@ -109,15 +127,40 @@ impl fmt::Display for BindingError {
                     "AGENT_CONTROL_SWIG_BINDINGS entry {n} repeats a Swig account"
                 )
             }
+            Self::UnknownParent(n) => {
+                write!(f, "AGENT_CONTROL_SWIG_BINDINGS entry {n} names an unbound parent")
+            }
+            Self::DelegationCycle(n) => {
+                write!(f, "AGENT_CONTROL_SWIG_BINDINGS entry {n} closes a delegation cycle")
+            }
+            Self::DelegationTooDeep(n) => write!(
+                f,
+                "AGENT_CONTROL_SWIG_BINDINGS entry {n} is below more than {MAX_DELEGATION_DEPTH} parent links"
+            ),
         }
     }
 }
 
 impl std::error::Error for BindingError {}
 
-fn parse_binding(entry: &str) -> Option<Binding> {
+type AgentKey = (String, String);
+
+fn parse_binding(entry: &str) -> Option<(Binding, Option<AgentKey>)> {
     let (agent, target) = entry.split_once('=')?;
     let (organization_id, agent_id) = agent.split_once('/')?;
+    let (target, parent) = match target.split_once('>') {
+        Some((target, parent)) => {
+            let (parent_organization, parent_agent) = parent.split_once('/')?;
+            if !valid_id(parent_organization) || !valid_id(parent_agent) {
+                return None;
+            }
+            (
+                target,
+                Some((parent_organization.to_owned(), parent_agent.to_owned())),
+            )
+        }
+        None => (target, None),
+    };
     let (account, role) = target.split_once('#')?;
     let (role, authority) = role.split_once('@')?;
     if !valid_id(organization_id)
@@ -128,48 +171,126 @@ fn parse_binding(entry: &str) -> Option<Binding> {
     }
     let account: [u8; 32] = bs58::decode(account).into_vec().ok()?.try_into().ok()?;
     let authority: [u8; 32] = bs58::decode(authority).into_vec().ok()?.try_into().ok()?;
-    Some(Binding {
-        organization_id: organization_id.into(),
-        agent_id: agent_id.into(),
-        account: Address(account),
-        role: RoleBinding {
-            role_id: role.parse().ok()?,
-            authority: Address(authority),
+    Some((
+        Binding {
+            organization_id: organization_id.into(),
+            agent_id: agent_id.into(),
+            account: Address(account),
+            role: RoleBinding {
+                role_id: role.parse().ok()?,
+                authority: Address(authority),
+            },
+            parent: None,
         },
-    })
+        parent,
+    ))
 }
 
-/// Parses comma-separated `organization/agent=ACCOUNT#ROLE@AUTHORITY` entries, with the account
-/// and the role's Ed25519 authority key in base58. A role held by any other key fails the read.
+/// Parses comma-separated `organization/agent=ACCOUNT#ROLE@AUTHORITY[>organization/agent]`
+/// entries, with the account and the role's Ed25519 authority key in base58. An optional
+/// `>organization/agent` suffix names the parent this agent delegates from. A role held by any
+/// other key fails the read. Parents must be bound, form no cycle and leave at most
+/// [`MAX_DELEGATION_DEPTH`] links to the root.
 pub fn parse_bindings(text: &str) -> Result<Vec<Binding>, BindingError> {
-    let mut bindings = Vec::new();
+    let mut entries = Vec::new();
     let mut agents = HashSet::new();
     let mut accounts = HashSet::new();
     for (n, entry) in text.split(',').map(str::trim).enumerate() {
         if entry.is_empty() {
             continue;
         }
-        let binding = parse_binding(entry).ok_or(BindingError::Malformed(n))?;
-        if !agents.insert((binding.organization_id.clone(), binding.agent_id.clone())) {
+        let (binding, parent) = parse_binding(entry).ok_or(BindingError::Malformed(n))?;
+        let key = (binding.organization_id.clone(), binding.agent_id.clone());
+        if !agents.insert(key.clone()) {
             return Err(BindingError::DuplicateAgent(n));
         }
         if !accounts.insert(binding.account) {
             return Err(BindingError::DuplicateAccount(n));
         }
-        bindings.push(binding);
+        entries.push((key, binding, parent));
     }
-    if bindings.is_empty() {
+    if entries.is_empty() {
         return Err(BindingError::Empty);
     }
-    Ok(bindings)
+    let index: HashMap<AgentKey, usize> = entries
+        .iter()
+        .enumerate()
+        .map(|(n, (key, _, _))| (key.clone(), n))
+        .collect();
+    for (n, (_, _, parent)) in entries.iter().enumerate() {
+        let mut current = parent.clone();
+        let mut seen = HashSet::new();
+        let mut depth = 0usize;
+        while let Some(key) = current.clone() {
+            if !seen.insert(key.clone()) {
+                return Err(BindingError::DelegationCycle(n));
+            }
+            let Some(&parent_index) = index.get(&key) else {
+                return Err(BindingError::UnknownParent(n));
+            };
+            depth += 1;
+            if depth > MAX_DELEGATION_DEPTH {
+                return Err(BindingError::DelegationTooDeep(n));
+            }
+            current = entries[parent_index].2.clone();
+        }
+    }
+    Ok(entries
+        .into_iter()
+        .map(|(_, mut binding, parent)| {
+            binding.parent = parent;
+            binding
+        })
+        .collect())
 }
 
 /// Serves budgets from the slot-tagged policy mirror. Each read first observes the latest
 /// finalized slot, so a cached snapshot is served only while it is within `max_lag` of it.
+///
+/// A binding may name a parent. The child's effective limit and remaining amount are capped by
+/// every ancestor's window limit and uncommitted amount, so a delegated agent never outspends the
+/// agent it delegates from. Swig roles are flat ([ADR 0015]); the cap is enforced here and by the
+/// child's own on-chain role, not by charging the ancestor on chain.
 pub struct MirrorBudget<S> {
     source: S,
     mirror: Mutex<PolicyMirror>,
-    accounts: HashMap<(String, String), (Address, RoleBinding)>,
+    accounts: HashMap<AgentKey, (Address, RoleBinding)>,
+    parents: HashMap<AgentKey, AgentKey>,
+    /// The last finalized active limits of each account. Revocation keeps this so commitments
+    /// recorded before it stay visible after the role is removed.
+    last_known: Mutex<HashMap<Address, Vec<KnownMint>>>,
+}
+
+/// A mint's figures from the last finalized active snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct KnownMint {
+    mint: [u8; 32],
+    limit: u64,
+    settled: u64,
+    unresolved: u64,
+    window_slots: Option<u64>,
+}
+
+impl KnownMint {
+    fn from_record(record: &PolicyRecord) -> Option<Vec<Self>> {
+        let mut seen = HashSet::new();
+        record
+            .mints
+            .iter()
+            .map(|entry| {
+                if !seen.insert(entry.mint) || entry.committed > entry.available {
+                    return None;
+                }
+                Some(Self {
+                    mint: entry.mint.0,
+                    limit: entry.per_payment_limit,
+                    settled: entry.settled,
+                    unresolved: entry.committed,
+                    window_slots: entry.window_slots,
+                })
+            })
+            .collect()
+    }
 }
 
 impl<S> MirrorBudget<S> {
@@ -188,6 +309,18 @@ impl<S> MirrorBudget<S> {
                     )
                 })
                 .collect(),
+            parents: bindings
+                .iter()
+                .filter_map(|b| {
+                    b.parent.as_ref().map(|parent| {
+                        (
+                            (b.organization_id.clone(), b.agent_id.clone()),
+                            parent.clone(),
+                        )
+                    })
+                })
+                .collect(),
+            last_known: Mutex::new(HashMap::new()),
         })
     }
 
@@ -201,19 +334,46 @@ impl<S> MirrorBudget<S> {
     pub fn source(&self) -> &S {
         &self.source
     }
+
+    /// The agent followed by its parents up to the root.
+    fn ancestry(
+        &self,
+        organization_id: &str,
+        agent_id: &str,
+    ) -> Option<Vec<(Address, RoleBinding)>> {
+        let mut key = (organization_id.to_owned(), agent_id.to_owned());
+        let mut chain = Vec::new();
+        loop {
+            chain.push(*self.accounts.get(&key)?);
+            match self.parents.get(&key) {
+                Some(parent) => key = parent.clone(),
+                None => return Some(chain),
+            }
+        }
+    }
+
+    fn known(&self, account: Address) -> Result<Option<Vec<KnownMint>>, Unavailable> {
+        Ok(self
+            .last_known
+            .lock()
+            .map_err(|_| Unavailable)?
+            .get(&account)
+            .cloned())
+    }
 }
 
 impl<S> MirrorBudget<S>
 where
     S: PolicySource + WatermarkSource + Send + Sync + 'static,
 {
-    /// Reads the policy of the agent's bound Swig account, or `None` for an unbound agent.
-    pub async fn read(
+    /// Reads the agent and every ancestor it delegates from, in that order, or `None` for an
+    /// unbound agent. An active read updates the last finalized limits used after revocation.
+    pub(crate) async fn read_chain(
         &self,
         organization_id: &str,
         agent_id: &str,
-    ) -> Result<Option<Read>, Unavailable> {
-        let Some((account, _)) = self.binding(organization_id, agent_id) else {
+    ) -> Result<Option<Vec<Read>>, Unavailable> {
+        let Some(chain) = self.ancestry(organization_id, agent_id) else {
             return Ok(None);
         };
         let slot = self
@@ -222,7 +382,21 @@ where
             .await
             .map_err(|_| Unavailable)?;
         self.mirror.lock().map_err(|_| Unavailable)?.observe(slot);
-        Ok(Some(read_policy(&self.mirror, &self.source, account).await))
+        let mut reads = Vec::with_capacity(chain.len());
+        for (account, _) in &chain {
+            reads.push(read_policy(&self.mirror, &self.source, *account).await);
+        }
+        if let Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } = &reads[0] {
+            if let PolicyState::Active(record) = &snapshot.state {
+                if let Some(known) = KnownMint::from_record(record) {
+                    self.last_known
+                        .lock()
+                        .map_err(|_| Unavailable)?
+                        .insert(chain[0].0, known);
+                }
+            }
+        }
+        Ok(Some(reads))
     }
 }
 
@@ -235,44 +409,104 @@ where
         organization_id: &str,
         agent_id: &str,
     ) -> Result<Option<Budget>, Unavailable> {
-        match self.read(organization_id, agent_id).await? {
-            Some(read) => budget_from_read(&read).map(Some),
-            None => Ok(None),
-        }
+        let Some(reads) = self.read_chain(organization_id, agent_id).await? else {
+            return Ok(None);
+        };
+        let account = self
+            .binding(organization_id, agent_id)
+            .ok_or(Unavailable)?
+            .0;
+        let known = self.known(account)?;
+        budget_from_chain(&reads, known.as_deref()).map(Some)
     }
 }
 
-/// A revoked role or closed account has nothing left to spend, so it reads as no limits.
-fn budget_from_read(read: &Read) -> Result<Budget, Unavailable> {
-    let snapshot = match read {
-        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => snapshot,
-        Read::Unavailable { .. } => return Err(Unavailable),
-    };
-    let limits = match &snapshot.state {
-        PolicyState::Active(record) => {
-            read.authorize().map_err(|_| Unavailable)?;
-            record
-                .mints
-                .iter()
-                .map(|entry| {
-                    Ok(MintBudget {
-                        mint: entry.mint.0,
-                        limit: entry.per_payment_limit,
-                        remaining: entry
-                            .available
-                            .checked_sub(entry.committed)
-                            .ok_or(Unavailable)?,
-                        window_slots: entry.window_slots,
-                    })
+fn snapshot_of(read: &Read) -> Result<&AccountSnapshot, Unavailable> {
+    match read {
+        Read::Mirror { snapshot, .. } | Read::Rpc { snapshot, .. } => Ok(snapshot),
+        Read::Unavailable { .. } => Err(Unavailable),
+    }
+}
+
+/// A revoked role keeps its last finalized settled and unresolved amounts, but can spend nothing.
+/// Ancestors cap both the limit and the remaining amount of every mint. A mint an ancestor does
+/// not allow is capped to zero; an ancestor that is revoked, closed or unavailable denies the
+/// child's mint.
+fn budget_from_chain(reads: &[Read], known: Option<&[KnownMint]>) -> Result<Budget, Unavailable> {
+    let snapshot = snapshot_of(&reads[0])?;
+    let active = matches!(snapshot.state, PolicyState::Active(_));
+    let mut limits: Vec<MintBudget> = if let PolicyState::Active(record) = &snapshot.state {
+        reads[0].authorize().map_err(|_| Unavailable)?;
+        record
+            .mints
+            .iter()
+            .map(|entry| {
+                Ok(MintBudget {
+                    mint: entry.mint.0,
+                    limit: entry.per_payment_limit,
+                    remaining: entry
+                        .available
+                        .checked_sub(entry.committed)
+                        .ok_or(Unavailable)?,
+                    settled: entry.settled,
+                    unresolved: entry.committed,
+                    window_slots: entry.window_slots,
                 })
-                .collect::<Result<_, Unavailable>>()?
-        }
-        PolicyState::Revoked | PolicyState::Closed => Vec::new(),
+            })
+            .collect::<Result<_, Unavailable>>()?
+    } else {
+        known
+            .unwrap_or_default()
+            .iter()
+            .map(|entry| MintBudget {
+                mint: entry.mint,
+                limit: entry.limit,
+                remaining: 0,
+                settled: entry.settled,
+                unresolved: entry.unresolved,
+                window_slots: entry.window_slots,
+            })
+            .collect()
     };
-    Ok(Budget {
-        as_of_slot: snapshot.slot.0,
-        limits,
-    })
+    let mut as_of_slot = snapshot.slot.0;
+    if active {
+        for ancestor in &reads[1..] {
+            let snapshot = snapshot_of(ancestor)?;
+            as_of_slot = as_of_slot.min(snapshot.slot.0);
+            let record = match ancestor.authorize() {
+                Ok(_) => match &snapshot.state {
+                    PolicyState::Active(record) => record,
+                    PolicyState::Revoked | PolicyState::Closed => unreachable!(),
+                },
+                Err(Refusal::Revoked | Refusal::Closed) => {
+                    for limit in &mut limits {
+                        limit.limit = 0;
+                        limit.remaining = 0;
+                    }
+                    continue;
+                }
+                Err(_) => return Err(Unavailable),
+            };
+            for limit in &mut limits {
+                match record.mints.iter().find(|entry| entry.mint.0 == limit.mint) {
+                    Some(entry) => {
+                        limit.limit = limit.limit.min(entry.per_payment_limit);
+                        limit.remaining = limit.remaining.min(
+                            entry
+                                .available
+                                .checked_sub(entry.committed)
+                                .ok_or(Unavailable)?,
+                        );
+                    }
+                    None => {
+                        limit.limit = 0;
+                        limit.remaining = 0;
+                    }
+                }
+            }
+        }
+    }
+    Ok(Budget { as_of_slot, limits })
 }
 
 #[derive(Serialize, ToSchema)]
@@ -280,12 +514,18 @@ pub struct BudgetLimit {
     /// Token mint the limit applies to.
     #[schema(pattern = "^[1-9A-HJ-NP-Za-km-z]{32,44}$")]
     mint: String,
-    /// Limit for one window in integer base units of the mint.
+    /// Limit for one window in integer base units of the mint, capped by every parent in the delegation chain.
     #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
     limit: String,
-    /// Amount left in the current window in integer base units of the mint.
+    /// Amount left in the current window in integer base units of the mint. Zero when the role or an ancestor is revoked.
     #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
     remaining: String,
+    /// Amount already settled in the current window in integer base units of the mint. Stays visible after revocation.
+    #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
+    settled: String,
+    /// Amount reserved by executions that have not settled in integer base units of the mint. Stays visible after revocation.
+    #[schema(pattern = "^(0|[1-9][0-9]{0,19})$")]
+    unresolved: String,
     /// Window length in slots, or null for a limit that never resets.
     #[schema(pattern = "^[1-9][0-9]{0,19}$", required = true)]
     window_slots: Option<String>,
@@ -312,6 +552,8 @@ impl AgentBudget {
                         mint: bs58::encode(entry.mint).into_string(),
                         limit: entry.limit.to_string(),
                         remaining: entry.remaining.to_string(),
+                        settled: entry.settled.to_string(),
+                        unresolved: entry.unresolved.to_string(),
                         window_slots: entry.window_slots.map(|slots| slots.to_string()),
                     }
                 })
@@ -441,12 +683,16 @@ mod tests {
                     mint: [7; 32],
                     limit: 5_000_000,
                     remaining: 1_250_000,
+                    settled: 3_750_000,
+                    unresolved: 250_000,
                     window_slots: Some(216_000),
                 },
                 MintBudget {
                     mint: [9; 32],
                     limit: u64::MAX,
                     remaining: u64::MAX,
+                    settled: 0,
+                    unresolved: 0,
                     window_slots: None,
                 },
             ],
@@ -466,34 +712,112 @@ mod tests {
     mod mirror {
         use super::*;
         use crate::policy_mirror::{
-            rpc::tests::{account_value, active_agent, chain, stub, Stub, ACCOUNT},
+            rpc::tests::{
+                account_value, active_agent, chain, stub, Stub, ACCOUNT, CONTEXT_SLOT,
+                FINALIZED_SLOT,
+            },
             swig_account::tests::{
-                agent_account, swig_account, AGENT, RECURRING_CURRENT, RECURRING_LAST_RESET,
+                agent_account, role_account, swig_account, AGENT, DEVNET_USDC, RECURRING_CURRENT,
+                RECURRING_LAST_RESET, WRAPPED_SOL,
             },
             RpcPolicySource,
         };
-        use crate::swig::{Actions, SWIG_PROGRAM_ID};
-        use serde_json::Value;
+        use crate::swig::{Actions, Pubkey, SWIG_PROGRAM_ID};
+        use serde_json::{json, Value};
+        use std::sync::atomic::AtomicBool;
 
         const BINDINGS: &str = concat!(
             "acme/worker=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2, ",
             "acme/other=11111111111111111111111111111111#4@3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3"
         );
 
-        fn mirror_budget(stub: &Stub) -> MirrorBudget<RpcPolicySource> {
-            let bindings = parse_bindings(BINDINGS).unwrap();
+        const CHILD: &str = "75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d";
+        const PARENT: &str = "8EKdKDq6GunEvgmJfxuK8fad7zWY4oTjnfKDEfo6weWe";
+        const DELEGATION: &str = concat!(
+            "acme/child=75hbt6uvDqjPZ9WgFtMhBnTeyHw7cinoHiz4FD2vEz2d#1@29d2S7vB453rNYFdR5Ycwt7y9haRT5fwVwL9zTmBhfV2>acme/parent, ",
+            "acme/parent=8EKdKDq6GunEvgmJfxuK8fad7zWY4oTjnfKDEfo6weWe#1@4Ss5JMkXAD9Z7cktFEdrqeMuT6jGMF1pVozTyPHZ6zT4"
+        );
+
+        fn mirror_budget_for(stub: &Stub, text: &str) -> MirrorBudget<RpcPolicySource> {
+            let bindings = parse_bindings(text).unwrap();
             let roles = bindings.iter().map(|b| (b.account, b.role)).collect();
             let source = RpcPolicySource::new(stub.url.clone(), roles).unwrap();
             MirrorBudget::new(source, &bindings, 150).unwrap()
         }
 
-        fn partly_spent(body: &Value) -> (u16, Value) {
+        fn mirror_budget(stub: &Stub) -> MirrorBudget<RpcPolicySource> {
+            mirror_budget_for(stub, BINDINGS)
+        }
+
+        fn partly_spent_account() -> Vec<u8> {
             let mut data = agent_account();
             data[RECURRING_CURRENT..RECURRING_CURRENT + 8]
                 .copy_from_slice(&250_000_000u64.to_le_bytes());
             data[RECURRING_LAST_RESET..RECURRING_LAST_RESET + 8]
                 .copy_from_slice(&411_984_000u64.to_le_bytes());
+            data
+        }
+
+        fn partly_spent(body: &Value) -> (u16, Value) {
+            chain(
+                body,
+                account_value(&SWIG_PROGRAM_ID.to_base58(), &partly_spent_account()),
+            )
+        }
+
+        fn parent_account() -> Vec<u8> {
+            role_account(
+                [0x33; 32],
+                Actions::new()
+                    .token_limit(Pubkey::from_base58(DEVNET_USDC).unwrap(), 3_000_000)
+                    .token_limit(Pubkey::from_base58(WRAPPED_SOL).unwrap(), 1_000_000_000),
+            )
+        }
+
+        fn revoked_account() -> Vec<u8> {
+            swig_account(2, &[(1, &[0x22; 32], 0, Actions::new().all())])
+        }
+
+        fn parent_and_child(body: &Value) -> (u16, Value) {
+            let data = if body["method"] == "getAccountInfo" {
+                match body["params"][0].as_str() {
+                    Some(CHILD) => partly_spent_account(),
+                    Some(PARENT) => parent_account(),
+                    _ => return (400, Value::Null),
+                }
+            } else {
+                return chain(body, Value::Null);
+            };
             chain(body, account_value(&SWIG_PROGRAM_ID.to_base58(), &data))
+        }
+
+        static REVOKED: AtomicBool = AtomicBool::new(false);
+
+        fn revoking(body: &Value) -> (u16, Value) {
+            let revoked = REVOKED.load(Ordering::SeqCst);
+            if body["method"] == "getSlot" {
+                let slot = if revoked {
+                    CONTEXT_SLOT + 1_000
+                } else {
+                    FINALIZED_SLOT
+                };
+                return (200, json!({"jsonrpc": "2.0", "id": 1, "result": slot}));
+            }
+            if body["method"] != "getAccountInfo" {
+                return chain(body, Value::Null);
+            }
+            let data = match body["params"][0].as_str() {
+                Some(CHILD) if revoked => revoked_account(),
+                Some(CHILD) => partly_spent_account(),
+                Some(PARENT) => parent_account(),
+                _ => return (400, Value::Null),
+            };
+            let (status, mut reply) =
+                chain(body, account_value(&SWIG_PROGRAM_ID.to_base58(), &data));
+            if revoked {
+                reply["result"]["context"]["slot"] = (CONTEXT_SLOT + 1_000).into();
+            }
+            (status, reply)
         }
 
         #[test]
@@ -505,6 +829,7 @@ mod tests {
                     agent_id: "worker".into(),
                     account: ACCOUNT,
                     role: AGENT,
+                    parent: None,
                 }
             );
             assert_eq!(parse_bindings(" , "), Err(BindingError::Empty));
@@ -529,14 +854,75 @@ mod tests {
             }
         }
 
+        fn entry(
+            organization: &str,
+            agent: &str,
+            account: [u8; 32],
+            authority: [u8; 32],
+            parent: Option<&str>,
+        ) -> String {
+            let mut text = format!(
+                "{organization}/{agent}={}#1@{}",
+                bs58::encode(account).into_string(),
+                bs58::encode(authority).into_string()
+            );
+            if let Some(parent) = parent {
+                text.push('>');
+                text.push_str(parent);
+            }
+            text
+        }
+
+        #[test]
+        fn ac09_bindings_accept_a_parent_chain_and_refuse_broken_ones() {
+            let root = entry("acme", "root", [0x41; 32], [0x11; 32], None);
+            let a = entry("acme", "a", [0x42; 32], [0x12; 32], Some("acme/root"));
+            let b = entry("acme", "b", [0x43; 32], [0x13; 32], Some("acme/a"));
+            let c = entry("acme", "c", [0x44; 32], [0x14; 32], Some("acme/b"));
+            let parsed =
+                parse_bindings(&[root.clone(), a.clone(), b.clone(), c.clone()].join(",")).unwrap();
+            assert_eq!(parsed[3].parent, Some(("acme".into(), "b".into())));
+
+            let d = entry("acme", "d", [0x45; 32], [0x15; 32], Some("acme/c"));
+            assert_eq!(
+                parse_bindings(&[root.clone(), a.clone(), b.clone(), c, d].join(",")),
+                Err(BindingError::DelegationTooDeep(4))
+            );
+            assert_eq!(
+                parse_bindings(&entry(
+                    "acme",
+                    "orphan",
+                    [0x46; 32],
+                    [0x16; 32],
+                    Some("acme/missing")
+                )),
+                Err(BindingError::UnknownParent(0))
+            );
+            assert_eq!(
+                parse_bindings(&entry(
+                    "acme",
+                    "self",
+                    [0x47; 32],
+                    [0x17; 32],
+                    Some("acme/self")
+                )),
+                Err(BindingError::DelegationCycle(0))
+            );
+            let looped_root = entry("acme", "root", [0x41; 32], [0x11; 32], Some("acme/b"));
+            assert_eq!(
+                parse_bindings(&[looped_root, a, b].join(",")),
+                Err(BindingError::DelegationCycle(0))
+            );
+        }
+
         #[tokio::test]
         async fn budget_reads_real_swig_limits_through_the_mirror() {
             let stub = stub(partly_spent).await;
             let source = mirror_budget(&stub);
             let expected = concat!(
                 r#"{"organization_id":"acme","agent_id":"worker","as_of_slot":"412000017","limits":["#,
-                r#"{"mint":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","limit":"5000000","remaining":"5000000","window_slots":null},"#,
-                r#"{"mint":"So11111111111111111111111111111111111111112","limit":"1000000000","remaining":"250000000","window_slots":"216000"}"#,
+                r#"{"mint":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","limit":"5000000","remaining":"5000000","settled":"0","unresolved":"0","window_slots":null},"#,
+                r#"{"mint":"So11111111111111111111111111111111111111112","limit":"1000000000","remaining":"250000000","settled":"750000000","unresolved":"0","window_slots":"216000"}"#,
                 r#"]}"#
             );
             assert_eq!(read(&source, "acme", "worker").await.unwrap(), expected);
@@ -550,6 +936,41 @@ mod tests {
                 .map(|request| request["method"].as_str().unwrap().to_owned())
                 .collect();
             assert_eq!(methods, ["getSlot", "getAccountInfo", "getSlot"]);
+        }
+
+        #[tokio::test]
+        async fn ac09_a_delegated_agent_reads_limits_capped_by_its_parent() {
+            let stub = stub(parent_and_child).await;
+            let source = mirror_budget_for(&stub, DELEGATION);
+            let expected = concat!(
+                r#"{"organization_id":"acme","agent_id":"child","as_of_slot":"412000017","limits":["#,
+                r#"{"mint":"4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU","limit":"3000000","remaining":"3000000","settled":"0","unresolved":"0","window_slots":null},"#,
+                r#"{"mint":"So11111111111111111111111111111111111111112","limit":"1000000000","remaining":"250000000","settled":"750000000","unresolved":"0","window_slots":"216000"}"#,
+                r#"]}"#
+            );
+            assert_eq!(read(&source, "acme", "child").await.unwrap(), expected);
+            let methods: Vec<_> = stub
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|request| request["method"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(methods, ["getSlot", "getAccountInfo", "getAccountInfo"]);
+        }
+
+        #[tokio::test]
+        async fn ac09_revocation_keeps_the_last_commitments_visible() {
+            REVOKED.store(false, Ordering::SeqCst);
+            let stub = stub(revoking).await;
+            let source = mirror_budget_for(&stub, DELEGATION);
+            let active = read(&source, "acme", "child").await.unwrap();
+            assert!(active.contains(r#""remaining":"250000000""#), "{active}");
+            assert!(active.contains(r#""settled":"750000000""#), "{active}");
+            REVOKED.store(true, Ordering::SeqCst);
+            let revoked = read(&source, "acme", "child").await.unwrap();
+            assert!(revoked.contains(r#""remaining":"0""#), "{revoked}");
+            assert!(revoked.contains(r#""settled":"750000000""#), "{revoked}");
         }
 
         #[tokio::test]
@@ -616,8 +1037,8 @@ mod tests {
             read(&source, "acme", "worker").await.unwrap(),
             concat!(
                 r#"{"organization_id":"acme","agent_id":"worker","as_of_slot":"412000017","limits":["#,
-                r#"{"mint":"US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx","limit":"5000000","remaining":"1250000","window_slots":"216000"},"#,
-                r#"{"mint":"cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN","limit":"18446744073709551615","remaining":"18446744073709551615","window_slots":null}"#,
+                r#"{"mint":"US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx","limit":"5000000","remaining":"1250000","settled":"3750000","unresolved":"250000","window_slots":"216000"},"#,
+                r#"{"mint":"cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN","limit":"18446744073709551615","remaining":"18446744073709551615","settled":"0","unresolved":"0","window_slots":null}"#,
                 r#"]}"#
             )
         );
@@ -649,6 +1070,8 @@ mod tests {
                     mint: [7; 32],
                     limit: 10,
                     remaining: 11,
+                    settled: 0,
+                    unresolved: 0,
                     window_slots: None,
                 }],
             }))
@@ -664,6 +1087,8 @@ mod tests {
                     mint: [7; 32],
                     limit: 10,
                     remaining: 1,
+                    settled: 0,
+                    unresolved: 0,
                     window_slots: Some(0),
                 }],
             }))
@@ -673,6 +1098,182 @@ mod tests {
             Err(StatusCode::SERVICE_UNAVAILABLE)
         );
         assert!(None::<Fixed>.budget("acme", "worker").await.is_err());
+    }
+
+    mod delegation {
+        use super::*;
+        use crate::policy_mirror::{Commitment, MintBudget as MirrorMint};
+
+        fn mint_budget(
+            mint: [u8; 32],
+            per_payment_limit: u64,
+            available: u64,
+            settled: u64,
+            window_slots: Option<u64>,
+        ) -> MirrorMint {
+            MirrorMint {
+                mint: Address(mint),
+                per_payment_limit,
+                available,
+                committed: 0,
+                settled,
+                window_slots,
+            }
+        }
+
+        fn active(account: u8, slot: u64, mints: Vec<MirrorMint>) -> Read {
+            Read::Rpc {
+                snapshot: AccountSnapshot {
+                    account: Address([account; 32]),
+                    slot: Slot(slot),
+                    commitment: Commitment::Finalized,
+                    state: PolicyState::Active(PolicyRecord {
+                        mints,
+                        max_priority_fee_lamports: 0,
+                    }),
+                },
+                watermark: Slot(slot),
+                divergent: false,
+            }
+        }
+
+        fn revoked(account: u8, slot: u64) -> Read {
+            Read::Rpc {
+                snapshot: AccountSnapshot {
+                    account: Address([account; 32]),
+                    slot: Slot(slot),
+                    commitment: Commitment::Finalized,
+                    state: PolicyState::Revoked,
+                },
+                watermark: Slot(slot),
+                divergent: false,
+            }
+        }
+
+        #[test]
+        fn ac09_a_child_is_capped_by_every_ancestor() {
+            let mint = [7; 32];
+            let child = active(
+                0x5a,
+                20,
+                vec![mint_budget(mint, 5_000_000, 5_000_000, 0, Some(100))],
+            );
+            let parent = active(
+                0x6b,
+                19,
+                vec![mint_budget(mint, 3_000_000, 2_500_000, 500_000, Some(100))],
+            );
+            let root = active(
+                0x7c,
+                18,
+                vec![mint_budget(
+                    mint,
+                    4_000_000,
+                    1_000_000,
+                    3_000_000,
+                    Some(100),
+                )],
+            );
+            let budget = budget_from_chain(&[child, parent, root], None).unwrap();
+            assert_eq!(budget.as_of_slot, 18);
+            assert_eq!(
+                budget.limits,
+                vec![MintBudget {
+                    mint,
+                    limit: 3_000_000,
+                    remaining: 1_000_000,
+                    settled: 0,
+                    unresolved: 0,
+                    window_slots: Some(100),
+                }]
+            );
+        }
+
+        #[test]
+        fn ac09_a_mint_missing_from_an_ancestor_is_capped_to_zero() {
+            let mint = [7; 32];
+            let other = [8; 32];
+            let child = active(
+                0x5a,
+                20,
+                vec![mint_budget(
+                    mint,
+                    5_000_000,
+                    5_000_000,
+                    1_000_000,
+                    Some(100),
+                )],
+            );
+            let parent = active(
+                0x6b,
+                19,
+                vec![mint_budget(other, 9_000_000, 9_000_000, 0, None)],
+            );
+            let budget = budget_from_chain(&[child, parent], None).unwrap();
+            assert_eq!(
+                budget.limits,
+                vec![MintBudget {
+                    mint,
+                    limit: 0,
+                    remaining: 0,
+                    settled: 1_000_000,
+                    unresolved: 0,
+                    window_slots: Some(100),
+                }]
+            );
+        }
+
+        #[test]
+        fn ac09_revocation_keeps_settled_and_unresolved_visible() {
+            let mint = [7; 32];
+            let known = vec![KnownMint {
+                mint,
+                limit: 5_000_000,
+                settled: 1_500_000,
+                unresolved: 400_000,
+                window_slots: Some(100),
+            }];
+            let budget = budget_from_chain(&[revoked(0x5a, 21)], Some(&known)).unwrap();
+            assert_eq!(
+                budget.limits,
+                vec![MintBudget {
+                    mint,
+                    limit: 5_000_000,
+                    remaining: 0,
+                    settled: 1_500_000,
+                    unresolved: 400_000,
+                    window_slots: Some(100),
+                }]
+            );
+        }
+
+        #[test]
+        fn ac09_a_revoked_ancestor_zeroes_the_child_but_keeps_its_commitments() {
+            let mint = [7; 32];
+            let child = active(
+                0x5a,
+                20,
+                vec![mint_budget(
+                    mint,
+                    5_000_000,
+                    4_000_000,
+                    1_000_000,
+                    Some(100),
+                )],
+            );
+            let budget = budget_from_chain(&[child, revoked(0x6b, 19)], None).unwrap();
+            assert_eq!(
+                budget.limits,
+                vec![MintBudget {
+                    mint,
+                    limit: 0,
+                    remaining: 0,
+                    settled: 1_000_000,
+                    unresolved: 0,
+                    window_slots: Some(100),
+                }]
+            );
+        }
     }
 
     #[tokio::test]
@@ -776,6 +1377,8 @@ mod tests {
                             mint: [7; 32],
                             limit: 900,
                             remaining: 400,
+                            settled: 500,
+                            unresolved: 0,
                             window_slots: Some(9000),
                         }],
                     },
@@ -808,7 +1411,7 @@ mod tests {
         assert_eq!(
             body,
             format!(
-                r#"{{"organization_id":"{own}","agent_id":"worker","as_of_slot":"77","limits":[{{"mint":"US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx","limit":"900","remaining":"400","window_slots":"9000"}}]}}"#
+                r#"{{"organization_id":"{own}","agent_id":"worker","as_of_slot":"77","limits":[{{"mint":"US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx","limit":"900","remaining":"400","settled":"500","unresolved":"0","window_slots":"9000"}}]}}"#
             )
         );
         let replay = get(&own, &own_key, "budget_read_own_01").await.unwrap();

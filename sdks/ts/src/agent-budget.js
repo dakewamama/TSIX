@@ -35,9 +35,17 @@ function parseBudget(data, organizationId, agentId) {
   const limits = [];
   for (const entry of data.limits) {
     if (!entry || typeof entry !== "object" || !isSolanaAddress(entry.mint) || !isU64(entry.limit, UNITS) ||
-        !isU64(entry.remaining, UNITS) || BigInt(entry.remaining) > BigInt(entry.limit) ||
+        !isU64(entry.remaining, UNITS) || !isU64(entry.settled, UNITS) || !isU64(entry.unresolved, UNITS) ||
+        BigInt(entry.remaining) > BigInt(entry.limit) ||
         !(entry.window_slots === null || isU64(entry.window_slots, SLOTS))) return undefined;
-    limits.push({ mint: entry.mint, limit: entry.limit, remaining: entry.remaining, window_slots: entry.window_slots });
+    limits.push({
+      mint: entry.mint,
+      limit: entry.limit,
+      remaining: entry.remaining,
+      settled: entry.settled,
+      unresolved: entry.unresolved,
+      window_slots: entry.window_slots,
+    });
   }
   return { organization_id: organizationId, agent_id: agentId, as_of_slot: data.as_of_slot, limits };
 }
@@ -74,7 +82,8 @@ export function agentCredential(credential) {
  * @param {ReturnType<typeof agentCredential>} credential
  * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<{ organization_id: string, agent_id: string, as_of_slot: string,
- *   limits: { mint: string, limit: string, remaining: string, window_slots: string | null }[] }>}
+ *   limits: { mint: string, limit: string, remaining: string, settled: string, unresolved: string,
+ *     window_slots: string | null }[] }>}
  */
 export async function readAgentBudget(credential, { signal } = {}) {
   const { baseUrl, organizationId, agentId, privateKey } = credential;

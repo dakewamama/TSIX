@@ -295,7 +295,7 @@ test("get_budget is offered only with an agent credential and reads that agent's
       organization_id: "acme",
       agent_id: "worker",
       as_of_slot: "77",
-      limits: [{ mint, limit: "900", remaining: "400", window_slots: "9000" }],
+      limits: [{ mint, limit: "900", remaining: "400", settled: "500", unresolved: "0", window_slots: "9000" }],
       note: leaked,
     }));
   }).listen(0, "127.0.0.1");
@@ -310,7 +310,7 @@ test("get_budget is offered only with an agent credential and reads that agent's
     organization_id: "acme",
     agent_id: "worker",
     as_of_slot: "77",
-    limits: [{ mint, limit: "900", remaining: "400", window_slots: "9000" }],
+    limits: [{ mint, limit: "900", remaining: "400", settled: "500", unresolved: "0", window_slots: "9000" }],
   });
   assert.ok(!seenByModel.includes(leaked));
   const refused = await callAsModel(toolSet, "get_budget", { agent_id: "other" });
