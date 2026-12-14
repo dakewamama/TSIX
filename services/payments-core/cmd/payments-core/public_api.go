@@ -23,12 +23,14 @@ import (
 )
 
 type getStoredPaymentIntent func(context.Context, paymentsdb.GetStoredPaymentIntentParams) (paymentsdb.PaymentsIntentsIntent, error)
+type createStoredPaymentIntent func(context.Context, pgx.Tx, outbox.JobInserter, intents.Scope, intents.Terms) (paymentsdb.PaymentsIntentsIntent, error)
 
 // paymentIntents enables intent and webhook routes. Reads need get. Creation
 // needs jobs and the idempotency transaction that retryPaymentCreation places
 // in the context. Webhook routes need webhooks and db; replay also needs jobs.
 type paymentIntents struct {
 	get      getStoredPaymentIntent
+	create   createStoredPaymentIntent
 	jobs     outbox.JobInserter
 	webhooks *webhooks.Endpoints
 	db       paymentsdb.DBTX
@@ -57,7 +59,11 @@ func (api publicAPI) CreatePaymentIntent(ctx context.Context, request gen.Create
 		return nil, errors.New("missing merchant principal")
 	}
 	body := request.Body
-	stored, err := intents.Create(ctx, tx, api.intents.jobs, intents.Scope{
+	createFn := api.intents.create
+	if createFn == nil {
+		createFn = intents.Create
+	}
+	stored, err := createFn(ctx, tx, api.intents.jobs, intents.Scope{
 		MerchantID: principal.MerchantID, KeyMode: principal.Mode, IdempotencyKey: request.Params.IdempotencyKey,
 	}, intents.Terms{
 		Amount: body.Amount, Asset: body.Asset, Network: string(body.Network), Destination: body.Destination,

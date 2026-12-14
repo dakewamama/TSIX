@@ -17,6 +17,7 @@ import (
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/ratelimit"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/settlement"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/telemetry"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
@@ -60,6 +61,13 @@ func run(ctx context.Context, args []string) error {
 	}
 	if !merchants.ValidMode(mode) {
 		return errors.New("PAYMENTS_CORE_KEY_MODE must be test or live")
+	}
+	if settlementPath, configured := os.LookupEnv("PAYMENTS_CORE_SETTLEMENT_CONFIG"); configured && settlementPath != "" {
+		cfg, err := settlement.LoadConfig(settlementPath)
+		if err != nil {
+			return fmt.Errorf("load settlement config: %w", err)
+		}
+		slog.Info("settlement direct rail configured", "cluster", cfg.Cluster, "program_id", cfg.ProgramID, "fee_bps", cfg.FeeBps)
 	}
 	var keys merchants.Keys
 	var retries runPaymentOnce
