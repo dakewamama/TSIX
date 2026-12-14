@@ -183,7 +183,10 @@ fn sign(
     ))
 }
 
-pub async fn start(network: Network) -> Result<Option<Queue>, Error> {
+pub async fn start(
+    network: Network,
+    watched_accounts: Vec<String>,
+) -> Result<Option<Queue>, Error> {
     let database_url = match env::var("CHAIN_INDEXER_DATABASE_URL") {
         Ok(url) => url,
         Err(env::VarError::NotPresent) => {
@@ -248,7 +251,11 @@ pub async fn start(network: Network) -> Result<Option<Queue>, Error> {
         .no_proxy()
         .timeout(Duration::from_secs(5))
         .build()?;
-    tokio::spawn(Backfill::new(queue.clone(), http.clone(), rpc.clone(), network).run());
+    tokio::spawn(
+        Backfill::new(queue.clone(), http.clone(), rpc.clone(), network)
+            .with_watched_accounts(watched_accounts)
+            .run(),
+    );
     tokio::spawn(
         Worker {
             queue: queue.clone(),

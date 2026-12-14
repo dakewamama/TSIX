@@ -19,7 +19,7 @@ pub use swig_account::RoleBinding;
 use std::{
     collections::{HashMap, HashSet},
     future::Future,
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 use crate::inspection::{Address, MintLimit, PolicySnapshot};
@@ -181,6 +181,54 @@ pub enum Delivery {
     CapacityExhausted,
 }
 
+/// Decoded `policy_account_changed` payload delivered by the chain indexer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PolicyAccountChange {
+    pub account: Address,
+    pub slot: Slot,
+    pub commitment: Commitment,
+    pub data: Vec<u8>,
+    pub lamports: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IngestOutcome {
+    Applied,
+    IgnoredUnbound,
+    IgnoredNotFinalized,
+    IgnoredStaleSlot,
+    CapacityExhausted,
+    DecodeFailed(swig_account::SwigDecodeError),
+}
+
+/// Shared handle allowing the chain-event inbox to push `policy_account_changed` updates into the
+/// same [`PolicyMirror`] read by prechecks and budget queries.
+#[derive(Clone)]
+pub struct PolicyMirrorFeed {
+    mirror: Arc<Mutex<PolicyMirror>>,
+    roles: Arc<HashMap<Address, RoleBinding>>,
+}
+
+impl PolicyMirrorFeed {
+    pub fn new(mirror: Arc<Mutex<PolicyMirror>>, roles: HashMap<Address, RoleBinding>) -> Self {
+        Self {
+            mirror,
+            roles: Arc::new(roles),
+        }
+    }
+
+    pub fn ingest(&self, change: &PolicyAccountChange) -> Result<IngestOutcome, Unavailable> {
+        let mut mirror = self.mirror.lock().map_err(|_| Unavailable::MirrorPoisoned)?;
+        Ok(mirror.ingest_change(change, &self.roles))
+    }
+
+    pub fn observe(&self, slot: Slot) -> Result<(), Unavailable> {
+        let mut mirror = self.mirror.lock().map_err(|_| Unavailable::MirrorPoisoned)?;
+        mirror.observe(slot);
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Lookup {
     Served(Read),
@@ -268,6 +316,51 @@ impl PolicyMirror {
         }
         entry.snapshot = Some(snapshot);
         Delivery::Applied
+    }
+
+    /// Ingests a `policy_account_changed` indexer event. Only `Finalized` events with a positive
+    /// slot advance the watermark and update bound accounts; stale or out-of-order slots are
+    /// ignored without rolling back the mirror (`NeverRollBack`).
+    pub fn ingest_change(
+        &mut self,
+        change: &PolicyAccountChange,
+        roles: &HashMap<Address, RoleBinding>,
+    ) -> IngestOutcome {
+        if change.commitment != Commitment::Finalized {
+            return IngestOutcome::IgnoredNotFinalized;
+        }
+        if change.slot.0 == 0 {
+            return IngestOutcome::IgnoredStaleSlot;
+        }
+        self.observe(change.slot);
+        let Some(&binding) = roles.get(&change.account) else {
+            return IngestOutcome::IgnoredUnbound;
+        };
+        if self
+            .cached(&change.account)
+            .is_some_and(|cached| change.slot <= cached.slot)
+        {
+            return IngestOutcome::IgnoredStaleSlot;
+        }
+        let state = if change.lamports == 0 && change.data.is_empty() {
+            PolicyState::Closed
+        } else {
+            match swig_account::decode_role(&change.data, binding, change.slot) {
+                Ok(state) => state,
+                Err(error) => return IngestOutcome::DecodeFailed(error),
+            }
+        };
+        match self.deliver(AccountSnapshot {
+            account: change.account,
+            slot: change.slot,
+            commitment: Commitment::Finalized,
+            state,
+        }) {
+            Delivery::Applied => IngestOutcome::Applied,
+            Delivery::IgnoredRegression => IngestOutcome::IgnoredStaleSlot,
+            Delivery::NotFinalized => IngestOutcome::IgnoredNotFinalized,
+            Delivery::CapacityExhausted => IngestOutcome::CapacityExhausted,
+        }
     }
 
     /// `Request`: serve the cache when `Fresh`, otherwise mark a fallback pending. The model
