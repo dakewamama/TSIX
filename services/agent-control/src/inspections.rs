@@ -193,7 +193,7 @@ pub struct InspectTransaction {
     intent: DeclaredPayment,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum InspectionVerdict {
     Allow,
@@ -415,7 +415,7 @@ pub(crate) fn parse_amount(text: &str) -> Option<u64> {
 }
 
 /// The decoded wire bytes and intent, or `None` for a body that is not a well-formed request.
-fn parse_request(body: &[u8]) -> Option<(Vec<u8>, PaymentIntent)> {
+pub(crate) fn parse_request(body: &[u8]) -> Option<(Vec<u8>, PaymentIntent)> {
     let request: InspectTransaction = serde_json::from_slice(body).ok()?;
     let wire = STANDARD.decode(&request.transaction).ok()?;
     decode_transaction(&wire).ok()?;
@@ -487,6 +487,82 @@ async fn simulate<S: Simulator>(
     }
 }
 
+pub(crate) struct EvaluatedInspection {
+    pub(crate) inspection_id: String,
+    pub(crate) verdict: InspectionVerdict,
+    pub(crate) reasons: Vec<InspectionDenial>,
+    pub(crate) as_of_slot: u64,
+}
+
+fn derive_inspection_id(
+    organization_id: &str,
+    agent_id: &str,
+    as_of_slot: u64,
+    wire: &[u8],
+    intent: &PaymentIntent,
+) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    hash.update(b"tsix-inspection-v1");
+    hash.update((organization_id.len() as u64).to_be_bytes());
+    hash.update(organization_id.as_bytes());
+    hash.update((agent_id.len() as u64).to_be_bytes());
+    hash.update(agent_id.as_bytes());
+    hash.update(as_of_slot.to_be_bytes());
+    hash.update((wire.len() as u64).to_be_bytes());
+    hash.update(wire);
+    hash.update(intent.payer.0);
+    hash.update(intent.source_token_account.0);
+    hash.update(intent.destination_token_account.0);
+    hash.update(intent.mint.0);
+    hash.update(intent.amount.to_be_bytes());
+    hash.update([intent.decimals]);
+    let digest = hash.finalize();
+    let mut id = String::with_capacity(5 + 32);
+    id.push_str("insp_");
+    for byte in &digest[..16] {
+        use std::fmt::Write;
+        let _ = write!(&mut id, "{byte:02x}");
+    }
+    id
+}
+
+pub(crate) async fn evaluate<S: PolicyLookup + Simulator>(
+    source: &S,
+    organization_id: &str,
+    agent_id: &str,
+    wire: &[u8],
+    intent: &PaymentIntent,
+) -> Result<EvaluatedInspection, StatusCode> {
+    let policy = source
+        .policy(organization_id, agent_id)
+        .await
+        .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let reasons = match verdict(wire, intent, &policy)? {
+        Stage::Denied(denial) => vec![denial],
+        Stage::Simulate(expected) => simulate(source, wire, &expected).await?,
+    };
+    let verdict = if reasons.is_empty() {
+        InspectionVerdict::Allow
+    } else {
+        InspectionVerdict::Deny
+    };
+    Ok(EvaluatedInspection {
+        inspection_id: derive_inspection_id(
+            organization_id,
+            agent_id,
+            policy.as_of_slot,
+            wire,
+            intent,
+        ),
+        verdict,
+        reasons,
+        as_of_slot: policy.as_of_slot,
+    })
+}
+
 /// Inspect a transaction before signing
 ///
 /// Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent's policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent's bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet's associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank's recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.
@@ -525,26 +601,14 @@ async fn inspect_transaction<S: PolicyLookup + Simulator>(
     )
     .await?;
     let (wire, intent) = parse_request(&body).ok_or(StatusCode::BAD_REQUEST)?;
-    let policy = state
-        .source
-        .policy(&organization_id, &agent_id)
-        .await
-        .map_err(|Unavailable| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    let reasons = match verdict(&wire, &intent, &policy)? {
-        Stage::Denied(denial) => vec![denial],
-        Stage::Simulate(expected) => simulate(&*state.source, &wire, &expected).await?,
-    };
+    let evaluation =
+        evaluate(&*state.source, &organization_id, &agent_id, &wire, &intent).await?;
     Ok(Json(TransactionInspection {
         organization_id,
         agent_id,
-        verdict: if reasons.is_empty() {
-            InspectionVerdict::Allow
-        } else {
-            InspectionVerdict::Deny
-        },
-        reasons,
-        as_of_slot: policy.as_of_slot.to_string(),
+        verdict: evaluation.verdict,
+        reasons: evaluation.reasons,
+        as_of_slot: evaluation.as_of_slot.to_string(),
     }))
 }
 

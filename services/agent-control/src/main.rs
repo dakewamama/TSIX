@@ -1,6 +1,7 @@
 mod audit;
 mod budget;
 mod chain_events;
+mod execution;
 mod identity;
 mod inspection;
 mod inspections;
@@ -133,7 +134,14 @@ fn app<P: budget::BudgetSource + inspections::PolicyLookup + simulation::Simulat
         .route("/openapi.yaml", get(openapi))
         .merge(identity::routes(registry_token))
         .merge(budget::routes(db.clone(), policy_source.clone()))
-        .merge(inspections::routes(db.clone(), policy_source))
+        .merge(inspections::routes(db.clone(), policy_source.clone()))
+        .merge(execution::routes(
+            db.clone(),
+            execution::PgExecutionStore::new(db.clone()),
+            policy_source,
+            execution::UnconfiguredSigner,
+            execution::UnconfiguredSubmitter,
+        ))
         .with_state(db)
 }
 
