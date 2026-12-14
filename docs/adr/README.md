@@ -23,7 +23,7 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0014](0014-ledger-postgres-vs-formance.md) | Ledger: Postgres double-entry versus Formance | Accepted | Dake | RS-07 |
 | [0015](0015-agent-enforcement-swig-vs-vault.md) | Agent spending enforcement: Swig versus custom tsix_agent_vault | Accepted | Jeremy | RS-01 |
 | [0016](0016-recurring-subscriptions-vs-custom.md) | Recurring payments: Solana Subscriptions versus custom SubVault and SubAuthority | Accepted | Jeremy | RS-02 |
-| [0017](0017-routing-hyperswitch-vs-go.md) | Routing: Hyperswitch versus the Go routing engine | Proposed (decided by RS-06) | Dake | RS-06 |
+| [0017](0017-routing-hyperswitch-vs-go.md) | Routing: Hyperswitch versus the Go routing engine | Superseded by 0052 | Dake | RS-06 |
 | [0018](0018-agent-payment-protocols.md) | Agent payment protocols: Pay Kit reuse versus own x402 facilitator; AP2 deferred | Proposed (decided by RS-04) | Alex | RS-04 |
 | [0019](0019-mcp-server-design.md) | MCP server: stateless Streamable HTTP, OAuth resource server, no keys | Accepted | Alex | AP-04 |
 | [0020](0020-agent-request-auth.md) | Agent request authentication with Ed25519 signatures and nonces | Accepted | Alex | AC-02 |
@@ -57,3 +57,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0049](0049-agent-control-solana-rpc-client.md) | Agent Control reads Swig policy over Solana JSON-RPC with reqwest | Accepted | Alex | AC-04 |
 | [0050](0050-lean-formal-proofs.md) | Lean 4 for machine-checked spending authority proofs | Proposed | Dake | RS-10 |
 | [0051](0051-sbpf-v3-for-devnet-deploys.md) | Build programs for SBPF V3 so devnet accepts deploys | Accepted | Alex | PP-01 |
+| [0052](0052-payment-routing-engine.md) | Payment routing engine: Go routing engine in payments-core versus Hyperswitch | Accepted | Dake | RS-06 |
