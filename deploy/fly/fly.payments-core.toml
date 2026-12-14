@@ -1,0 +1,45 @@
+app = "tsix-payments-core"
+primary_region = "iad"
+
+[build]
+  dockerfile = "deploy/docker/payments-core.Dockerfile"
+
+[deploy]
+  release_command = "/payments-core migrate up"
+
+[env]
+  PAYMENTS_CORE_ADDR = ":8080"
+  PAYMENTS_CORE_KEY_MODE = "test"
+  PAYMENTS_CORE_MIGRATION_MODE = "external"
+  PAYMENTS_CORE_RATE_LIMIT_PER_SECOND = "20"
+  PAYMENTS_CORE_RATE_LIMIT_BURST = "40"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    timeout = "5s"
+    path = "/readyz"
+
+[checks]
+  [checks.liveness]
+    type = "http"
+    port = 8080
+    method = "GET"
+    path = "/healthz"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
