@@ -98,7 +98,7 @@ const expectedIds = new Set(["RT-07"]);
 for (let i = 1; i <= 49; i++) {
   expectedIds.add(`REQ-${String(i).padStart(2, "0")}`);
 }
-for (let i = 1; i <= 5; i++) {
+for (let i = 1; i <= 6; i++) {
   expectedIds.add(`RS-10-${String(i).padStart(2, "0")}`);
 }
 

@@ -7,7 +7,7 @@ import SpendingAuthority.Proofs
 namespace SpendingAuthority
 
 /-!
-  RS-10 Shared Exposure Proofs and Swig Monotonic Counterexample.
+  RS-10 Shared Exposure Proofs and Swig Source-Level Model Comparison.
 
   Models the exact Issue #42 (RS-10) workload:
   - 100-unit shared budget and 100-unit funded vault/ATA
@@ -16,10 +16,11 @@ namespace SpendingAuthority
   - Reversed execution order
   - Session settling at 30 (releasing 20 unused ceiling) followed by a 60-unit direct payment
 
-  Also defines a faithful minimal model of Swig 3.0.0 TokenLimit paired with
-  Payment Channels v1 (RS-01, RS-03, AC-03) where `withdrawPayer` refunds
-  `deposit - settled` to the Swig ATA without crediting back Swig's monotonic
-  `TokenLimit` counter, proving the exact refusal asymmetry on Scenario 3.
+  Also defines a minimal source-level model of Swig 3.0.0 (`anagrambuild/swig-wallet@c6412783`,
+  `token_limit.rs` and `token_recurring_limit.rs:48-61`) paired with Payment Channels v1
+  (`solana-foundation/payment-channels@ab36e9b4`, `withdraw_payer.rs`). The Swig theorems prove
+  properties of this source-level model, not on-chain execution; separate empirical Surfpool
+  1.5.0 observations on the deployed devnet bytecode live in `docs/research/rs-10-shared-exposure.md`.
 -/
 
 private def rsOwner : Pubkey := 1
@@ -244,20 +245,34 @@ theorem rs10_scenario3_partial_settle_releases_budget :
   exact ⟨rs10Scenario3FinalState, hexec, hwf, rfl, rfl, rfl, rfl⟩
 
 /-!
-  Faithful minimal model of Swig 3.0.0 TokenLimit + Payment Channels v1 (RS-01, RS-03, AC-03).
+  Minimal source-level model of Swig 3.0.0 (`anagrambuild/swig-wallet@c6412783`) paired with
+  Payment Channels v1 (`solana-foundation/payment-channels@ab36e9b4`).
 
-  In Swig 3.0.0 (`SignV2` + `TokenLimit`), every outbound SPL transfer decrements
-  `tokenLimitRemaining` monotonically and fails with custom error 3011 (`tokenLimitExceeded`)
-  whenever `amount > tokenLimitRemaining`. Opening a Payment Channel transfers `deposit` from
-  the Swig wallet ATA into channel escrow through Swig (`SignV2`), decrementing both `ataBalance`
-  and `tokenLimitRemaining`. When the channel later seals at `settled <= deposit` and executes
-  `withdrawPayer`, Payment Channels transfers `deposit - settled` back to the Swig wallet ATA
-  via SPL Token without calling Swig, so `ataBalance` increases while `tokenLimitRemaining`
-  stays unchanged.
+  1. Non-recurring `TokenLimit`: every outbound SPL transfer decrements `tokenLimitRemaining`
+     monotonically and fails with Swig custom error 3011 (`0xbc3`, recorded in
+     `docs/research/rs-01-swig.md` as `PermissionDeniedInsufficientBalance` and referred to as
+     `TokenLimitExceeded` in `docs/research/rs-10-shared-exposure.md`) whenever
+     `amount > tokenLimitRemaining`. Opening a Payment Channel transfers `deposit` from the Swig
+     wallet ATA into channel escrow through Swig `SignV2`, decrementing both `ataBalance` and
+     `tokenLimitRemaining`. When the channel later seals at `settled <= deposit` and executes
+     `withdrawPayer`, Payment Channels transfers `deposit - settled` back to the Swig wallet ATA
+     via SPL Token without calling Swig, so `ataBalance` increases while `tokenLimitRemaining`
+     stays unchanged.
+
+  2. Recurring `TokenRecurringLimit` (`token_recurring_limit.rs:48-61` at `c6412783`): also
+     decrements monotonically within one slot window (`slot - lastReset <= window`) and refuses
+     over-window spends with `ProgramError::InsufficientFunds` (per `docs/research/rs-01-swig.md`),
+     but refills `currentAmount` to `limit` once `slot - lastReset > window`. Consequently, the
+     refund-loss counterexample holds within one window only for recurring limits.
 -/
 
 inductive SwigError where
-  | tokenLimitExceeded
+  /-- Swig custom error 3011 (`0xbc3`), recorded in `docs/research/rs-01-swig.md` as
+      `PermissionDeniedInsufficientBalance` for non-recurring `TokenLimit` over-limit spends. -/
+  | permissionDeniedInsufficientBalance
+  /-- `ProgramError::InsufficientFunds`, recorded in `docs/research/rs-01-swig.md` when a
+      `TokenRecurringLimit` spend exceeds the remaining allowance in the current slot window. -/
+  | insufficientFunds
   | insufficientAtaBalance
   | channelAlreadyOpen
   | channelNotOpen
@@ -290,7 +305,7 @@ def swigOpenChannel (s : SwigChannelState) (deposit : Nat) :
   if s.channelOpen || s.channelSealed then
     .error .channelAlreadyOpen
   else if deposit > s.tokenLimitRemaining then
-    .error .tokenLimitExceeded
+    .error .permissionDeniedInsufficientBalance
   else if deposit > s.ataBalance then
     .error .insufficientAtaBalance
   else
@@ -333,7 +348,7 @@ def swigWithdrawPayer (s : SwigChannelState) :
 def swigDirectTransfer (s : SwigChannelState) (amount : Nat) :
     Except SwigError SwigChannelState :=
   if amount > s.tokenLimitRemaining then
-    .error .tokenLimitExceeded
+    .error .permissionDeniedInsufficientBalance
   else if amount > s.ataBalance then
     .error .insufficientAtaBalance
   else
@@ -360,10 +375,12 @@ def swigAfterWithdraw20 : SwigChannelState :=
     ataBalance := 70
     payerWithdrawn := true }
 
-/-- Swig monotonic TokenLimit counterexample on RS-10 Scenario 3: after opening a 50-unit channel,
-    settling at 30, and refunding 20 via withdrawPayer, the Swig ATA holds 70 units (>= 60), yet
-    a 60-unit direct payment is rejected with tokenLimitExceeded because tokenLimitRemaining stayed
-    at 50. -/
+/-- Source-level Swig non-recurring `TokenLimit` counterexample on RS-10 Scenario 3: after opening
+    a 50-unit channel, settling at 30, and refunding 20 via `withdrawPayer`, the Swig ATA holds 70
+    units (>= 60), yet a 60-unit direct payment is rejected with
+    `permissionDeniedInsufficientBalance` (custom error 3011) because `tokenLimitRemaining` stayed
+    at 50. For `TokenRecurringLimit`, see `swig_recurring_limit_within_window_and_refill`, which
+    scopes this refusal to a single slot window before refill. -/
 theorem swig_monotonic_limit_burns_unspent_refund :
     ∃ sOpen sSealed sRefunded,
       swigOpenChannel swigInitialRS10 50 = .ok sOpen ∧
@@ -372,16 +389,161 @@ theorem swig_monotonic_limit_burns_unspent_refund :
       sRefunded.ataBalance = 70 ∧
       sRefunded.tokenLimitRemaining = 50 ∧
       60 ≤ sRefunded.ataBalance ∧
-      swigDirectTransfer sRefunded 60 = .error .tokenLimitExceeded := by
+      swigDirectTransfer sRefunded 60 = .error .permissionDeniedInsufficientBalance := by
   exact ⟨swigAfterOpen50, swigAfterSeal30, swigAfterWithdraw20,
     rfl, rfl, rfl, rfl, rfl, by decide, rfl⟩
 
-/-- Strict dominance on RS-10: on the identical 100-budget / 100-funded workload, Spending
-    Authority enforces both over-budget refusals (Scenarios 1 and 2) AND succeeds on Scenario 3
-    after partial settlement releases 20 units (spent = 90, reserved = 0, vaultBalance = 10,
-    WellFormed), whereas Swig's monotonic TokenLimit rejects the identical 60-unit direct payment
-    with tokenLimitExceeded despite 70 units remaining in the ATA. -/
-theorem spending_authority_strictly_dominates_swig_on_rs10 :
+/-- Source-level model of Swig 3.0.0 `TokenRecurringLimit` (`token_recurring_limit.rs:48-61` at
+    `c6412783`) paired with Payment Channels v1. -/
+structure SwigRecurringChannelState where
+  ataBalance : Nat
+  limit : Nat
+  currentAmount : Nat
+  window : Nat
+  lastReset : Nat
+  channelOpen : Bool
+  channelSealed : Bool
+  payerWithdrawn : Bool
+  channelDeposit : Nat
+  channelSettled : Nat
+  deriving DecidableEq, Repr
+
+def swigRecurringInitialRS10 : SwigRecurringChannelState :=
+  { ataBalance := 100
+    limit := 100
+    currentAmount := 100
+    window := 100
+    lastReset := 0
+    channelOpen := false
+    channelSealed := false
+    payerWithdrawn := false
+    channelDeposit := 0
+    channelSettled := 0 }
+
+/-- Effective recurring allowance and reset slot at `slot`: refills to `limit` once strictly more
+    than `window` slots have elapsed since `lastReset` (`slot - lastReset > window`), matching
+    `token_recurring_limit.rs:48-61` at `c6412783` and `agent-control`'s Swig account decoder. -/
+def swigRecurringEffective (s : SwigRecurringChannelState) (slot : Nat) : Nat × Nat :=
+  if s.window > 0 && slot - s.lastReset > s.window then
+    (s.limit, (slot / s.window) * s.window)
+  else
+    (s.currentAmount, s.lastReset)
+
+def swigRecurringOpenChannel (s : SwigRecurringChannelState) (deposit slot : Nat) :
+    Except SwigError SwigRecurringChannelState :=
+  let (effective, nextReset) := swigRecurringEffective s slot
+  if s.channelOpen || s.channelSealed then
+    .error .channelAlreadyOpen
+  else if deposit > effective then
+    .error .insufficientFunds
+  else if deposit > s.ataBalance then
+    .error .insufficientAtaBalance
+  else
+    .ok
+      { s with
+        ataBalance := s.ataBalance - deposit
+        currentAmount := effective - deposit
+        lastReset := nextReset
+        channelOpen := true
+        channelDeposit := deposit
+        channelSettled := 0 }
+
+def swigRecurringSettleAndSeal (s : SwigRecurringChannelState) (settled : Nat) :
+    Except SwigError SwigRecurringChannelState :=
+  if !s.channelOpen then
+    .error .channelNotOpen
+  else if settled > s.channelDeposit then
+    .error .exceedsChannelDeposit
+  else
+    .ok
+      { s with
+        channelOpen := false
+        channelSealed := true
+        channelSettled := settled }
+
+def swigRecurringWithdrawPayer (s : SwigRecurringChannelState) :
+    Except SwigError SwigRecurringChannelState :=
+  if !s.channelSealed then
+    .error .channelNotSealed
+  else if s.payerWithdrawn then
+    .error .payerAlreadyWithdrawn
+  else
+    let refund := s.channelDeposit - s.channelSettled
+    .ok
+      { s with
+        ataBalance := s.ataBalance + refund
+        payerWithdrawn := true }
+
+def swigRecurringDirectTransfer (s : SwigRecurringChannelState) (amount slot : Nat) :
+    Except SwigError SwigRecurringChannelState :=
+  let (effective, nextReset) := swigRecurringEffective s slot
+  if amount > effective then
+    .error .insufficientFunds
+  else if amount > s.ataBalance then
+    .error .insufficientAtaBalance
+  else
+    .ok
+      { s with
+        ataBalance := s.ataBalance - amount
+        currentAmount := effective - amount
+        lastReset := nextReset }
+
+private def swigRecAfterOpen50 : SwigRecurringChannelState :=
+  { swigRecurringInitialRS10 with
+    ataBalance := 50
+    currentAmount := 50
+    channelOpen := true
+    channelDeposit := 50 }
+
+private def swigRecAfterSeal30 : SwigRecurringChannelState :=
+  { swigRecAfterOpen50 with
+    channelOpen := false
+    channelSealed := true
+    channelSettled := 30 }
+
+def swigRecAfterWithdraw20 : SwigRecurringChannelState :=
+  { swigRecAfterSeal30 with
+    ataBalance := 70
+    payerWithdrawn := true }
+
+def swigRecAfterRefillDirect60 : SwigRecurringChannelState :=
+  { swigRecAfterWithdraw20 with
+    ataBalance := 10
+    currentAmount := 40
+    lastReset := 100 }
+
+/-- Source-level Swig `TokenRecurringLimit` scope theorem on RS-10 Scenario 3: within one slot
+    window (`slot - lastReset <= window`, verified at the exact boundary `slot = 100` for
+    `window = 100, lastReset = 0`), a `withdrawPayer` refund of 20 restores `ataBalance` to 70
+    without crediting `currentAmount` (50), so a 60-unit direct transfer fails with
+    `insufficientFunds`. Once more than `window` slots pass (`slot = 101`, `101 - 0 > 100`),
+    `currentAmount` refills to `limit = 100` and the 60-unit direct transfer succeeds with
+    `ataBalance = 10`, `currentAmount = 40`, and `lastReset = 100`. -/
+theorem swig_recurring_limit_within_window_and_refill :
+    ∃ sOpen sSealed sRefunded sAfterRefill,
+      swigRecurringOpenChannel swigRecurringInitialRS10 50 10 = .ok sOpen ∧
+      swigRecurringSettleAndSeal sOpen 30 = .ok sSealed ∧
+      swigRecurringWithdrawPayer sSealed = .ok sRefunded ∧
+      sRefunded.ataBalance = 70 ∧
+      sRefunded.currentAmount = 50 ∧
+      60 ≤ sRefunded.ataBalance ∧
+      swigRecurringDirectTransfer sRefunded 60 100 = .error .insufficientFunds ∧
+      swigRecurringDirectTransfer sRefunded 60 101 = .ok sAfterRefill ∧
+      sAfterRefill.ataBalance = 10 ∧
+      sAfterRefill.currentAmount = 40 ∧
+      sAfterRefill.lastReset = 100 := by
+  exact ⟨swigRecAfterOpen50, swigRecAfterSeal30, swigRecAfterWithdraw20, swigRecAfterRefillDirect60,
+    rfl, rfl, rfl, rfl, rfl, by decide, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- RS-10 workload comparison: on this specific 100-budget / 100-funded workload, Spending
+    Authority enforces both over-budget refusals (Scenarios 1 and 2) and succeeds on Scenario 3
+    after partial settlement releases 20 units (`spent = 90`, `reserved = 0`, `vaultBalance = 10`,
+    `WellFormed`), whereas the source-level Swig `TokenLimit` model rejects the 60-unit direct
+    payment with `permissionDeniedInsufficientBalance` (custom error 3011) despite 70 units
+    remaining in the ATA. This theorem compares the two models on this workload and does not prove
+    a general dominance relation; for `TokenRecurringLimit`, the Swig refusal holds within one
+    slot window only (see `swig_recurring_limit_within_window_and_refill`). -/
+theorem rs10_workload_comparison :
     (∃ s1,
       execTrace WorldState.empty (rsSetupTrace ++ [rsIxDirect60]) = .ok s1 ∧
       step s1 rsIxReserve50 = .error .orgLimitExceeded ∧
@@ -402,7 +564,7 @@ theorem spending_authority_strictly_dominates_swig_on_rs10 :
       swigWithdrawPayer sSealed = .ok sRefunded ∧
       sRefunded.ataBalance = 70 ∧
       sRefunded.tokenLimitRemaining = 50 ∧
-      swigDirectTransfer sRefunded 60 = .error .tokenLimitExceeded) := by
+      swigDirectTransfer sRefunded 60 = .error .permissionDeniedInsufficientBalance) := by
   rcases rs10_scenario1_direct_then_reserve_refused with ⟨s1, h1e, h1r, _, h1w, _, _⟩
   rcases rs10_scenario2_reserve_then_direct_refused with ⟨s2, h2e, h2r, _, h2w, _, _⟩
   rcases rs10_scenario3_partial_settle_releases_budget with ⟨sf, h3e, h3w, h3p, _, _, h3v⟩

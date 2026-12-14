@@ -34,4 +34,5 @@ open SpendingAuthority
 #print axioms rs10_scenario2_reserve_then_direct_refused
 #print axioms rs10_scenario3_partial_settle_releases_budget
 #print axioms swig_monotonic_limit_burns_unspent_refund
-#print axioms spending_authority_strictly_dominates_swig_on_rs10
+#print axioms swig_recurring_limit_within_window_and_refill
+#print axioms rs10_workload_comparison

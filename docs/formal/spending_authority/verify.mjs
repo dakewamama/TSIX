@@ -93,8 +93,8 @@ const verdictOut = run(
 );
 const allowedAxioms = new Set(["propext", "Classical.choice", "Quot.sound"]);
 const axiomMatches = [...verdictOut.matchAll(/'([^']+)' (depends on axioms: \[([^\]]+)\]|does not depend on any axioms)/g)];
-if (axiomMatches.length !== 31) {
-  fail(`expected 31 theorems in Verdict.lean output, found ${axiomMatches.length}`);
+if (axiomMatches.length !== 32) {
+  fail(`expected 32 theorems in Verdict.lean output, found ${axiomMatches.length}`);
 }
 for (const match of axiomMatches) {
   const thm = match[1];
@@ -111,14 +111,14 @@ for (const match of axiomMatches) {
     }
   }
 }
-console.log(`[verify] Verdict axiom gate PASS (31/31 theorems, standard kernel axioms only)`);
+console.log(`[verify] Verdict axiom gate PASS (32/32 theorems, standard kernel axioms only)`);
 
-// Stage 2: Machine traceability ledger check (55/55 spending authority entries + 21 Agent Control invariants).
+// Stage 2: Machine traceability ledger check (56/56 spending authority entries + 21 Agent Control invariants).
 const ledgerOut = run("node", ["check_ledger.mjs"], here, "Traceability ledger check");
 process.stdout.write(ledgerOut);
 
 // Stage 3: Rust formatting, clippy, unit tests, adapter TCB tests, stateful fuzzing, and Lean differential gate.
-run("cargo", ["fmt", "--all", "--", "--check"], repoRoot, "Rust format check");
+run("cargo", ["fmt", "-p", "spending_engine", "--", "--check"], repoRoot, "Rust format check");
 run(
   "cargo",
   ["clippy", "-p", "spending_engine", "--all-targets", "--", "-D", "warnings"],

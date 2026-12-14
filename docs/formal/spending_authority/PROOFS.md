@@ -12,11 +12,11 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 - `SpendingAuthority/Invariants.lean`: `KeysUnique`, per-account bounds, `inv_bounds`, `inv_relational`, `inv_org_cap`, `inv_grant_cap`, `inv_conservation`, `inv_solvency`, `InitializedWellFormed`, and `WellFormed`.
 - `SpendingAuthority/Proofs.lean`: list and `foldl` conservation lemmas, base case, all 10 per-transition preservation proofs, single-step and trace inductive lifts, and 12 explicit security and replay theorems.
 - `SpendingAuthority/Witness.lean`: concrete 12-step non-vacuity witness executing all 10 transitions from `WorldState.empty` to an audited terminal `WellFormed` state.
-- `SpendingAuthority/RS10SharedExposure.lean`: Issue #42 (`RS-10`) shared-exposure proofs covering Scenarios 1 through 3, a faithful minimal Swig 3.0.0 `TokenLimit` + Payment Channels v1 counterexample, and a strict dominance theorem pairing both models on the identical 100-unit workload.
-- `SpendingAuthority/Verdict.lean`: `#print axioms` gate covering all 31 top-level theorems.
+- `SpendingAuthority/RS10SharedExposure.lean`: Issue #42 (`RS-10`) shared-exposure proofs covering Scenarios 1 through 3, source-level Swig 3.0.0 `TokenLimit` and `TokenRecurringLimit` + Payment Channels v1 models (within-window refund refusal and post-window refill), and `rs10_workload_comparison` comparing both models on this 100-unit workload.
+- `SpendingAuthority/Verdict.lean`: `#print axioms` gate covering all 32 top-level theorems.
 - `SpendingAuthority/EvalMain.lean`: standalone executable (`spending_authority_eval`) that evaluates newline-delimited ASCII instructions directly through `Transitions.step` for Lean-vs-Rust differential equivalence testing.
 
-## Top-Level Theorem Table (31 Theorems)
+## Top-Level Theorem Table (32 Theorems)
 
 | # | Theorem | Module | Plain English Statement | Reported Axioms |
 |---|---|---|---|---|
@@ -49,14 +49,15 @@ Axiom dependencies are audited mechanically by `SpendingAuthority/Verdict.lean` 
 | 27 | `rs10_scenario1_direct_then_reserve_refused` | `SpendingAuthority.RS10SharedExposure` | Under a 100-unit shared budget, a 60-unit `directPay` succeeds (`spent = 60`, `reserved = 0`, `vaultBalance = 40`, `WellFormed`) and a subsequent 50-unit `reserveSession` fails with `Error.orgLimitExceeded`, leaving state unchanged. | `[propext, Classical.choice, Quot.sound]` |
 | 28 | `rs10_scenario2_reserve_then_direct_refused` | `SpendingAuthority.RS10SharedExposure` | Reversed order: under a 100-unit shared budget, a 50-unit `reserveSession` succeeds (`spent = 0`, `reserved = 50`, `vaultBalance = 100`, `WellFormed`) and a subsequent 60-unit `directPay` fails with `Error.orgLimitExceeded`, leaving state unchanged. | `[propext, Classical.choice, Quot.sound]` |
 | 29 | `rs10_scenario3_partial_settle_releases_budget` | `SpendingAuthority.RS10SharedExposure` | A 50-unit `reserveSession` settling at 30 releases 20 units back to the shared budget, so a subsequent 60-unit `directPay` succeeds (`spent = 90`, `reserved = 0`, `vaultBalance = 10`, `WellFormed`). | `[propext, Classical.choice, Quot.sound]` |
-| 30 | `swig_monotonic_limit_burns_unspent_refund` | `SpendingAuthority.RS10SharedExposure` | In the minimal Swig 3.0.0 `TokenLimit` + Payment Channels v1 model, after opening a 50-unit channel, settling at 30, and refunding 20 via `withdrawPayer`, the ATA holds 70 units yet a 60-unit direct transfer fails with `SwigError.tokenLimitExceeded` because `tokenLimitRemaining` stays at 50. | none |
-| 31 | `spending_authority_strictly_dominates_swig_on_rs10` | `SpendingAuthority.RS10SharedExposure` | Pairs all three RS-10 Spending Authority proofs with the Swig monotonic counterexample on the identical 100-budget / 100-funded workload. | `[propext, Classical.choice, Quot.sound]` |
+| 30 | `swig_monotonic_limit_burns_unspent_refund` | `SpendingAuthority.RS10SharedExposure` | In the source-level Swig 3.0.0 non-recurring `TokenLimit` + Payment Channels v1 model (`anagrambuild/swig-wallet@c6412783`), after opening a 50-unit channel, settling at 30, and refunding 20 via `withdrawPayer`, the ATA holds 70 units yet a 60-unit direct transfer fails with `SwigError.permissionDeniedInsufficientBalance` (custom error `3011`) because `tokenLimitRemaining` stays at 50. | none |
+| 31 | `swig_recurring_limit_within_window_and_refill` | `SpendingAuthority.RS10SharedExposure` | In the source-level Swig 3.0.0 `TokenRecurringLimit` + Payment Channels v1 model (`token_recurring_limit.rs:48-61` at `c6412783`), within one slot window (`slot - lastReset <= window`, boundary `slot = 100`), a 20-unit `withdrawPayer` refund leaves `currentAmount = 50` and refuses a 60-unit direct transfer with `SwigError.insufficientFunds`; once `slot - lastReset > window` (`slot = 101`), `currentAmount` refills to `limit = 100` and the 60-unit direct transfer succeeds (`ataBalance = 10`, `currentAmount = 40`). | none |
+| 32 | `rs10_workload_comparison` | `SpendingAuthority.RS10SharedExposure` | Compares all three RS-10 Spending Authority workload runs with the source-level Swig `TokenLimit` counterexample on this specific 100-budget / 100-funded workload. | `[propext, Classical.choice, Quot.sound]` |
 
 ## Consuming This Specification Under ADR 0015
 
-`docs/adr/0015-agent-enforcement-swig-vs-vault.md` (Accepted 2026-12-10) adopts Swig via `agent-control` (`AC-03`) for Phase 2 MVP and keeps a custom `tsix_agent_vault` program deferred behind `RS-10` (Experiment 3: shared exposure across direct payments and metered sessions) and `AC-09` (depth-3 ancestor-charging delegation):
+`docs/adr/0015-agent-enforcement-swig-vs-vault.md` (Accepted 2026-12-10) and `docs/adr/0053-consolidated-platform-architecture.md` (Accepted 2026-12-14) adopt Swig via `agent-control` (`AC-03`) for Phase 2 MVP and keep a custom `tsix_agent_vault` program deferred unless post-MVP requirements need automatic in-window session capacity release or depth-3 ancestor-charging delegation:
 
-- **For `RS-10` against Swig (`AuthorizationLock`)**: the six global invariants in `INVARIANTS.md` and the 50-item requirement matrix in `properties.json` serve as the exact verification checklist for Swig's shared-allowance, session-reservation, revocation, and stray-deposit behavior.
+- **For `RS-10` against Swig (`AuthorizationLock`)**: the six global invariants in `INVARIANTS.md` and the 56-item requirement matrix in `properties.json` complement the empirical Surfpool run in `docs/research/rs-10-shared-exposure.md`.
 - **If `RS-10` or `AC-09` triggers a superseding ADR selecting `tsix_agent_vault`**: the program can wrap the zero-dependency `crates/spending_engine/` kernel directly so its accounting transitions match `Transitions.lean` 1:1 while the Anchor wrapper supplies the TCB layer (PDA derivation, signer checks, discriminator checks, `Clock` sysvar, and legacy SPL `transfer_checked` CPIs).
 
 ## Differential Equivalence Gate (Lean vs Rust)
