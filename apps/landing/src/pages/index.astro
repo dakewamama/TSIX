@@ -1,0 +1,101 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+---
+
+<BaseLayout
+  title="TSIX | Stablecoin Payments and AI Agent Controls on Solana"
+  description="TSIX helps companies adopt stablecoin payments and enforce on-chain controls for AI agent payments on Solana."
+>
+  <section class="mx-auto max-w-5xl px-6 py-20 sm:py-28">
+    <p class="font-mono text-xs font-medium uppercase tracking-widest text-accent">
+      Solana B2B Infrastructure
+    </p>
+    <h1 class="mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
+      Stablecoin payments and AI agent controls on Solana.
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg leading-relaxed text-ink-muted">
+      TSIX provides two independent backend products that interoperate over public interfaces:
+      stablecoin payment infrastructure for merchants and on-chain spending controls for AI agents.
+    </p>
+    <div class="mt-8 flex flex-wrap gap-4">
+      <a
+        href="#products"
+        class="inline-flex items-center rounded-md bg-ink px-5 py-2.5 text-sm font-medium text-surface hover:bg-accent-dark"
+      >
+        Explore products
+      </a>
+      <a
+        href="#architecture"
+        class="inline-flex items-center rounded-md border border-border bg-surface px-5 py-2.5 text-sm font-medium text-ink hover:bg-surface-subtle"
+      >
+        Architecture boundary
+      </a>
+    </div>
+  </section>
+
+  <section id="products" aria-labelledby="products-heading" class="border-t border-border bg-surface-subtle">
+    <div class="mx-auto max-w-5xl px-6 py-20">
+      <h2 id="products-heading" class="text-2xl font-semibold tracking-tight text-ink">
+        Two products, built to work independently
+      </h2>
+      <p class="mt-3 max-w-2xl text-base text-ink-muted">
+        Adopt either product on its own or connect them through standard public APIs.
+      </p>
+
+      <div class="mt-10 grid gap-8 md:grid-cols-2">
+        <article class="rounded-lg border border-border bg-surface p-8">
+          <p class="font-mono text-xs uppercase tracking-wider text-accent">Product 01</p>
+          <h3 class="mt-2 text-xl font-semibold text-ink">TSIX Payments</h3>
+          <p class="mt-3 text-sm leading-relaxed text-ink-muted">
+            Backend payment processing for companies accepting and settling stablecoins on Solana.
+          </p>
+          <ul class="mt-6 space-y-2.5 text-sm text-ink-muted">
+            <li>Payment intents, idempotent APIs, and webhook deliveries</li>
+            <li>On-chain settlement and ledger reconciliation</li>
+            <li>TypeScript and Python SDKs</li>
+            <li>Provider routing, subscriptions, and on/off-ramps (planned)</li>
+          </ul>
+        </article>
+
+        <article class="rounded-lg border border-border bg-surface p-8">
+          <p class="font-mono text-xs uppercase tracking-wider text-accent">Product 02</p>
+          <h3 class="mt-2 text-xl font-semibold text-ink">TSIX Agent Controls</h3>
+          <p class="mt-3 text-sm leading-relaxed text-ink-muted">
+            Policy enforcement and on-chain guardrails for autonomous agents transacting with stablecoins.
+          </p>
+          <ul class="mt-6 space-y-2.5 text-sm text-ink-muted">
+            <li>On-chain agent registration and co-signed payment execution</li>
+            <li>Per-payment receipts and verifiable audit trails</li>
+            <li>Budgets, permissions, transaction inspection, and approvals</li>
+            <li>Model Context Protocol (MCP) server integration</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="architecture" aria-labelledby="architecture-heading" class="border-t border-border bg-surface">
+    <div class="mx-auto max-w-5xl px-6 py-20">
+      <h2 id="architecture-heading" class="text-2xl font-semibold tracking-tight text-ink">
+        Strict separation by design
+      </h2>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-ink-muted">
+        An agent pays a TSIX merchant only through the same public interfaces any other client uses.
+        On-chain program state is authoritative; off-chain services mirror chain state and never
+        treat an off-chain approval as proof of on-chain enforcement.
+      </p>
+    </div>
+  </section>
+
+  <section id="status" aria-labelledby="status-heading" class="border-t border-border bg-surface-subtle">
+    <div class="mx-auto max-w-5xl px-6 py-16">
+      <h2 id="status-heading" class="text-xl font-semibold tracking-tight text-ink">
+        Current status
+      </h2>
+      <p class="mt-3 max-w-2xl text-sm leading-relaxed text-ink-muted">
+        TSIX is in active development on Solana localnet and devnet. Mainnet production deployment
+        is planned.
+      </p>
+    </div>
+  </section>
+</BaseLayout>
