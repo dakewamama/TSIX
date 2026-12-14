@@ -1,0 +1,1652 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TSIX | Stablecoin Payments and AI Agent Spending Controls on Solana</title>
+  <meta name="description" content="TSIX 6-slide pitch deck: non-custodial B2B stablecoin payment infrastructure and on-chain AI agent spending controls on Solana." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    /* TSIX pitch deck design tokens and viewport-fit base */
+    :root {
+      --bg: #080c0f;
+      --bg-elevated: #0e151a;
+      --surface: #111b22;
+      --surface-2: #16232c;
+      --border: #22333f;
+      --border-strong: #324a5b;
+
+      --ink: #f1f6f5;
+      --ink-muted: #a6b9b5;
+      --ink-subtle: #78908c;
+
+      --emerald: #10b981;
+      --emerald-bright: #34d399;
+      --emerald-deep: #115e59;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+
+      --crimson: #ef4444;
+      --crimson-bright: #f87171;
+      --crimson-soft: rgba(239, 68, 68, 0.14);
+
+      --cyan: #38bdf8;
+      --cyan-soft: rgba(56, 189, 248, 0.12);
+
+      --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-body: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --title-size: clamp(2.1rem, 4.8vw, 4.35rem);
+      --h2-size: clamp(1.38rem, 2.75vw, 2.4rem);
+      --h3-size: clamp(0.92rem, 1.38vw, 1.18rem);
+      --body-size: clamp(0.78rem, 1.08vw, 0.96rem);
+      --small-size: clamp(0.68rem, 0.9vw, 0.82rem);
+      --micro-size: clamp(0.6rem, 0.76vw, 0.72rem);
+
+      --slide-pad-x: clamp(1.25rem, 4.4vw, 4.25rem);
+      --slide-pad-top: clamp(3.4rem, 6.2vh, 4.9rem);
+      --slide-pad-bottom: clamp(2rem, 4vh, 3.1rem);
+      --gap-lg: clamp(0.8rem, 1.8vh, 1.55rem);
+      --gap-md: clamp(0.55rem, 1.2vh, 1.05rem);
+      --gap-sm: clamp(0.32rem, 0.75vh, 0.6rem);
+
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 6px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--font-body);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    html {
+      scroll-snap-type: y mandatory;
+      scroll-behavior: smooth;
+    }
+
+    /* Fixed atmospheric background */
+    .bg-atmosphere {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(62vw 55vh at 92% 6%, rgba(16, 185, 129, 0.14), transparent 68%),
+        radial-gradient(50vw 48vh at 6% 94%, rgba(245, 158, 11, 0.08), transparent 65%),
+        var(--bg);
+    }
+
+    .bg-grid {
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(148, 184, 176, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 184, 176, 0.045) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse 85% 80% at 50% 45%, black 35%, transparent 100%);
+    }
+
+    /* Persistent HUD Chrome */
+    .hud-top {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(0.6rem, 1.4vh, 1rem) var(--slide-pad-x);
+      background: linear-gradient(to bottom, rgba(8, 12, 15, 0.92) 55%, rgba(8, 12, 15, 0));
+      pointer-events: none;
+    }
+
+    .hud-top > * {
+      pointer-events: auto;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: clamp(0.78rem, 1vw, 0.92rem);
+      letter-spacing: 0.08em;
+    }
+
+    .hud-section-label {
+      color: var(--ink-subtle);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-size: var(--micro-size);
+      padding-left: 0.7rem;
+      border-left: 1px solid var(--border-strong);
+    }
+
+    .hud-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+    }
+
+    .hud-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: rgba(17, 27, 34, 0.86);
+      color: var(--ink-muted);
+      padding: 0.32rem 0.58rem;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      cursor: pointer;
+      transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+    }
+
+    .hud-btn:hover,
+    .hud-btn:focus-visible {
+      border-color: var(--emerald);
+      color: var(--ink);
+      background: rgba(16, 185, 129, 0.14);
+      outline: none;
+    }
+
+    .hud-counter {
+      color: var(--emerald-bright);
+      font-weight: 600;
+      padding: 0.3rem 0.55rem;
+      border-radius: var(--radius-sm);
+      background: rgba(17, 27, 34, 0.82);
+      border: 1px solid var(--border);
+      min-width: 4.5rem;
+      text-align: center;
+    }
+
+    /* Right-side slide dot rail */
+    .nav-dots {
+      position: fixed;
+      right: clamp(0.55rem, 1.3vw, 1.25rem);
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .nav-dot {
+      width: 7px;
+      height: 7px;
+      padding: 0;
+      border: 0;
+      border-radius: 999px;
+      background: var(--border-strong);
+      cursor: pointer;
+      transition: transform 200ms ease, background-color 200ms ease, height 200ms ease;
+    }
+
+    .nav-dot:hover {
+      background: var(--ink-muted);
+      transform: scale(1.25);
+    }
+
+    .nav-dot.active {
+      height: 24px;
+      background: var(--emerald);
+    }
+
+    /* Progress bar and keyboard hint */
+    .progress-track {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(34, 51, 63, 0.7);
+      z-index: 45;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 16.67%;
+      background: linear-gradient(90deg, var(--emerald-deep), var(--emerald), var(--emerald-bright));
+      transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .keyboard-hint {
+      position: fixed;
+      left: var(--slide-pad-x);
+      bottom: clamp(0.45rem, 1.1vh, 0.8rem);
+      z-index: 35;
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      color: var(--ink-subtle);
+      pointer-events: none;
+    }
+
+    /* Mandatory Slide Viewport Container */
+    main.deck {
+      position: relative;
+      z-index: 1;
+    }
+
+    .slide {
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .slide-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      max-height: 100%;
+      overflow: hidden;
+      width: 100%;
+      max-width: min(94vw, 1340px);
+      margin: 0 auto;
+      padding: var(--slide-pad-top) var(--slide-pad-x) var(--slide-pad-bottom);
+      gap: var(--gap-md);
+    }
+
+    /* Reveal transitions */
+    .reveal {
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 400ms cubic-bezier(0.22, 1, 0.36, 1), transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .slide.is-visible .reveal {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .slide.is-visible .reveal.d1 { transition-delay: 60ms; }
+    .slide.is-visible .reveal.d2 { transition-delay: 130ms; }
+    .slide.is-visible .reveal.d3 { transition-delay: 200ms; }
+
+    /* Typography */
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--emerald-bright);
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--emerald);
+      flex-shrink: 0;
+    }
+
+    .eyebrow.amber { color: var(--amber-bright); }
+    .eyebrow.amber::before { background: var(--amber); }
+    .eyebrow.crimson { color: var(--crimson-bright); }
+    .eyebrow.crimson::before { background: var(--crimson); }
+
+    h1 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: var(--title-size);
+      font-weight: 700;
+      line-height: 1.04;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+
+    h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: var(--h2-size);
+      font-weight: 700;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+
+    h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: var(--h3-size);
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+
+    p {
+      margin: 0;
+      font-size: var(--body-size);
+      line-height: 1.45;
+      color: var(--ink-muted);
+    }
+
+    .lead {
+      font-size: clamp(0.88rem, 1.32vw, 1.16rem);
+      line-height: 1.44;
+      color: var(--ink-muted);
+      max-width: 72ch;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+    }
+
+    code.ic {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      padding: 0.08rem 0.34rem;
+      border-radius: 4px;
+      background: rgba(22, 35, 44, 0.95);
+      border: 1px solid rgba(50, 74, 91, 0.65);
+      color: #d7ebe6;
+    }
+
+    .accent { color: var(--emerald-bright); }
+    .amber-text { color: var(--amber-bright); }
+    .crimson-text { color: var(--crimson-bright); }
+    .cyan-text { color: var(--cyan); }
+
+    /* Layout primitives */
+    .slide-head {
+      display: flex;
+      flex-direction: column;
+      gap: 0.32rem;
+    }
+
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.42rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.38rem;
+      padding: 0.25rem 0.62rem;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: rgba(17, 27, 34, 0.85);
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+
+    .pill.emerald {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: var(--emerald-soft);
+      color: var(--emerald-bright);
+    }
+
+    .pill.amber {
+      border-color: rgba(245, 158, 11, 0.55);
+      background: var(--amber-soft);
+      color: var(--amber-bright);
+    }
+
+    .pill.crimson {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: var(--crimson-soft);
+      color: var(--crimson-bright);
+    }
+
+    .card {
+      background: linear-gradient(180deg, rgba(19, 30, 38, 0.94), rgba(14, 21, 26, 0.96));
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: clamp(0.68rem, 1.4vw, 1.18rem);
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap-sm);
+    }
+
+    .card.emerald-edge { border-top: 2px solid var(--emerald); }
+    .card.amber-edge { border-top: 2px solid var(--amber); }
+    .card.crimson-edge { border-top: 2px solid var(--crimson); }
+    .card.cyan-edge { border-top: 2px solid var(--cyan); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--gap-md);
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--gap-md);
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--gap-sm);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.22fr 0.78fr;
+      gap: var(--gap-lg);
+      align-items: center;
+    }
+
+    .split-45-55 {
+      display: grid;
+      grid-template-columns: 0.94fr 1.16fr;
+      gap: var(--gap-md);
+      align-items: stretch;
+    }
+
+    .split-55-45 {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr;
+      gap: var(--gap-md);
+      align-items: stretch;
+    }
+
+    .banner-callout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding: clamp(0.55rem, 1.05vh, 0.85rem) clamp(0.85rem, 1.5vw, 1.25rem);
+      border-radius: var(--radius-md);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.11), rgba(17, 27, 34, 0.9));
+      font-size: var(--small-size);
+      color: var(--ink);
+    }
+
+    .clean-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(0.26rem, 0.6vh, 0.48rem);
+    }
+
+    .clean-list li {
+      position: relative;
+      padding-left: 0.92rem;
+      font-size: var(--small-size);
+      line-height: 1.38;
+      color: var(--ink-muted);
+    }
+
+    .clean-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.5em;
+      width: 5px;
+      height: 5px;
+      border-radius: 1px;
+      background: var(--emerald);
+    }
+
+    .clean-list.amber li::before { background: var(--amber); }
+    .clean-list.crimson li::before { background: var(--crimson); }
+    .clean-list.cyan li::before { background: var(--cyan); }
+
+    .clean-list strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      color: var(--emerald-bright);
+    }
+
+    .step-num.amber { color: var(--amber-bright); }
+    .step-num.crimson { color: var(--crimson-bright); }
+    .step-num.cyan { color: var(--cyan); }
+
+    /* KPI tiles */
+    .kpi {
+      background: rgba(14, 21, 26, 0.92);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: clamp(0.55rem, 1vh, 0.85rem) clamp(0.7rem, 1.2vw, 1rem);
+      display: flex;
+      flex-direction: column;
+      gap: 0.18rem;
+    }
+
+    .kpi-value {
+      font-family: var(--font-display);
+      font-size: clamp(1.25rem, 2.2vw, 1.95rem);
+      font-weight: 700;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+      color: var(--ink);
+    }
+
+    .kpi-label {
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-subtle);
+    }
+
+    .kpi-note {
+      font-size: var(--micro-size);
+      color: var(--ink-muted);
+      line-height: 1.3;
+    }
+
+    /* Cover anchor card */
+    .hero-mark-card {
+      background: linear-gradient(155deg, rgba(17, 94, 89, 0.22), rgba(14, 21, 26, 0.96) 62%);
+      border: 1px solid rgba(16, 185, 129, 0.32);
+      border-radius: var(--radius-lg);
+      padding: clamp(0.95rem, 1.8vw, 1.5rem);
+      display: flex;
+      flex-direction: column;
+      gap: var(--gap-sm);
+    }
+
+    .addr-row {
+      display: flex;
+      flex-direction: column;
+      gap: 0.12rem;
+      padding: 0.44rem 0.6rem;
+      border-radius: var(--radius-sm);
+      background: rgba(8, 12, 15, 0.72);
+      border: 1px solid var(--border);
+    }
+
+    .addr-k {
+      font-family: var(--font-mono);
+      font-size: clamp(0.56rem, 0.68vw, 0.66rem);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-subtle);
+    }
+
+    .addr-v {
+      font-family: var(--font-mono);
+      font-size: clamp(0.62rem, 0.78vw, 0.74rem);
+      color: var(--emerald-bright);
+      word-break: break-all;
+    }
+
+    /* Diagram wrapper */
+    .diagram-frame {
+      width: 100%;
+      background: rgba(9, 14, 18, 0.94);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: clamp(0.45rem, 1vw, 0.9rem);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .diagram-frame svg {
+      width: 100%;
+      height: auto;
+      max-height: min(49vh, 415px);
+      display: block;
+    }
+
+    /* Problem mini-strip */
+    .pain-chip {
+      background: rgba(239, 68, 68, 0.07);
+      border: 1px solid rgba(239, 68, 68, 0.28);
+      border-radius: var(--radius-md);
+      padding: clamp(0.55rem, 1vh, 0.85rem) clamp(0.75rem, 1.2vw, 1rem);
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .pain-chip p {
+      font-size: var(--small-size);
+      line-height: 1.35;
+    }
+
+    /* Presenter notes drawer */
+    .notes-drawer {
+      position: fixed;
+      left: var(--slide-pad-x);
+      right: var(--slide-pad-x);
+      bottom: 1.4rem;
+      z-index: 60;
+      max-width: 900px;
+      margin: 0 auto;
+      background: rgba(11, 17, 22, 0.97);
+      border: 1px solid var(--emerald);
+      border-radius: var(--radius-md);
+      padding: 0.85rem 1.1rem;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      display: none;
+    }
+
+    .notes-drawer.open {
+      display: block;
+    }
+
+    .notes-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.4rem;
+      font-family: var(--font-mono);
+      font-size: var(--micro-size);
+      color: var(--emerald-bright);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .notes-body {
+      font-size: var(--small-size);
+      line-height: 1.48;
+      color: var(--ink);
+    }
+
+    /* Overview Grid Modal */
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: rgba(8, 12, 15, 0.96);
+      backdrop-filter: blur(8px);
+      padding: clamp(1.25rem, 3vw, 2.5rem);
+      overflow-y: auto;
+      display: none;
+    }
+
+    .overview-modal.open {
+      display: block;
+    }
+
+    .overview-head {
+      max-width: 1120px;
+      margin: 0 auto 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.75rem;
+    }
+
+    .overview-grid {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 0.9rem;
+    }
+
+    .overview-card {
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 0.95rem 1rem;
+      color: var(--ink);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      transition: border-color 160ms ease, transform 160ms ease;
+    }
+
+    .overview-card:hover,
+    .overview-card.current {
+      border-color: var(--emerald);
+      transform: translateY(-2px);
+    }
+
+    .overview-card-num {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--emerald-bright);
+    }
+
+    .overview-card-title {
+      font-family: var(--font-display);
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .overview-card-sub {
+      font-size: 0.78rem;
+      color: var(--ink-muted);
+      line-height: 1.35;
+    }
+
+    /* Short-height and responsive breakpoints */
+    @media (max-height: 760px) {
+      :root {
+        --slide-pad-top: clamp(2.9rem, 5.4vh, 3.9rem);
+        --slide-pad-bottom: clamp(1.3rem, 2.6vh, 2rem);
+        --title-size: clamp(1.75rem, 4.1vw, 3.4rem);
+        --h2-size: clamp(1.2rem, 2.35vw, 1.95rem);
+        --body-size: clamp(0.72rem, 1vw, 0.88rem);
+        --small-size: clamp(0.64rem, 0.82vw, 0.76rem);
+        --gap-lg: clamp(0.6rem, 1.3vh, 1.05rem);
+        --gap-md: clamp(0.42rem, 0.95vh, 0.78rem);
+      }
+      .diagram-frame svg {
+        max-height: min(43vh, 330px);
+      }
+    }
+
+    @media (max-height: 620px) {
+      :root {
+        --slide-pad-top: 2.55rem;
+        --slide-pad-bottom: 1rem;
+        --title-size: clamp(1.4rem, 3.5vw, 2.5rem);
+        --h2-size: clamp(1.05rem, 2vw, 1.55rem);
+        --body-size: clamp(0.66rem, 0.92vw, 0.8rem);
+        --small-size: clamp(0.58rem, 0.75vw, 0.7rem);
+        --micro-size: clamp(0.54rem, 0.66vw, 0.62rem);
+      }
+      .nav-dots, .keyboard-hint {
+        display: none;
+      }
+      .card {
+        padding: 0.52rem 0.72rem;
+      }
+    }
+
+    @media (max-height: 500px) {
+      :root {
+        --slide-pad-top: 2.2rem;
+        --slide-pad-bottom: 0.75rem;
+        --title-size: clamp(1.15rem, 2.9vw, 1.85rem);
+        --h2-size: clamp(0.92rem, 1.8vw, 1.3rem);
+      }
+    }
+
+    @media (max-width: 900px) {
+      .hero-grid,
+      .split-55-45,
+      .split-45-55,
+      .grid-3 {
+        grid-template-columns: 1fr;
+      }
+      .grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .hud-section-label {
+        display: none;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+      .hud-controls .hide-sm {
+        display: none;
+      }
+      .nav-dots, .keyboard-hint {
+        display: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+      html {
+        scroll-behavior: auto;
+      }
+      .reveal {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    /* Export to crisp 16:9 PDF */
+    @media print {
+      @page {
+        size: 13.333in 7.5in;
+        margin: 0;
+      }
+      html, body {
+        height: auto;
+        overflow: visible;
+        scroll-snap-type: none;
+        background: #080c0f !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .hud-top, .nav-dots, .progress-track, .keyboard-hint, .notes-drawer, .overview-modal {
+        display: none !important;
+      }
+      .bg-atmosphere {
+        position: fixed;
+      }
+      .slide {
+        width: 13.333in;
+        height: 7.5in;
+        page-break-after: always;
+        break-after: page;
+        overflow: hidden;
+      }
+      .slide:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+      .reveal {
+        opacity: 1 !important;
+        transform: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-atmosphere" aria-hidden="true">
+    <div class="bg-grid"></div>
+  </div>
+
+  <!-- Top Persistent HUD -->
+  <header class="hud-top">
+    <div class="brand-lockup">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none">
+        <rect width="24" height="24" rx="5" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-width="1.5" />
+        <path d="M6 7.5h12v2.4h-4.8v8.6h-2.4V9.9H6V7.5Z" fill="#f1f6f5" />
+      </svg>
+      <span>TSIX</span>
+      <span class="hud-section-label" id="hudSection">01 / COVER</span>
+    </div>
+    <nav class="hud-controls" aria-label="Deck controls">
+      <button type="button" class="hud-btn" id="btnPrev" aria-label="Previous slide">Prev</button>
+      <span class="hud-counter" id="hudCounter">01 / 06</span>
+      <button type="button" class="hud-btn" id="btnNext" aria-label="Next slide">Next</button>
+      <button type="button" class="hud-btn hide-sm" id="btnGrid" title="Slide grid (G)">Grid [G]</button>
+      <button type="button" class="hud-btn hide-sm" id="btnNotes" title="Presenter notes (N)">Notes [N]</button>
+      <button type="button" class="hud-btn hide-sm" id="btnPrint" title="Export 16:9 PDF">PDF</button>
+    </nav>
+  </header>
+
+  <!-- Right Dot Rail -->
+  <nav class="nav-dots" id="navDots" aria-label="Slide navigation"></nav>
+
+  <!-- Keyboard Hint and Bottom Progress -->
+  <div class="keyboard-hint" aria-hidden="true">Arrows / Space navigate  |  G grid  |  N speaker notes  |  F fullscreen</div>
+  <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progressFill"></div></div>
+
+  <!-- Presenter Notes Drawer -->
+  <aside class="notes-drawer" id="notesDrawer" aria-live="polite">
+    <div class="notes-head">
+      <span id="notesTitle">Presenter Notes</span>
+      <button type="button" class="hud-btn" id="btnCloseNotes">Close [Esc]</button>
+    </div>
+    <div class="notes-body" id="notesBody"></div>
+  </aside>
+
+  <!-- Slide Overview Grid -->
+  <div class="overview-modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="Slide overview">
+    <div class="overview-head">
+      <div>
+        <span class="eyebrow">TSIX Pitch Deck</span>
+        <h3 style="margin-top:0.25rem;">All 6 Slides</h3>
+      </div>
+      <button type="button" class="hud-btn" id="btnCloseGrid">Close [Esc]</button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </div>
+
+  <!-- 6-SLIDE PITCH DECK -->
+  <main class="deck" id="deck">
+
+    <!-- SLIDE 01: COVER -->
+    <section class="slide is-visible" data-section="COVER" data-title="TSIX: Stablecoin Payments & AI Agent Controls" data-notes="Open direct and confident. TSIX gives companies two independent non-custodial products on Solana: TSIX Payments for deterministic stablecoin settlement and TSIX Agent Controls for cryptographically enforced AI agent spending guardrails. Everything in this deck is built, formally verified, and live on Solana devnet today.">
+      <div class="slide-content">
+        <div class="hero-grid">
+          <div style="display:flex; flex-direction:column; gap:var(--gap-md);">
+            <div class="reveal">
+              <span class="eyebrow">Solana B2B Infrastructure  /  Turbin3 Capstone &amp; Platform</span>
+            </div>
+            <h1 class="reveal d1">
+              Stablecoin payments and <span class="accent">AI agent spending controls</span> on Solana.
+            </h1>
+            <p class="lead reveal d2">
+              Two independent, non-custodial backend products that interoperate strictly over public APIs and verifiable on-chain proof.
+            </p>
+            <div class="pill-row reveal d3">
+              <span class="pill emerald">Live on Solana Devnet</span>
+              <span class="pill">Non-Custodial (Zero Raw Keys)</span>
+              <span class="pill">Lean 4 + TLA+ Verified</span>
+              <span class="pill">53 Architecture Decision Records</span>
+            </div>
+          </div>
+
+          <div class="hero-mark-card reveal d2">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <span class="mono" style="font-size:var(--micro-size); color:var(--emerald-bright); font-weight:700; letter-spacing:0.1em;">VERIFIED DEVNET ANCHORS</span>
+              <span class="pill emerald" style="padding:0.15rem 0.5rem;">SBPF V3</span>
+            </div>
+            <div class="addr-row">
+              <span class="addr-k">Capstone Co-Sign Program (tsix_agent_payments)</span>
+              <span class="addr-v">8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN</span>
+            </div>
+            <div class="addr-row">
+              <span class="addr-k">Settlement Intent Program (tsix_payments)</span>
+              <span class="addr-v">9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1</span>
+            </div>
+            <div class="addr-row">
+              <span class="addr-k">On-Chain Policy Program (Swig 3.0.0)</span>
+              <span class="addr-v">swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB</span>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; padding-top:0.35rem; border-top:1px solid var(--border); font-family:var(--font-mono); font-size:var(--micro-size); color:var(--ink-subtle);">
+              <span>Team 6: Dake, Alex, Jeremy</span>
+              <span class="accent">github.com/dakewamama/TSIX</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 02: PROBLEM & SOLUTION -->
+    <section class="slide" data-section="PROBLEM & SOLUTION" data-title="The Problem & Two Independent Products" data-notes="Frame the core failure mode first: giving an AI agent a hot key creates an unbounded treasury liability, naive retries cause duplicate settlement, and businesses stitch fragile rails by hand. Then present TSIX's clean answer: two standalone B2B products with separate Postgres databases that compose strictly over public HTTP APIs and Solana settlement references.">
+      <div class="slide-content">
+        <div class="slide-head reveal">
+          <span class="eyebrow crimson">02 / Problem &amp; Solution</span>
+          <h2>Autonomous agents + programmable money need cryptographic boundaries.</h2>
+        </div>
+
+        <!-- 3-Card Problem Strip -->
+        <div class="grid-3 reveal d1">
+          <div class="pain-chip">
+            <span class="step-num crimson">PAIN 01  /  UNBOUNDED KEYS</span>
+            <p>Hot agent wallets turn a prompt injection or leaked secret into an uncapped drain. Off-chain allowlists are not proof of on-chain enforcement.</p>
+          </div>
+          <div class="pain-chip">
+            <span class="step-num crimson">PAIN 02  /  RETRY DOUBLE-PAY</span>
+            <p>RPC timeouts leave broadcasts unresolved. Naive retries across providers or blockhashes cause duplicate payouts and ledger drift.</p>
+          </div>
+          <div class="pain-chip">
+            <span class="step-num crimson">PAIN 03  /  FRAGMENTED RAILS</span>
+            <p>Teams adopting Solana stitch direct transfers, Token-2022 checks, swaps, ramps, subscriptions, and accounting ledgers by hand.</p>
+          </div>
+        </div>
+
+        <!-- 2-Product Solution Split -->
+        <div class="grid-2 reveal d2">
+          <article class="card emerald-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num">PRODUCT 01  /  GO</span>
+              <span class="pill emerald">payments DB</span>
+            </div>
+            <h3>TSIX Payments</h3>
+            <ul class="clean-list">
+              <li><strong>One-shot settlement:</strong> <code class="ic">tsix_payments</code> Anchor PDAs prevent duplicate payout across USDC, USDT, and USDG (Token-2022 safe).</li>
+              <li><strong>Fail-closed router:</strong> Direct rail, Jupiter Swap v2, Circle Mint sandbox ramp; blocks failover on unresolved broadcasts (<code class="ic">HTTP 409</code>).</li>
+              <li><strong>ACID double-entry ledger:</strong> Integer base units only, three-way reconciliation queue, refunds, subscriptions keeper, compliance hooks, Standard Webhooks.</li>
+            </ul>
+          </article>
+
+          <article class="card amber-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num amber">PRODUCT 02  /  RUST + TS MCP</span>
+              <span class="pill amber">agents DB</span>
+            </div>
+            <h3>TSIX Agent Controls</h3>
+            <ul class="clean-list amber">
+              <li><strong>Swig on-chain guardrails:</strong> Per-agent token/recurring limits, destination pinning, instant revocation, and monotonic <code class="ic">PolicyMirror</code> with RPC fallback.</li>
+              <li><strong>Inspect + Turnkey HSM:</strong> Unwraps <code class="ic">SignV2</code> + <code class="ic">TransferChecked</code>, simulates finalized pre-state, and signs inside tenant-bound Turnkey P-256 enclaves.</li>
+              <li><strong>Approvals, SDKs &amp; MCP:</strong> Terms-bound Ed25519 magic links, TS/Python SDKs (Vercel AI + OpenAI Agents), <code class="ic">stdio</code> and OAuth 2.1 HTTP MCP server.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="banner-callout reveal d3">
+          <div><strong class="accent">Strict Product Independence (ADR 0006):</strong> Zero shared database. Adopt either product alone, or let agents pay TSIX merchants strictly through public HTTP APIs.</div>
+          <span class="pill emerald">Fail-Closed By Default</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 03: ARCHITECTURE -->
+    <section class="slide" data-section="ARCHITECTURE" data-title="Isolated Architecture & Authoritative Chain State" data-notes="Walk left to right across the production-shaped architecture. Merchants, AI agents, and human owners talk strictly to public APIs. Payments Core and Agent Control run on separate Postgres databases with zero private coupling. Solana programs hold authoritative settlement and spending state, while chain-indexer pushes confirmed and finalized events back over distinct HMAC secrets.">
+      <div class="slide-content">
+        <div class="slide-head reveal">
+          <span class="eyebrow">03 / Architecture</span>
+          <h2>Isolated services, authoritative chain state, zero raw key custody.</h2>
+        </div>
+
+        <div class="diagram-frame reveal d1">
+          <svg viewBox="0 0 1160 388" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TSIX two-service Solana architecture diagram">
+            <defs>
+              <marker id="arr-em" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 1 L9 5 L0 9 Z" fill="#10b981" />
+              </marker>
+              <marker id="arr-am" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 1 L9 5 L0 9 Z" fill="#f59e0b" />
+              </marker>
+              <marker id="arr-sl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M0 1 L9 5 L0 9 Z" fill="#78908c" />
+              </marker>
+            </defs>
+
+            <!-- Column 1: Clients -->
+            <rect x="16" y="22" width="208" height="344" rx="12" fill="#0d1419" stroke="#22333f" stroke-width="1.5" />
+            <text x="34" y="48" fill="#78908c" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" letter-spacing="1.2">CLIENTS &amp; ACTORS</text>
+
+            <rect x="32" y="66" width="176" height="76" rx="8" fill="#131f27" stroke="#2b4252" />
+            <text x="46" y="90" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="14" font-weight="700">Merchant Backend</text>
+            <text x="46" y="109" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">OpenAPI + Idempotency-Key</text>
+            <text x="46" y="126" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10">Signed Standard Webhooks</text>
+
+            <rect x="32" y="160" width="176" height="86" rx="8" fill="#131f27" stroke="#2b4252" />
+            <text x="46" y="184" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="14" font-weight="700">AI Agent Client</text>
+            <text x="46" y="203" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">MCP (stdio / OAuth HTTP)</text>
+            <text x="46" y="219" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">TS &amp; Python SDKs</text>
+            <text x="46" y="235" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10">Ed25519 request auth</text>
+
+            <rect x="32" y="264" width="176" height="84" rx="8" fill="#131f27" stroke="#2b4252" />
+            <text x="46" y="288" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="14" font-weight="700">Human Owner</text>
+            <text x="46" y="307" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">Terms-bound magic link</text>
+            <text x="46" y="323" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">Ed25519 co-sign</text>
+            <text x="46" y="339" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10">Instant Swig revocation</text>
+
+            <!-- Column 2 Top: Payments Core -->
+            <rect x="278" y="22" width="440" height="156" rx="12" fill="#0e1a1b" stroke="#10b981" stroke-width="1.5" />
+            <text x="296" y="48" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" letter-spacing="1.2">PRODUCT 01: TSIX PAYMENTS (GO)</text>
+            <rect x="596" y="31" width="106" height="22" rx="5" fill="#10b981" fill-opacity="0.16" stroke="#10b981" />
+            <text x="649" y="46" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">payments DB</text>
+
+            <rect x="296" y="64" width="194" height="96" rx="8" fill="#122126" stroke="#244245" />
+            <text x="310" y="86" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="700">payments-core API</text>
+            <text x="310" y="104" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Intent lifecycle + routing engine</text>
+            <text x="310" y="121" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">HTTP 409 unresolved failover guard</text>
+            <text x="310" y="138" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Compliance, refunds, subscriptions</text>
+
+            <rect x="506" y="64" width="196" height="96" rx="8" fill="#122126" stroke="#244245" />
+            <text x="520" y="86" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="700">Ledger &amp; Outbox</text>
+            <text x="520" y="104" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Postgres ACID double-entry</text>
+            <text x="520" y="121" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Three-way reconciliation queue</text>
+            <text x="520" y="138" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10.5">Integer base units, sum = 0</text>
+
+            <!-- Isolation Divider -->
+            <line x1="286" y1="194" x2="710" y2="194" stroke="#324a5b" stroke-width="1.2" stroke-dasharray="6 5" />
+            <rect x="394" y="183" width="212" height="22" rx="11" fill="#080c0f" stroke="#324a5b" />
+            <text x="500" y="198" text-anchor="middle" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">PUBLIC HTTP + SOLANA REF ONLY</text>
+
+            <!-- Column 2 Bottom: Agent Control -->
+            <rect x="278" y="210" width="440" height="156" rx="12" fill="#191610" stroke="#f59e0b" stroke-width="1.5" />
+            <text x="296" y="236" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" letter-spacing="1.2">PRODUCT 02: AGENT CONTROLS (RUST)</text>
+            <rect x="606" y="219" width="96" height="22" rx="5" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" />
+            <text x="654" y="234" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">agents DB</text>
+
+            <rect x="296" y="252" width="194" height="96" rx="8" fill="#1d1a14" stroke="#4a3c20" />
+            <text x="310" y="274" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="700">Policy Mirror &amp; Inspect</text>
+            <text x="310" y="292" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Swig role decoder + RPC fallback</text>
+            <text x="310" y="309" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">SignV2 unwrap + RPC simulation</text>
+            <text x="310" y="326" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10.5">Fail-closed on locks/drift</text>
+
+            <rect x="506" y="252" width="196" height="96" rx="8" fill="#1d1a14" stroke="#4a3c20" />
+            <text x="520" y="274" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13.5" font-weight="700">Turnkey HSM &amp; Approvals</text>
+            <text x="520" y="292" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Tenant sub-org P-256 policy</text>
+            <text x="520" y="309" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="11">Terms-bound approval hash</text>
+            <text x="520" y="326" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10.5">Idempotent receipt (signCount=1)</text>
+
+            <!-- Column 3: Solana and Indexer -->
+            <rect x="772" y="22" width="372" height="238" rx="12" fill="#0d1419" stroke="#324a5b" stroke-width="1.5" />
+            <text x="790" y="48" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700" letter-spacing="1.2">SOLANA AUTHORITATIVE STATE</text>
+
+            <rect x="790" y="64" width="162" height="82" rx="8" fill="#121e28" stroke="#284152" />
+            <text x="804" y="86" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="700">tsix_payments</text>
+            <text x="804" y="104" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10">9vXt...xS1</text>
+            <text x="804" y="121" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">One-shot PaymentIntent</text>
+            <text x="804" y="136" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">PDA + TransferChecked</text>
+
+            <rect x="966" y="64" width="162" height="82" rx="8" fill="#121e28" stroke="#284152" />
+            <text x="980" y="86" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="700">tsix_agent_payments</text>
+            <text x="980" y="104" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10">8eAu...TLCN</text>
+            <text x="980" y="121" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">Owner + Agent co-sign</text>
+            <text x="980" y="136" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">Immutable Receipt PDA</text>
+
+            <rect x="790" y="160" width="162" height="84" rx="8" fill="#181b15" stroke="#4a3c20" />
+            <text x="804" y="182" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="700">Swig 3.0.0</text>
+            <text x="804" y="200" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10">swig...QMB</text>
+            <text x="804" y="217" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">TokenLimit &amp; Recurring</text>
+            <text x="804" y="232" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">Role revocation on-chain</text>
+
+            <rect x="966" y="160" width="162" height="84" rx="8" fill="#121e28" stroke="#284152" />
+            <text x="980" y="182" fill="#f1f6f5" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="700">Composed Rails</text>
+            <text x="980" y="200" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="10">SPL + Token-2022</text>
+            <text x="980" y="217" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">Solana Subscriptions</text>
+            <text x="980" y="232" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">Payment Channels, Kora</text>
+
+            <!-- Chain Indexer -->
+            <rect x="772" y="278" width="372" height="88" rx="12" fill="#10181f" stroke="#38bdf8" stroke-width="1.3" />
+            <text x="790" y="302" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">CHAIN-INDEXER (RUST)</text>
+            <text x="790" y="324" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="12">Ingests confirmed &amp; finalized settlement + Swig policy changes</text>
+            <text x="790" y="344" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">Distinct HMAC secrets -> payments-core &amp; agent-control inboxes</text>
+
+            <!-- Arrows -->
+            <line x1="208" y1="104" x2="274" y2="104" stroke="#10b981" stroke-width="2" marker-end="url(#arr-em)" />
+            <line x1="208" y1="203" x2="274" y2="275" stroke="#f59e0b" stroke-width="2" marker-end="url(#arr-am)" />
+            <line x1="208" y1="305" x2="274" y2="305" stroke="#f59e0b" stroke-width="2" marker-end="url(#arr-am)" />
+            <line x1="718" y1="104" x2="768" y2="104" stroke="#10b981" stroke-width="2" marker-end="url(#arr-em)" />
+            <line x1="718" y1="258" x2="768" y2="210" stroke="#f59e0b" stroke-width="2" marker-end="url(#arr-am)" />
+            <line x1="958" y1="260" x2="958" y2="274" stroke="#78908c" stroke-width="1.8" marker-end="url(#arr-sl)" />
+            <path d="M772 322 L746 322 L746 135 L722 135" stroke="#78908c" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-sl)" />
+            <path d="M772 332 L722 332" stroke="#78908c" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-sl)" />
+          </svg>
+        </div>
+
+        <div class="grid-4 reveal d2">
+          <div class="kpi">
+            <span class="kpi-label">Money Math</span>
+            <span class="kpi-note"><strong style="color:var(--ink);">Integer base units + mint.</strong> Zero floats in SQL, Go, Rust, or JSON.</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Source of Truth</span>
+            <span class="kpi-note"><strong style="color:var(--ink);">On-chain state authoritative.</strong> Finalized slots govern policy and receipts.</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Idempotency</span>
+            <span class="kpi-note"><strong style="color:var(--ink);">Safe retries by contract.</strong> Replays return cached receipts without re-signing.</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label">Key Custody</span>
+            <span class="kpi-note"><strong style="color:var(--ink);">Non-custodial.</strong> Program PDAs + Turnkey HSM enclave signing.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 04: LIVE PRODUCT PROOF (DEVNET, FLOWS A/B/C, DEFENSE IN DEPTH) -->
+    <section class="slide" data-section="LIVE PROOF" data-title="Live on Devnet: Capstone, Flows A/B/C & Defense in Depth" data-notes="Prove that this is working software, not a slideware concept. Walk through all four live proofs: 16 out of 16 capstone devnet checks on tsix_agent_payments with 25,600 REQ-18 fuzz steps; runnable Flows A and B with HTTP 409 unresolved failover guard and zero-sum ledger batches; Flow C AI agent paying a merchant with Ed25519 terms-bound approval and Claude Code MCP; and two-layer Turnkey HSM (Memo 403 denied) plus live devnet Swig limits.">
+      <div class="slide-content">
+        <div class="slide-head reveal">
+          <span class="eyebrow">04 / Live Product Proof</span>
+          <h2>Running on Solana devnet across capstone, platform flows, and HSM.</h2>
+        </div>
+
+        <div class="grid-2 reveal d1">
+          <article class="card emerald-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num">CAPSTONE  /  TSIX_AGENT_PAYMENTS</span>
+              <span class="pill emerald">16 / 16 Devnet PASS</span>
+            </div>
+            <h3>Atomic Owner + Agent Co-Sign</h3>
+            <ul class="clean-list">
+              <li>Deployed at <code class="ic">8eAu...TLCN</code>; immutable <code class="ic">AgentRegistration</code> and <code class="ic">PaymentReceipt</code> PDAs created atomically with <code class="ic">transfer_checked</code>.</li>
+              <li>Live co-signed tx <code class="ic">2Zbz...7pgY</code> verified exact token delta (<code class="ic">98M -> 97M</code>); all 10 refusal errors (<code class="ic">6000..6010</code>) moved zero tokens.</li>
+              <li><strong>REQ-18 Fuzz:</strong> 64 seeds x 400 steps (25,600 steps) prove zero receipt without matching transfer.</li>
+            </ul>
+          </article>
+
+          <article class="card cyan-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num cyan">FLOWS A &amp; B  /  PAYMENTS-CORE</span>
+              <span class="pill">6 / 6 Zero-Sum Batches</span>
+            </div>
+            <h3>Direct USDC &amp; Fail-Closed Cross-Mint</h3>
+            <ul class="clean-list cyan">
+              <li><strong>Flow A:</strong> Idempotent <code class="ic">1.50 USDC</code> intent settles via <code class="ic">tsix_payments</code> (<code class="ic">9vXt...xS1</code>) with signed confirmed/finalized ledger batches.</li>
+              <li><strong>Flow B:</strong> Payer supplies USDT mirror, merchant settles USDC. Ambiguous broadcast triggers <strong class="crimson-text">HTTP 409 failover_blocked</strong> until reconciled, then routes via <code class="ic">JupiterV2</code>.</li>
+            </ul>
+          </article>
+
+          <article class="card amber-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num amber">FLOW C  /  AGENT -> MERCHANT + MCP</span>
+              <span class="pill amber">signCount = 1</span>
+            </div>
+            <h3>Approval Handoff &amp; Agent Tooling</h3>
+            <ul class="clean-list amber">
+              <li>Over-limit <code class="ic">15 USDC</code> attempt denied immediately; <code class="ic">3.50 USDC</code> over <code class="ic">1 USDC</code> auto-approve pauses for owner Ed25519 co-signed magic link.</li>
+              <li>Idempotent replay with fresh nonce holds <strong class="accent">signCount = 1</strong>; settles merchant across isolated DBs.</li>
+              <li>MCP <code class="ic">get_budget</code> verified live in <strong>Claude Code</strong>; OAuth 2.1 PKCE HTTP + TS/Python SDKs ready.</li>
+            </ul>
+          </article>
+
+          <article class="card emerald-edge">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="step-num">DEFENSE IN DEPTH  /  HSM + SWIG</span>
+              <span class="pill emerald">Live Enclave Verified</span>
+            </div>
+            <h3>Turnkey P-256 Policy + Swig On-Chain</h3>
+            <ul class="clean-list">
+              <li><strong>Layer 1 (Turnkey HSM):</strong> Live sub-org policy signed allowlisted Swig tx and rejected foreign <code class="ic">Memo</code> instruction with <strong class="crimson-text">HTTP 403</strong> (<code class="ic">PR #134</code>).</li>
+              <li><strong>Layer 2 (Swig 3.0.0):</strong> Live devnet wallet <code class="ic">5o5G...1h5Po</code> enforces 25-token cap (<code class="ic">3011</code>), program allowlist (<code class="ic">3006</code>), and instant revocation (<code class="ic">12</code>).</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 05: FORMAL VERIFICATION, RS-10 MOAT & BUILD-VS-BUY -->
+    <section class="slide" data-section="FORMAL MOAT" data-title="Lean 4 Proofs, RS-10 Discovery & Build-vs-Buy" data-notes="Show TSIX's deepest engineering differentiator. We formally proved our spending authority accounting state machine in Lean 4.36.0 with 32 zero-sorry theorems and checked our zero-dependency Rust kernel step-by-step against the compiled Lean binary across 2,624 steps with zero mismatches. Both our Lean source model and live Surfpool devnet-fork testing proved the RS-10 Swig refund asymmetry, which directly informed ADR 0053's build-vs-buy consolidation.">
+      <div class="slide-content">
+        <div class="slide-head reveal">
+          <span class="eyebrow">05 / Formal Verification &amp; Protocol Discipline</span>
+          <h2>Machine-checked Lean 4 + TLA+ proofs directly govern our architecture.</h2>
+        </div>
+
+        <div class="split-45-55 reveal d1">
+          <div style="display:flex; flex-direction:column; gap:var(--gap-sm);">
+            <div class="grid-2">
+              <div class="kpi">
+                <span class="kpi-value accent">32 / 32</span>
+                <span class="kpi-label">Lean 4 Theorems</span>
+                <span class="kpi-note">0 sorry, standard axioms only</span>
+              </div>
+              <div class="kpi">
+                <span class="kpi-value">2,624</span>
+                <span class="kpi-label">Differential Steps</span>
+                <span class="kpi-note">Lean binary vs Rust, 0 drift</span>
+              </div>
+              <div class="kpi">
+                <span class="kpi-value">37,000</span>
+                <span class="kpi-label">Engine Fuzz Steps</span>
+                <span class="kpi-note">6 global invariants preserved</span>
+              </div>
+              <div class="kpi">
+                <span class="kpi-value amber-text">53 ADRs</span>
+                <span class="kpi-label">Gated Decisions</span>
+                <span class="kpi-note">Consolidated in ADR 0053</span>
+              </div>
+            </div>
+
+            <div class="card emerald-edge" style="flex:1;">
+              <span class="step-num">BUILD-VS-BUY OUTCOME (ADR 0025 -> ADR 0053)</span>
+              <ul class="clean-list">
+                <li><strong>Composed audited primitives:</strong> Swig (via internal Rust encoder, avoiding AGPL <code class="ic">swig-sdk</code>), Solana Subscriptions (MIT), Payment Channels v1 (MIT), Kora v3 (MIT).</li>
+                <li><strong>Built custom only on proven gaps:</strong> one-shot <code class="ic">tsix_payments</code> PDA, Go routing engine (Hyperswitch rejected), Postgres ACID ledger (Formance rejected for rollback atomicity).</li>
+                <li><strong>TLA+ / TLC + Traceability:</strong> <code class="ic">56</code> Spending Authority + <code class="ic">21</code> Agent Control invariants mechanically cross-checked in <code class="ic">check_ledger.mjs</code>.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="card" style="justify-content:space-between;">
+            <div>
+              <span class="step-num amber">RS-10 SHARED-EXPOSURE DISCOVERY (100-UNIT BUDGET)</span>
+              <h3 style="margin-top:0.2rem;">Session 50 -> Settle 30 -> Refund 20 -> Direct Pay 60</h3>
+              <p style="font-size:var(--small-size); margin-top:0.2rem;">Proved in Lean source models (<code class="ic">TokenLimit</code> + in-window <code class="ic">TokenRecurringLimit</code>) and confirmed live on Surfpool 1.5.0 (<code class="ic">PR #209</code>).</p>
+            </div>
+
+            <svg viewBox="0 0 560 202" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="RS-10 Swig vs Spending Authority budget comparison" style="width:100%; height:auto; max-height:208px;">
+              <text x="0" y="18" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">SWIG 3.0.0 + PAYMENT CHANNELS (SAME WINDOW)</text>
+              <rect x="0" y="28" width="440" height="32" rx="6" fill="#16232c" stroke="#22333f" />
+              <rect x="0" y="28" width="132" height="32" rx="6" fill="#10b981" fill-opacity="0.75" />
+              <text x="66" y="48" text-anchor="middle" fill="#080c0f" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">30 spent</text>
+              <rect x="134" y="28" width="86" height="32" rx="4" fill="#ef4444" fill-opacity="0.3" stroke="#ef4444" stroke-dasharray="4 3" />
+              <text x="177" y="48" text-anchor="middle" fill="#f87171" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">20 burned</text>
+              <text x="330" y="48" text-anchor="middle" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10.5">50 limit left (ATA holds 70)</text>
+              <rect x="452" y="28" width="108" height="32" rx="6" fill="#ef4444" fill-opacity="0.18" stroke="#ef4444" />
+              <text x="506" y="48" text-anchor="middle" fill="#f87171" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">60 -> ERR 3011</text>
+              <text x="0" y="77" fill="#78908c" font-family="IBM Plex Sans, sans-serif" font-size="10.5">withdrawPayer refunds 20 to ATA without crediting Swig limit; recurring refills only after window slots pass.</text>
+
+              <text x="0" y="116" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11" font-weight="700">FORMAL SPENDING AUTHORITY KERNEL (CRATES/SPENDING_ENGINE)</text>
+              <rect x="0" y="126" width="440" height="32" rx="6" fill="#16232c" stroke="#22333f" />
+              <rect x="0" y="126" width="132" height="32" rx="6" fill="#10b981" fill-opacity="0.75" />
+              <text x="66" y="146" text-anchor="middle" fill="#080c0f" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">30 spent</text>
+              <rect x="134" y="126" width="262" height="32" rx="4" fill="#34d399" fill-opacity="0.88" />
+              <text x="265" y="146" text-anchor="middle" fill="#080c0f" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">60 directPay succeeds (20 released)</text>
+              <text x="418" y="146" text-anchor="middle" fill="#a6b9b5" font-family="JetBrains Mono, monospace" font-size="10">10</text>
+              <rect x="452" y="126" width="108" height="32" rx="6" fill="#10b981" fill-opacity="0.18" stroke="#10b981" />
+              <text x="506" y="146" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">90 / 100 OK</text>
+              <text x="0" y="175" fill="#a6b9b5" font-family="IBM Plex Sans, sans-serif" font-size="10.5">ADR 0053 ships audited Swig for MVP with explicit conservative commitment accounting; verified vault kernel ready for X-02.</text>
+            </svg>
+
+            <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:var(--micro-size); color:var(--ink-subtle); border-top:1px solid var(--border); padding-top:0.45rem;">
+              <span>Honest TCB documented in INVARIANTS.md</span>
+              <span class="accent">./docs/formal/spending_authority/verify.sh</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SLIDE 06: VERIFIED COVERAGE, TEAM & ROADMAP -->
+    <section class="slide" data-section="PROOF & TEAM" data-title="Verified Coverage, Team 6 & Path to Mainnet" data-notes="Close on hard execution proof, team accountability, and clear next steps. Show the exact verified test breakdown across Go, Rust, Python, TypeScript, MCP, Programs, Lean, and the Velon SDK adapter. Introduce Team 6 ownership matching CODEOWNERS, state honestly that mainnet follows external audit and post-MVP gates X-01 to X-08, and leave the two local verification commands on screen.">
+      <div class="slide-content">
+        <div class="slide-head reveal">
+          <span class="eyebrow">06 / Verified Execution, Team &amp; Mainnet Path</span>
+          <h2>Polyglot execution proven across 1,000+ checks, ready for audit.</h2>
+        </div>
+
+        <div class="split-55-45 reveal d1">
+          <!-- Inline SVG Verification Chart -->
+          <div class="card" style="justify-content:center;">
+            <span class="step-num">VERIFIED AUTOMATED COVERAGE (MAIN COMMIT 85C7F84)</span>
+            <svg viewBox="0 0 560 206" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="TSIX automated test suite breakdown" style="width:100%; height:auto; max-height:208px;">
+              <text x="0" y="18" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">payments-core (Go)</text>
+              <rect x="176" y="5" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="5" width="318" height="18" rx="4" fill="#10b981" />
+              <text x="504" y="18" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">376</text>
+
+              <text x="0" y="53" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">Rust Workspace (5 crates)</text>
+              <rect x="176" y="40" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="40" width="225" height="18" rx="4" fill="#34d399" />
+              <text x="504" y="53" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">266</text>
+
+              <text x="0" y="88" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">Python SDK (pytest)</text>
+              <rect x="176" y="75" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="75" width="132" height="18" rx="4" fill="#38bdf8" />
+              <text x="504" y="88" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">156</text>
+
+              <text x="0" y="123" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">Node Scripts &amp; Ops</text>
+              <rect x="176" y="110" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="110" width="91" height="18" rx="4" fill="#f59e0b" />
+              <text x="504" y="123" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">108</text>
+
+              <text x="0" y="158" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">TS SDK + MCP Server</text>
+              <rect x="176" y="145" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="145" width="67" height="18" rx="4" fill="#fbbf24" />
+              <text x="504" y="158" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">79</text>
+
+              <text x="0" y="193" fill="#f1f6f5" font-family="IBM Plex Sans, sans-serif" font-size="11.5" font-weight="600">Programs + Lean Proofs</text>
+              <rect x="176" y="180" width="318" height="18" rx="4" fill="#16232c" />
+              <rect x="176" y="180" width="54" height="18" rx="4" fill="#10b981" fill-opacity="0.72" stroke="#34d399" />
+              <text x="504" y="193" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="11.5" font-weight="700">62+</text>
+            </svg>
+            <p style="font-size:var(--micro-size); color:var(--ink-subtle);">Includes 20 LiteSVM capstone tests, 10 <code class="ic">tsix_payments</code> tests, 32 Lean theorems, 62,600 fuzz steps, 16/16 live devnet checks, plus 102/102 tests in external Velon ARM 0.1 adapter.</p>
+          </div>
+
+          <!-- Roadmap Card -->
+          <div class="card amber-edge" style="justify-content:space-between;">
+            <div>
+              <span class="step-num">SHIPPED TODAY (M1 TO M4 COMPLETE)</span>
+              <ul class="clean-list" style="margin-top:0.35rem;">
+                <li>Live devnet <code class="ic">tsix_agent_payments</code> + <code class="ic">tsix_payments</code>, Turnkey HSM policy, Swig wallet, and Claude Code MCP.</li>
+                <li>Flows A, B, C, zero-JS Astro landing page, Fly.io Docker configs, and pause/incident runbooks.</li>
+              </ul>
+            </div>
+            <div style="border-top:1px solid var(--border); padding-top:0.55rem;">
+              <span class="step-num amber">POST-MVP TO MAINNET (X-01 TO X-08)</span>
+              <ul class="clean-list amber" style="margin-top:0.35rem;">
+                <li>External smart-contract audit, mainnet Kora + Circle Mint + multi-ramp onboarding.</li>
+                <li>Yellowstone gRPC ingest (<code class="ic">X-03</code>), depeg circuit breaker (<code class="ic">X-06</code>), x402 &amp; metered sessions (<code class="ic">X-01/02</code>), merchant dashboard (<code class="ic">X-08</code>).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Team 6 Ownership Strip -->
+        <div class="grid-3 reveal d2">
+          <div class="kpi">
+            <span class="kpi-label accent">Dake  /  Payments &amp; Formal Spec</span>
+            <span class="kpi-note">Go <code class="ic">payments-core</code>, routing, ledger, reconciliation, Lean 4 proofs &amp; <code class="ic">spending_engine</code>.</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label amber-text">Alex  /  Agent Controls &amp; SDKs</span>
+            <span class="kpi-note">Rust <code class="ic">agent-control</code>, Swig mirror, Turnkey HSM, inspection, approvals, MCP &amp; SDKs.</span>
+          </div>
+          <div class="kpi">
+            <span class="kpi-label cyan-text">Jeremy  /  On-Chain &amp; Interop</span>
+            <span class="kpi-note">Anchor SBPF V3 programs, <code class="ic">tsix_subscriptions</code>, protocol spikes &amp; devnet verification.</span>
+          </div>
+        </div>
+
+        <div class="banner-callout reveal d3">
+          <div style="display:flex; flex-direction:column; gap:0.12rem;">
+            <strong style="font-family:var(--font-display); font-size:var(--h3-size);">Run the demo and formal proof suite from a clean checkout.</strong>
+            <span class="mono" style="font-size:var(--micro-size); color:var(--ink-muted);">node tools/scripts/demo-platform.mjs   |   ./docs/formal/spending_authority/verify.sh</span>
+          </div>
+          <span class="pill emerald" style="font-size:var(--small-size); padding:0.36rem 0.8rem;">github.com/dakewamama/TSIX</span>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const total = slides.length;
+      const hudCounter = document.getElementById("hudCounter");
+      const hudSection = document.getElementById("hudSection");
+      const progressFill = document.getElementById("progressFill");
+      const navDots = document.getElementById("navDots");
+      const overviewModal = document.getElementById("overviewModal");
+      const overviewGrid = document.getElementById("overviewGrid");
+      const notesDrawer = document.getElementById("notesDrawer");
+      const notesTitle = document.getElementById("notesTitle");
+      const notesBody = document.getElementById("notesBody");
+
+      let currentIndex = 0;
+      let wheelLocked = false;
+      let touchStartY = null;
+      let touchStartX = null;
+
+      function pad2(n) {
+        return String(n).padStart(2, "0");
+      }
+
+      slides.forEach((slide, idx) => {
+        const num = pad2(idx + 1);
+        const title = slide.dataset.title || ("Slide " + num);
+        const section = slide.dataset.section || "";
+
+        const dot = document.createElement("button");
+        dot.type = "button";
+        dot.className = "nav-dot" + (idx === 0 ? " active" : "");
+        dot.setAttribute("aria-label", "Go to slide " + num + ": " + title);
+        dot.title = num + " - " + title;
+        dot.addEventListener("click", () => goTo(idx));
+        navDots.appendChild(dot);
+
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "overview-card" + (idx === 0 ? " current" : "");
+        card.innerHTML =
+          '<span class="overview-card-num">' + num + " / " + section + "</span>" +
+          '<span class="overview-card-title">' + title + "</span>" +
+          '<span class="overview-card-sub">' + (slide.dataset.notes || "").slice(0, 110) + "...</span>";
+        card.addEventListener("click", () => {
+          closeGrid();
+          goTo(idx);
+        });
+        overviewGrid.appendChild(card);
+      });
+
+      const dotButtons = Array.from(navDots.querySelectorAll(".nav-dot"));
+      const gridCards = Array.from(overviewGrid.querySelectorAll(".overview-card"));
+
+      function updateChrome(idx) {
+        currentIndex = idx;
+        const num = pad2(idx + 1);
+        const slide = slides[idx];
+        hudCounter.textContent = num + " / " + pad2(total);
+        hudSection.textContent = num + " / " + (slide.dataset.section || "");
+        progressFill.style.width = (((idx + 1) / total) * 100).toFixed(2) + "%";
+
+        dotButtons.forEach((d, i) => d.classList.toggle("active", i === idx));
+        gridCards.forEach((c, i) => c.classList.toggle("current", i === idx));
+
+        notesTitle.textContent = "Presenter Notes (" + num + " / " + pad2(total) + " - " + (slide.dataset.section || "") + ")";
+        notesBody.textContent = slide.dataset.notes || "";
+
+        if (window.location.hash !== "#slide-" + (idx + 1)) {
+          history.replaceState(null, "", "#slide-" + (idx + 1));
+        }
+      }
+
+      function goTo(idx) {
+        const clamped = Math.max(0, Math.min(total - 1, idx));
+        slides[clamped].scrollIntoView({ behavior: "smooth", block: "start" });
+        updateChrome(clamped);
+      }
+
+      function next() { goTo(currentIndex + 1); }
+      function prev() { goTo(currentIndex - 1); }
+      function closeGrid() { overviewModal.classList.remove("open"); }
+      function toggleGrid() { overviewModal.classList.toggle("open"); }
+      function toggleNotes() { notesDrawer.classList.toggle("open"); }
+
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.52) {
+              entry.target.classList.add("is-visible");
+              const idx = slides.indexOf(entry.target);
+              if (idx !== -1) updateChrome(idx);
+            }
+          });
+        },
+        { threshold: [0.52] }
+      );
+
+      slides.forEach((s) => observer.observe(s));
+
+      document.getElementById("btnPrev").addEventListener("click", prev);
+      document.getElementById("btnNext").addEventListener("click", next);
+      document.getElementById("btnGrid").addEventListener("click", toggleGrid);
+      document.getElementById("btnCloseGrid").addEventListener("click", closeGrid);
+      document.getElementById("btnNotes").addEventListener("click", toggleNotes);
+      document.getElementById("btnCloseNotes").addEventListener("click", () => notesDrawer.classList.remove("open"));
+      document.getElementById("btnPrint").addEventListener("click", () => window.print());
+
+      document.addEventListener("keydown", (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const key = e.key;
+
+        if (key === "Escape") {
+          closeGrid();
+          notesDrawer.classList.remove("open");
+          return;
+        }
+        if (overviewModal.classList.contains("open")) return;
+
+        if (key === "ArrowRight" || key === "ArrowDown" || key === "PageDown" || key === " ") {
+          e.preventDefault();
+          next();
+        } else if (key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp") {
+          e.preventDefault();
+          prev();
+        } else if (key === "Home") {
+          e.preventDefault();
+          goTo(0);
+        } else if (key === "End") {
+          e.preventDefault();
+          goTo(total - 1);
+        } else if (key === "g" || key === "G") {
+          e.preventDefault();
+          toggleGrid();
+        } else if (key === "n" || key === "N") {
+          e.preventDefault();
+          toggleNotes();
+        } else if (key === "f" || key === "F") {
+          e.preventDefault();
+          toggleFullscreen();
+        }
+      });
+
+      window.addEventListener(
+        "wheel",
+        (e) => {
+          if (overviewModal.classList.contains("open")) return;
+          if (Math.abs(e.deltaY) < 18) return;
+          if (wheelLocked) return;
+          wheelLocked = true;
+          if (e.deltaY > 0) next();
+          else prev();
+          setTimeout(() => { wheelLocked = false; }, 460);
+        },
+        { passive: true }
+      );
+
+      window.addEventListener(
+        "touchstart",
+        (e) => {
+          if (e.touches.length !== 1) return;
+          touchStartY = e.touches[0].clientY;
+          touchStartX = e.touches[0].clientX;
+        },
+        { passive: true }
+      );
+
+      window.addEventListener(
+        "touchend",
+        (e) => {
+          if (touchStartY === null || touchStartX === null) return;
+          const dy = touchStartY - e.changedTouches[0].clientY;
+          const dx = touchStartX - e.changedTouches[0].clientX;
+          touchStartY = null;
+          touchStartX = null;
+          if (Math.max(Math.abs(dx), Math.abs(dy)) < 42) return;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            if (dx > 0) next();
+            else prev();
+          } else {
+            if (dy > 0) next();
+            else prev();
+          }
+        },
+        { passive: true }
+      );
+
+      const hashMatch = window.location.hash.match(/^#slide-(\d+)$/);
+      if (hashMatch) {
+        const target = parseInt(hashMatch[1], 10) - 1;
+        if (target >= 0 && target < total) {
+          slides[target].classList.add("is-visible");
+          slides[target].scrollIntoView({ behavior: "auto", block: "start" });
+          updateChrome(target);
+        }
+      } else {
+        updateChrome(0);
+      }
+    })();
+  </script>
+</body>
+</html>
