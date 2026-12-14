@@ -41,6 +41,7 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0032](0032-agent-control-audit-chain.md) | Agent Control audit chain | Proposed | Alex | AC-10 |
 | [0033](0033-indexer-signed-delivery.md) | Durable chain event delivery | Proposed | Alex | IX-02 |
 | [0034](0034-chain-event-consumer-inboxes.md) | Chain event consumer inboxes | Proposed | Alex | IX-02 |
+| [0035](0035-turnkey-rust-client.md) | Turnkey Rust client for Agent Control | Proposed | Alex | AC-06 |
 | [0036](0036-openapi-generation-toolchain.md) | Pin the OpenAPI generation toolchain | Proposed | Alex | F-08, PC-03, AP-02, AP-03 |
 | [0037](0037-payments-versioned-sql.md) | Version Payments Core migrations and queries | Proposed | Alex | PC-02 |
 | [0038](0038-payment-intent-http-contract.md) | Payment intent HTTP contract | Proposed | Alex | PC-03 |

@@ -31,3 +31,9 @@ Invalid signatures, stale timestamps and reused nonces return HTTP 401. The iden
 With `AGENT_CONTROL_DATABASE_URL` set to the Agent Control database, run `mise run audit:verify -- <organization_id>`. The command exits nonzero on a broken sequence, changed record or head mismatch.
 
 The audit chain records new registrations and successful signed requests. Policy, approval, settlement and allowance handlers can append their version, reason or evidence reference using the same transaction as the recorded change. Store allowance amounts as integer base-unit strings with their asset and network. Keep request signatures, credentials and raw request bodies out of the log. See [ADR 0032](../../docs/adr/0032-agent-control-audit-chain.md).
+
+## Verify a Turnkey policy on devnet
+
+Use a dedicated Turnkey sub-organization and wallet. Provision a non-root test user with permission to sign Solana transactions for the wallet and the allowlisted devnet program. Keep the Memo program outside the allowlist. Store the test user's P-256 API credential in a temporary secret file outside the checkout.
+
+Set `TURNKEY_TEST_SUBORG`, `TURNKEY_TEST_USER`, `TURNKEY_TEST_WALLET` and `TURNKEY_TEST_PROGRAM` to the corresponding test identifiers. Supply a recent blockhash from the Solana devnet RPC in `TURNKEY_TEST_DEVNET_BLOCKHASH` and the temporary credential path in `TURNKEY_TEST_API_KEY_FILE`. Run `mise exec -- cargo run -p agent-control --locked --example turnkey_policy_smoke`. The example requests signatures for two serialized devnet transactions that differ only in program address. It verifies the allowlisted signature and requires an explicit refusal for the foreign program. The example never broadcasts either transaction.
