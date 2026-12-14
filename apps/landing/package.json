@@ -3,9 +3,18 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TSIX landing page. L-03 scaffolds Astro here.",
+  "description": "TSIX static marketing site (Astro + Tailwind, zero client JS).",
   "scripts": {
-    "lint": "node -e \"process.exit(0)\"",
-    "test": "node -e \"process.exit(0)\""
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "lint": "node --check astro.config.mjs && node --check test/static-build.test.mjs && astro sync",
+    "test": "astro build && node --test"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "astro": "6.4.8",
+    "tailwindcss": "4.3.5",
+    "vite": "7.3.8"
   }
 }
