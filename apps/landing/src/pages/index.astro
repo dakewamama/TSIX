@@ -1,0 +1,469 @@
+---
+import ArchitectureDiagram from '../components/ArchitectureDiagram.astro';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const repoUrl = 'https://github.com/dakewamama/TSIX';
+
+const invariants = [
+  {
+    label: 'Money representation',
+    value: 'Integer base units + mint',
+    detail: 'u64 on-chain, BIGINT in SQL, decimal strings in JSON. Never floats.',
+  },
+  {
+    label: 'Source of truth',
+    value: 'On-chain state authoritative',
+    detail: 'Off-chain mirrors never treat an approval as proof of on-chain enforcement.',
+  },
+  {
+    label: 'Product boundary',
+    value: 'Zero shared database',
+    detail: 'Agents pay TSIX merchants strictly through public APIs any client uses.',
+  },
+  {
+    label: 'Mutating APIs',
+    value: 'Idempotent by contract',
+    detail: 'Every mutating endpoint requires Idempotency-Key and reconciles ambiguity.',
+  },
+];
+
+const paymentsCapabilities = [
+  {
+    title: 'Direct Solana settlement',
+    description:
+      'Settle USDC, USDT, and USDG (Token-2022) directly on-chain through the settlement program with deterministic commitment tracking.',
+  },
+  {
+    title: 'Double-entry ledger & reconciliation',
+    description:
+      'Postgres-backed ledger and reconciliation exception queue track every payment intent, chain event, and settlement state without drift.',
+  },
+  {
+    title: 'Signed webhooks & transactional outbox',
+    description:
+      'River job workers and a transactional outbox deliver Standard Webhooks signed events to merchant endpoints with durable retries.',
+  },
+  {
+    title: 'Routing, ramps, and subscriptions',
+    description:
+      'Go routing engine selects the direct Solana rail or sandbox Circle Mint ramp adapter. Recurring subscriptions and additional ramp providers are planned for mainnet.',
+  },
+];
+
+const agentCapabilities = [
+  {
+    title: 'Swig on-chain spending limits',
+    description:
+      'Enforce per-agent budgets, delegated authority, and immediate revocation directly on Solana rather than relying on off-chain trust.',
+  },
+  {
+    title: 'Transaction inspection & RPC simulation',
+    description:
+      'Decode every candidate transaction, validate destination, mint, and policy terms against the Swig mirror, and simulate via Solana RPC before signing.',
+  },
+  {
+    title: 'Turnkey HSM signing & term-bound approvals',
+    description:
+      'Per-organization Turnkey sub-orgs sign only verified payloads. Escalated transfers bind human approval to exact payment terms and hash-chained audit logs.',
+  },
+  {
+    title: 'MCP server & framework SDKs',
+    description:
+      'Ship agent payments over MCP (stdio and Streamable HTTP with OAuth) or via TypeScript and Python SDKs with Vercel AI SDK and OpenAI Agents SDK adapters.',
+  },
+];
+
+const demoFlows = [
+  {
+    id: 'Flow A',
+    title: 'Business Checkout (TSIX Payments standalone)',
+    summary:
+      'A merchant creates an idempotent payment intent, the buyer settles USDC directly on Solana, chain-indexer verifies finality, and payments-core reconciles the ledger and delivers a signed Standard Webhook.',
+    snippet: `curl -X POST http://localhost:8080/v1/payment-intents \\
+  -H "Authorization: Bearer $MERCHANT_API_KEY" \\
+  -H "Idempotency-Key: order-94821" \\
+  -d '{"amount":"25000000","mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"}'`,
+    outcome: 'Ledger balanced, settlement receipt recorded, webhook signed and delivered.',
+  },
+  {
+    id: 'Flow B',
+    title: 'Independent Agent Control (TSIX Agent Controls standalone)',
+    summary:
+      'An organization registers an agent with a Swig spending cap and Ed25519 request auth. Within-budget transfers pass inspection, RPC simulation, and Turnkey HSM signing; over-limit or replayed requests are refused on-chain and logged.',
+    snippet: `tsix-agent execute \\
+  --org acme-treasury \\
+  --agent procurement-bot \\
+  --amount 10000000 \\
+  --mint EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`,
+    outcome: 'Within-limit transfer executes with receipt; over-limit attempt returns policy refusal.',
+  },
+  {
+    id: 'Flow C',
+    title: 'Agent Pays a TSIX Merchant (Public API interoperability)',
+    summary:
+      'An autonomous agent invokes the MCP pay tool against a reference merchant checkout. Agent Controls enforces Swig limits and approval handoff before signing; TSIX Payments settles and notifies the merchant with zero shared state.',
+    snippet: `// MCP tool invocation: tsix_pay
+{
+  "merchant_checkout_url": "https://merchant.example/checkout/pi_01J...",
+  "max_amount": "25000000",
+  "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+}`,
+    outcome: 'End-to-end settlement across two isolated services, including refusal paths.',
+  },
+];
+
+const docLinks = [
+  {
+    category: 'Contracts',
+    title: 'OpenAPI v1 Contracts & API Reference',
+    description: 'Authoritative YAML contracts for payments-core and agent-control, plus generated endpoint reference.',
+    links: [
+      { label: 'Public API Reference', href: `${repoUrl}/blob/main/docs/api-reference.md` },
+      { label: 'payments.v1.yaml', href: `${repoUrl}/blob/main/contracts/openapi/payments.v1.yaml` },
+      { label: 'agent-control.v1.yaml', href: `${repoUrl}/blob/main/contracts/openapi/agent-control.v1.yaml` },
+    ],
+  },
+  {
+    category: 'SDKs',
+    title: 'TypeScript & Python SDKs',
+    description: 'Typed clients with Ed25519 request signing, idempotency helpers, Vercel AI SDK, and OpenAI Agents SDK adapters.',
+    links: [
+      { label: 'TypeScript SDK (sdks/ts)', href: `${repoUrl}/tree/main/sdks/ts` },
+      { label: 'Python SDK (sdks/python)', href: `${repoUrl}/tree/main/sdks/python` },
+    ],
+  },
+  {
+    category: 'Agent Integration',
+    title: 'MCP Server',
+    description: 'Model Context Protocol server supporting stdio read tools, Streamable HTTP with OAuth, and approval-gated payments.',
+    links: [
+      { label: 'MCP Server (apps/mcp-server)', href: `${repoUrl}/tree/main/apps/mcp-server` },
+      { label: 'ADR-0019: MCP Design', href: `${repoUrl}/blob/main/docs/adr/0019-mcp-server-design.md` },
+    ],
+  },
+  {
+    category: 'Architecture',
+    title: 'System Design & ADRs',
+    description: 'Full platform architecture, capstone specification, Lean 4 formal proofs, and 50+ recorded Architecture Decision Records.',
+    links: [
+      { label: 'System Design Spec', href: `${repoUrl}/blob/main/docs/architecture/system-design.md` },
+      { label: 'ADR Index', href: `${repoUrl}/blob/main/docs/adr/README.md` },
+      { label: 'Formal Proofs (Lean 4)', href: `${repoUrl}/tree/main/docs/formal` },
+    ],
+  },
+];
+---
+
+<BaseLayout
+  title="TSIX | Stablecoin Payments and AI Agent Spending Controls on Solana"
+  description="TSIX is B2B Solana infrastructure with two independent products: TSIX Payments for stablecoin settlement and TSIX Agent Controls for on-chain AI agent spending limits."
+>
+  <!-- Hero -->
+  <section class="border-b border-border bg-surface">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+      <div class="flex flex-wrap items-center gap-3">
+        <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+          Solana B2B Infrastructure
+        </p>
+        <span class="rounded-full border border-border-strong bg-surface-subtle px-3 py-0.5 font-mono text-xs text-ink-muted">
+          Localnet &amp; Devnet
+        </span>
+      </div>
+
+      <h1 class="mt-5 max-w-4xl text-4xl font-semibold tracking-tight text-ink sm:text-5xl lg:text-6xl">
+        Stablecoin payments and AI agent spending controls on Solana.
+      </h1>
+
+      <p class="mt-6 max-w-2xl text-lg leading-relaxed text-ink-muted">
+        TSIX gives engineering teams two independent backend products that interoperate strictly
+        over public interfaces: direct stablecoin payment processing for merchants and on-chain
+        spending guardrails for autonomous AI agents.
+      </p>
+
+      <div class="mt-9 flex flex-wrap items-center gap-4">
+        <a
+          href="#demo"
+          class="inline-flex items-center rounded-md bg-ink px-5 py-2.5 text-sm font-medium text-surface transition-colors hover:bg-accent-dark"
+        >
+          Explore demo flows
+        </a>
+        <a
+          href="#docs"
+          class="inline-flex items-center rounded-md border border-border-strong bg-surface px-5 py-2.5 text-sm font-medium text-ink transition-colors hover:bg-surface-subtle"
+        >
+          Read OpenAPI contracts
+        </a>
+        <a
+          href={repoUrl}
+          rel="noopener noreferrer"
+          class="inline-flex items-center px-2 py-2 text-sm font-medium text-accent underline decoration-border-strong underline-offset-4 transition-colors hover:text-accent-dark hover:decoration-accent"
+        >
+          View source on GitHub
+        </a>
+      </div>
+
+      <dl class="mt-14 grid gap-4 border-t border-border pt-10 sm:grid-cols-2 lg:grid-cols-4">
+        {invariants.map((item) => (
+          <div class="rounded-lg border border-border bg-surface-subtle p-4">
+            <dt class="font-mono text-xs uppercase tracking-wider text-ink-subtle">{item.label}</dt>
+            <dd class="mt-1.5 text-sm font-semibold text-ink">{item.value}</dd>
+            <dd class="mt-1 text-xs leading-relaxed text-ink-muted">{item.detail}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  </section>
+
+  <!-- Product 01: TSIX Payments -->
+  <section id="payments" aria-labelledby="payments-heading" class="border-b border-border bg-surface-subtle">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+      <div class="grid gap-12 lg:grid-cols-12 lg:items-start">
+        <div class="lg:col-span-5">
+          <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+            Product 01 / payments-core (Go)
+          </p>
+          <h2 id="payments-heading" class="mt-3 text-3xl font-semibold tracking-tight text-ink">
+            TSIX Payments
+          </h2>
+          <p class="mt-4 text-base leading-relaxed text-ink-muted">
+            Stablecoin payment infrastructure for businesses accepting, routing, and reconciling
+            Solana settlements. Adopt TSIX Payments standalone with no dependency on agent tooling.
+          </p>
+
+          <div class="mt-8 overflow-hidden rounded-xl border border-border-strong bg-surface-code text-slate-100">
+            <div class="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 font-mono text-xs text-slate-300">
+              <span>POST /v1/payment-intents</span>
+              <span class="text-teal-300">Idempotency-Key required</span>
+            </div>
+            <pre class="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{`{
+  "merchant_id": "mch_01JTSIX",
+  "amount": "125000000",
+  "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "rail": "solana_direct",
+  "metadata": { "invoice_id": "inv_2026_041" }
+}`}</code></pre>
+          </div>
+        </div>
+
+        <div class="grid gap-6 sm:grid-cols-2 lg:col-span-7">
+          {paymentsCapabilities.map((cap) => (
+            <article class="rounded-xl border border-border bg-surface p-6">
+              <h3 class="text-base font-semibold text-ink">{cap.title}</h3>
+              <p class="mt-2.5 text-sm leading-relaxed text-ink-muted">{cap.description}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Product 02: TSIX Agent Controls -->
+  <section id="agent-controls" aria-labelledby="agent-controls-heading" class="border-b border-border bg-surface">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+      <div class="grid gap-12 lg:grid-cols-12 lg:items-start">
+        <div class="lg:col-span-5">
+          <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+            Product 02 / agent-control (Rust)
+          </p>
+          <h2 id="agent-controls-heading" class="mt-3 text-3xl font-semibold tracking-tight text-ink">
+            TSIX Agent Controls
+          </h2>
+          <p class="mt-4 text-base leading-relaxed text-ink-muted">
+            On-chain spending enforcement, transaction inspection, and non-custodial HSM execution
+            for autonomous AI agents. Works with any Solana recipient or payment protocol.
+          </p>
+
+          <ol class="mt-8 space-y-3 rounded-xl border border-border bg-surface-subtle p-5">
+            <li class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-xs font-semibold text-surface">
+                1
+              </span>
+              <div>
+                <p class="text-sm font-semibold text-ink">Ed25519 request auth &amp; nonce check</p>
+                <p class="text-xs text-ink-muted">Verifies agent identity and prevents replay.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-xs font-semibold text-surface">
+                2
+              </span>
+              <div>
+                <p class="text-sm font-semibold text-ink">Swig limit &amp; instruction inspection</p>
+                <p class="text-xs text-ink-muted">Checks mint, destination, and on-chain budget mirror.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-xs font-semibold text-surface">
+                3
+              </span>
+              <div>
+                <p class="text-sm font-semibold text-ink">Solana RPC preflight simulation</p>
+                <p class="text-xs text-ink-muted">Catches failing state transitions before any key signs.</p>
+              </div>
+            </li>
+            <li class="flex items-start gap-3">
+              <span class="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent font-mono text-xs font-semibold text-surface">
+                4
+              </span>
+              <div>
+                <p class="text-sm font-semibold text-ink">Turnkey HSM sign &amp; audit receipt</p>
+                <p class="text-xs text-ink-muted">Executes on Solana and appends to the hash-chained audit log.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="grid gap-6 sm:grid-cols-2 lg:col-span-7">
+          {agentCapabilities.map((cap) => (
+            <article class="rounded-xl border border-border bg-surface-subtle p-6">
+              <h3 class="text-base font-semibold text-ink">{cap.title}</h3>
+              <p class="mt-2.5 text-sm leading-relaxed text-ink-muted">{cap.description}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- How They Connect -->
+  <section id="architecture" aria-labelledby="architecture-heading" class="border-b border-border bg-surface-subtle">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+      <div class="max-w-3xl">
+        <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+          How They Connect
+        </p>
+        <h2 id="architecture-heading" class="mt-3 text-3xl font-semibold tracking-tight text-ink">
+          Strict public-interface boundary, zero shared database
+        </h2>
+        <p class="mt-4 text-base leading-relaxed text-ink-muted">
+          TSIX Payments and TSIX Agent Controls run as separate services with separate Postgres
+          databases and zero private cross-service calls. When an agent pays a TSIX merchant, it
+          calls the exact same public checkout API any external client uses.
+        </p>
+      </div>
+
+      <div class="mt-10">
+        <ArchitectureDiagram />
+      </div>
+
+      <div class="mt-8 grid gap-6 md:grid-cols-3">
+        <article class="rounded-xl border border-border bg-surface p-6">
+          <h3 class="text-sm font-semibold text-ink">Independent deployment</h3>
+          <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+            Run payments-core without agent-control, or enforce Swig limits for agents paying
+            non-TSIX merchants. Neither product imports the other's internal schema.
+          </p>
+        </article>
+        <article class="rounded-xl border border-border bg-surface p-6">
+          <h3 class="text-sm font-semibold text-ink">Signed chain-event delivery</h3>
+          <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+            chain-indexer decodes finalized Solana program events and delivers signed payloads to
+            each product's consumer inbox independently.
+          </p>
+        </article>
+        <article class="rounded-xl border border-border bg-surface p-6">
+          <h3 class="text-sm font-semibold text-ink">No silent ambiguity</h3>
+          <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+            Timed-out or unresolved transfers are never reported as failed or retried on another
+            provider until on-chain reconciliation completes.
+          </p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Demo Walkthrough -->
+  <section id="demo" aria-labelledby="demo-heading" class="border-b border-border bg-surface">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+      <div class="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
+        <div class="max-w-2xl">
+          <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+            Demo Walkthrough
+          </p>
+          <h2 id="demo-heading" class="mt-3 text-3xl font-semibold tracking-tight text-ink">
+            Three end-to-end flows, including refusal paths
+          </h2>
+          <p class="mt-4 text-base leading-relaxed text-ink-muted">
+            Reproduce checkout settlement, standalone agent enforcement, and cross-product agent
+            payments locally on Solana localnet and devnet.
+          </p>
+        </div>
+
+        <div class="rounded-lg border border-border-strong bg-accent-soft px-4 py-3 text-sm">
+          <p class="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+            Recorded Platform Demo
+          </p>
+          <p class="mt-1 text-ink">
+            Video walkthrough for Flows A, B, and C is scheduled in L-06.
+          </p>
+          <a
+            href={`${repoUrl}/blob/main/docs/capstone/demo-localnet.md`}
+            rel="noopener noreferrer"
+            class="mt-1.5 inline-block font-medium text-accent underline underline-offset-4 hover:text-accent-dark"
+          >
+            Read the recorded localnet demo transcript
+          </a>
+        </div>
+      </div>
+
+      <div class="mt-10 grid gap-6 lg:grid-cols-3">
+        {demoFlows.map((flow) => (
+          <article class="flex flex-col rounded-xl border border-border bg-surface-subtle p-6">
+            <p class="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+              {flow.id}
+            </p>
+            <h3 class="mt-2 text-lg font-semibold text-ink">{flow.title}</h3>
+            <p class="mt-3 text-sm leading-relaxed text-ink-muted">{flow.summary}</p>
+            <pre class="mt-5 flex-1 overflow-x-auto rounded-lg bg-surface-code p-4 font-mono text-xs leading-relaxed text-slate-100"><code>{flow.snippet}</code></pre>
+            <p class="mt-4 border-t border-border pt-3 text-xs font-medium text-ink-subtle">
+              Result: {flow.outcome}
+            </p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Developer & Docs Links -->
+  <section id="docs" aria-labelledby="docs-heading" class="bg-surface-subtle">
+    <div class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+      <div class="max-w-2xl">
+        <p class="font-mono text-xs font-semibold uppercase tracking-widest text-accent">
+          Developers &amp; Documentation
+        </p>
+        <h2 id="docs-heading" class="mt-3 text-3xl font-semibold tracking-tight text-ink">
+          Contracts, SDKs, MCP server, and architecture records
+        </h2>
+        <p class="mt-4 text-base leading-relaxed text-ink-muted">
+          Every API surface is contract-first with generated clients, runnable tests, and explicit
+          architecture decision records in the public repository.
+        </p>
+      </div>
+
+      <div class="mt-10 grid gap-6 sm:grid-cols-2">
+        {docLinks.map((group) => (
+          <article class="rounded-xl border border-border bg-surface p-6">
+            <p class="font-mono text-xs font-semibold uppercase tracking-wider text-accent">
+              {group.category}
+            </p>
+            <h3 class="mt-2 text-lg font-semibold text-ink">{group.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-ink-muted">{group.description}</p>
+            <ul class="mt-5 space-y-2 border-t border-border pt-4 text-sm">
+              {group.links.map((link) => (
+                <li>
+                  <a
+                    href={link.href}
+                    rel="noopener noreferrer"
+                    class="font-medium text-accent underline decoration-border-strong underline-offset-4 transition-colors hover:text-accent-dark hover:decoration-accent"
+                  >
+                    {link.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+</BaseLayout>

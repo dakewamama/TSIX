@@ -1,0 +1,165 @@
+name: release-sdks-mcp
+
+# Publishes @tsix/sdk, @tsix/mcp-server (npm) and tsix (PyPI) from release-please
+# GitHub Releases using OIDC trusted publishing (no long-lived registry tokens).
+on:
+  release:
+    types: [published, prereleased]
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Package to build and publish
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - sdk-ts
+          - mcp-server
+          - sdk-python
+      dry_run:
+        description: Pack artifacts without uploading to npm or PyPI
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: release-sdks-mcp-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-sdk-ts:
+    if: >-
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'sdk-ts-v')) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.package == 'all' || inputs.package == 'sdk-ts'))
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tsix/sdk run lint
+      - run: pnpm --filter @tsix/sdk run build
+      - run: pnpm --filter @tsix/sdk run test
+      - name: Resolve version and npm dist-tag
+        id: meta
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./sdks/ts/package.json').version")"
+          if [[ "$VERSION" == *-* ]]; then
+            DIST_TAG="next"
+          else
+            DIST_TAG="latest"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+      - name: Pack @tsix/sdk tarball (dry run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts/sdk-ts
+          pnpm --filter @tsix/sdk pack --pack-destination "$PWD/dist-artifacts/sdk-ts"
+          ls -la dist-artifacts/sdk-ts
+      - name: Publish @tsix/sdk to npm
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+        shell: bash
+        run: >-
+          pnpm --filter @tsix/sdk publish
+          --provenance
+          --access public
+          --no-git-checks
+          --tag "${{ steps.meta.outputs.dist_tag }}"
+
+  publish-mcp-server:
+    if: >-
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'mcp-server-v')) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.package == 'all' || inputs.package == 'mcp-server'))
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tsix/sdk run build
+      - run: pnpm --filter @tsix/mcp-server run lint
+      - run: pnpm --filter @tsix/mcp-server run test
+      - name: Resolve version and npm dist-tag
+        id: meta
+        shell: bash
+        run: |
+          VERSION="$(node -p "require('./apps/mcp-server/package.json').version")"
+          if [[ "$VERSION" == *-* ]]; then
+            DIST_TAG="next"
+          else
+            DIST_TAG="latest"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$DIST_TAG" >> "$GITHUB_OUTPUT"
+      - name: Pack @tsix/mcp-server tarball (dry run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts/mcp-server
+          pnpm --filter @tsix/mcp-server pack --pack-destination "$PWD/dist-artifacts/mcp-server"
+          ls -la dist-artifacts/mcp-server
+      - name: Publish @tsix/mcp-server to npm
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+        shell: bash
+        run: >-
+          pnpm --filter @tsix/mcp-server publish
+          --provenance
+          --access public
+          --no-git-checks
+          --tag "${{ steps.meta.outputs.dist_tag }}"
+
+  publish-sdk-python:
+    if: >-
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'sdk-python-v')) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.package == 'all' || inputs.package == 'sdk-python'))
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.6"
+      - run: uv sync --all-packages --locked
+      - run: uv run --all-packages pytest sdks/python
+      - name: Build tsix sdist and wheel
+        shell: bash
+        run: |
+          uv build --package tsix --out-dir dist-artifacts/sdk-python
+          ls -la dist-artifacts/sdk-python
+      - name: Dry run summary
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        shell: bash
+        run: |
+          echo "Dry run enabled; skipping PyPI upload."
+          ls -la dist-artifacts/sdk-python
+      - name: Publish tsix to PyPI
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist-artifacts/sdk-python

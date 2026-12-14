@@ -16,9 +16,11 @@ export function createPaymentIntent<ThrowOnError extends boolean = false>(
   options: CreateOptions<ThrowOnError>,
 ) {
   const headers = options.headers ?? {};
-  const key = Object.entries(headers).find(
+  const keys = Object.entries(headers).filter(
     ([name, value]) => name.toLowerCase() === "idempotency-key" && typeof value === "string",
-  )?.[1];
+  );
+  if (keys.length > 1) throw new TypeError("multiple Idempotency-Key headers");
+  const key = keys[0]?.[1];
   return sendPaymentIntent<ThrowOnError>({
     ...options,
     headers: {

@@ -3,7 +3,7 @@ mod delivery;
 mod helius;
 mod queue;
 
-use std::{env, io};
+use std::{collections::HashSet, env, io, sync::Arc};
 
 use axum::{
     extract::{Request, State},
@@ -24,6 +24,7 @@ use queue::Queue;
 struct IndexerState {
     network: Network,
     queue: Option<Queue>,
+    watched_accounts: Arc<HashSet<String>>,
 }
 
 async fn authorize(
@@ -44,8 +45,9 @@ async fn ingest(
     State(state): State<IndexerState>,
     Json(batch): Json<Vec<Transaction>>,
 ) -> Result<Json<Vec<ChainEvent>>, (StatusCode, &'static str)> {
-    let events = helius::decode(&batch, state.network)
-        .map_err(|reason| (StatusCode::UNPROCESSABLE_ENTITY, reason))?;
+    let events =
+        helius::decode_with_policy_accounts(&batch, state.network, &state.watched_accounts)
+            .map_err(|reason| (StatusCode::UNPROCESSABLE_ENTITY, reason))?;
     if let Some(queue) = state.queue {
         queue.stage(&events).await.map_err(|_| {
             (
@@ -80,9 +82,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Err(env::VarError::NotPresent) => None,
         _ => return Err(io::Error::other("invalid CHAIN_INDEXER_WEBHOOK_AUTHORIZATION").into()),
     };
+    let watched_accounts = match env::var("CHAIN_INDEXER_SWIG_POLICY_ACCOUNTS") {
+        Ok(raw) => helius::parse_watched_accounts(&raw).map_err(io::Error::other)?,
+        Err(env::VarError::NotPresent) => HashSet::new(),
+        Err(_) => {
+            return Err(io::Error::other("invalid CHAIN_INDEXER_SWIG_POLICY_ACCOUNTS").into())
+        }
+    };
+    let mut watched_list: Vec<String> = watched_accounts.iter().cloned().collect();
+    watched_list.sort_unstable();
     let listener = TcpListener::bind(&addr).await?;
-    let queue = delivery::start(network).await?;
+    let queue = delivery::start(network, watched_list).await?;
     eprintln!("chain-indexer listening on {}", listener.local_addr()?);
-    axum::serve(listener, app(IndexerState { network, queue }, auth)).await?;
+    axum::serve(
+        listener,
+        app(
+            IndexerState {
+                network,
+                queue,
+                watched_accounts: Arc::new(watched_accounts),
+            },
+            auth,
+        ),
+    )
+    .await?;
     Ok(())
 }

@@ -179,6 +179,10 @@ impl Queue {
              CROSS JOIN unnest($4::text[]) AS targets(consumer)
              CROSS JOIN unnest($5::text[]) AS statuses(commitment)
              WHERE network = $1 AND signature = $2 AND slot = $3
+               AND (
+                   body::json->>'type' <> 'policy_account_changed'
+                   OR (consumer = 'agent-control' AND commitment = 'finalized')
+               )
              ON CONFLICT DO NOTHING",
         )
         .bind(self.network)

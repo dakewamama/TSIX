@@ -98,7 +98,9 @@ impl World {
         (receipts, balances)
     }
 
-    fn step(&mut self, rng: &mut Rng) -> bool {
+    /// Runs one random operation. Returns whether a payment succeeded, or
+    /// `None` when the operation was not a payment.
+    fn step(&mut self, rng: &mut Rng) -> Option<bool> {
         match rng.below(10) {
             0..=2 => {
                 let owner = rng.pick(&self.owners).insecure_clone();
@@ -108,14 +110,14 @@ impl World {
                     rng.pick(&self.agents).pubkey()
                 };
                 let _ = self.fx.register(&owner, agent);
-                false
+                None
             }
             3 => {
                 let account = *rng.pick(&self.accounts.values().copied().collect::<Vec<_>>());
                 if rng.chance(50) {
                     self.fx.freeze(account);
                 }
-                false
+                None
             }
             _ => {
                 let p = self.random_payment(rng);
@@ -136,8 +138,7 @@ impl World {
                     1 => vec![&agent],
                     _ => vec![&owner, &agent],
                 };
-                self.check_payment(&p, &signers);
-                true
+                Some(self.check_payment(&p, &signers))
             }
         }
     }
@@ -180,7 +181,7 @@ impl World {
         }
     }
 
-    fn check_payment(&mut self, p: &Payment, signers: &[&Keypair]) {
+    fn check_payment(&mut self, p: &Payment, signers: &[&Keypair]) -> bool {
         let (receipts_before, balances_before) = self.snapshot();
         let result = self.fx.pay(p, signers);
         let (receipts_after, balances_after) = self.snapshot();
@@ -199,7 +200,7 @@ impl World {
                 balances_before, balances_after,
                 "failed transaction moved tokens"
             );
-            return;
+            return false;
         }
 
         assert_eq!(
@@ -227,6 +228,7 @@ impl World {
                 );
             }
         }
+        true
     }
 }
 
@@ -241,15 +243,25 @@ fn env_or(name: &str, default: u64) -> u64 {
 fn req_18_no_receipt_without_matching_transfer() {
     let seeds = env_or("TSIX_FUZZ_SEEDS", 8);
     let steps = env_or("TSIX_FUZZ_STEPS", 150);
-    let mut payments = 0;
+    let (mut completed, mut refused) = (0, 0);
     for seed in 1..=seeds {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
         let mut world = World::new();
         for _ in 0..steps {
-            if world.step(&mut rng) {
-                payments += 1;
+            match world.step(&mut rng) {
+                Some(true) => completed += 1,
+                Some(false) => refused += 1,
+                None => {}
             }
         }
     }
-    assert!(payments > 0);
+    println!("REQ-18 fuzz: {completed} completed, {refused} refused payments");
+    assert!(
+        completed > 0,
+        "no payment succeeded, so the receipt check never ran"
+    );
+    assert!(
+        refused > 0,
+        "no payment was refused, so the rollback check never ran"
+    );
 }

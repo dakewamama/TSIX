@@ -17,7 +17,7 @@ def parse_base_units(value: str | int) -> int:
         if value < 0:
             raise ValueError("amount must not be negative")
         return value
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
         return int(value)
     raise TypeError("amount must be an int or a decimal digit string")
 

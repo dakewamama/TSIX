@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 import httpx
+import pytest
 from attrs import NOTHING, fields
 
 from tsix import sign_agent_request
@@ -21,7 +22,7 @@ from tsix._generated.payments import Client as PaymentsClient
 from tsix._generated.payments import AuthenticatedClient as MerchantClient
 from tsix._generated.payments.api.health import get_health, get_readiness
 from tsix._generated.payments.api.payment_intents import create_payment_intent, get_payment_intent
-from tsix._generated.payments.models import CreatePaymentIntent, PaymentIntent
+from tsix._generated.payments.models import CreatePaymentIntent, PaymentIntent, PaymentIntentResponse
 from tsix.payments import create_payment_intent as create_intent
 from tsix.payments import create_payment_intent_async
 
@@ -203,3 +204,53 @@ def test_payment_sdk_generates_keys_and_preserves_explicit_retries() -> None:
     assert UUID(seen[0][0]).version == UUID(seen[1][0]).version == 4
     assert seen[0][0] != seen[1][0]
     assert seen[2] == seen[0]
+
+
+def test_payment_sdk_retries_with_identical_bytes_after_response_timeout() -> None:
+    example = Path(__file__).resolve().parents[3] / "contracts/events/examples/payment-intent.json"
+    intent = json.loads(example.read_text(encoding="utf-8"))["data"]
+    key = intent["idempotency_key"]
+    payload = {
+        field: intent[field] for field in ("amount", "asset", "network", "destination", "expires_at")
+    }
+    body = CreatePaymentIntent.from_dict(payload)
+    requests: list[bytes] = []
+
+    def send(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/v1/payment_intents"
+        assert request.headers["Authorization"] == "Bearer fixture-merchant"
+        assert request.headers.get_list("Idempotency-Key") == [key]
+        requests.append(request.content)
+        if len(requests) == 1:
+            raise httpx.ReadTimeout("create response was lost", request=request)
+        return httpx.Response(201, json={"intent": intent, "status": "requires_payment"})
+
+    with MerchantClient(
+        base_url="https://payments.example",
+        token="fixture-merchant",
+        httpx_args={"transport": httpx.MockTransport(send)},
+    ) as client, pytest.raises(httpx.ReadTimeout):
+        create_intent(client=client, body=body, idempotency_key=key)
+
+    async def retry() -> None:
+        async with MerchantClient(
+            base_url="https://payments.example",
+            token="fixture-merchant",
+            httpx_args={"transport": httpx.MockTransport(send)},
+        ) as client:
+            result = await create_payment_intent_async(client=client, body=body, idempotency_key=key)
+        assert result.status_code == HTTPStatus.CREATED
+        assert isinstance(result.parsed, PaymentIntentResponse)
+        assert result.parsed.status == "requires_payment"
+        assert result.parsed.intent.intent_id == intent["intent_id"]
+        assert result.parsed.intent.amount == intent["amount"]
+        assert result.parsed.intent.asset == intent["asset"]
+        assert result.parsed.intent.idempotency_key == key
+
+    asyncio.run(retry())
+    first, second = requests
+    assert first == second
+    wire = json.loads(first)
+    assert datetime.fromisoformat(wire["expires_at"]) == datetime.fromisoformat(payload["expires_at"])
+    assert {**wire, "expires_at": payload["expires_at"]} == payload

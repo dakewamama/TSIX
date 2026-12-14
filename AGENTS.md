@@ -42,15 +42,18 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 
 | Task | Does |
 |---|---|
-| `mise run setup` | Install toolchains and dependencies, install git hooks (`git config core.hooksPath .claude/hooks/git`) |
+| `mise run setup` | Check the external toolchains (Anchor, Solana), install dependencies, install git hooks (`git config core.hooksPath .claude/hooks/git`). Run `mise install` first for the pinned toolchains |
 | `mise run lint` / `mise run fmt` | Lint or format every package |
 | `mise run test` | All tests |
+| `mise run test:rust` / `test:go` / `test:ts` / `test:python` / `test:scripts` | Tests for one language or for `tools/scripts` |
+| `mise run audit:verify` | Verify the Agent Control audit chain for one organization |
 | `mise run build:program` / `mise run test:program` | Anchor build / LiteSVM tests |
 | `mise run fuzz` | REQ-18 fuzz invariant |
 | `mise run e2e:localnet` / `mise run demo` | Program plus CLI end to end on a throwaway validator (no wallet; on Windows run inside WSL) / same, recording `docs/capstone/demo-localnet.md` |
 | `mise run gen` / `mise run gen:check` | Regenerate clients from contracts and IDLs / fail on drift |
 | `mise run build:clients` | Compile the generated TS clients that apps import |
 | `mise run deploy:devnet` / `deploy:localnet` | Human only: provision, build, deploy and record the capstone program |
+| `mise run deploy:settlement -- --fee-bps <n>` | Human only: deploy and initialize the `tsix_payments` settlement program (`docs/runbooks/settlement-devnet.md`) |
 | `mise run dev` / `mise run dev:down` | Start / stop the local Compose stack |
 | `mise run agents:check` | Check that AGENTS.md and CLAUDE.md have not drifted |
 
@@ -81,7 +84,7 @@ Toolchains are pinned in `mise.toml`. Always go through mise tasks.
 **Secrets and networks**
 - Never read, print or commit `.env*`, keypair files, `id.json` or `~/.config/solana/**`. Never log secrets, private keys or PII.
 - Never touch mainnet. Devnet and localnet only.
-- Never run deploys (`mise run deploy:*`, `tools/scripts/devnet.mjs`) or read `.keys/`. A human runs them with their own wallet (`docs/runbooks/capstone-devnet.md`).
+- Never run deploys (`mise run deploy:*`, `tools/scripts/devnet.mjs`, `tools/scripts/settlement-devnet.mjs`) or read `.keys/`. A human runs them with their own wallet (`docs/runbooks/capstone-devnet.md`).
 
 **Dependencies and design**
 - A new dependency, service or external tool needs an ADR (`new-adr` skill) and the user's approval before installing.

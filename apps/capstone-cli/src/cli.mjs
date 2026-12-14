@@ -2,11 +2,14 @@
 // Capstone client (CP-09). Registers an agent and runs an owner-and-agent
 // co-signed payment with a preview, signature check and receipt verification.
 //
-//   tsix-capstone register --owner <keypair.json> --agent <address>
+//   tsix-capstone register --owner <keypair.json> --agent <address> [--force]
 //   tsix-capstone pay --owner <keypair.json> --agent <keypair.json> --merchant <address>
 //       --mint <address> --source <address> --destination <address> --amount <base units>
 //       [--payment-id <32 hex>] [--expires-in <seconds>]
 //   Common: [--url localnet|devnet|<http url>] [--yes]
+//
+// `--force` sends registration even when the agent is already registered, so a
+// test can reach the program's AgentAlreadyRegistered refusal.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
@@ -85,7 +88,7 @@ async function register(opts) {
   const unsigned = await buildRegistration({ owner, agent, lifetime });
   const preview = previewTransaction(unsigned);
   const existing = await fetchMaybeAgentRegistration(rpc, preview.registration, { commitment: "confirmed" });
-  if (existing.exists) {
+  if (existing.exists && !opts.force) {
     console.log(`Agent ${agent} is already registered at ${preview.registration}`);
     console.log(`Organization identifier for the agent: ${owner.address}`);
     return;
@@ -167,6 +170,7 @@ const { positionals, values } = parseArgs({
     "expires-in": { type: "string" },
     url: { type: "string" },
     yes: { type: "boolean", default: false },
+    force: { type: "boolean", default: false },
   },
 });
 

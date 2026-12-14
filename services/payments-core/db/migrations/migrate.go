@@ -22,15 +22,30 @@ var files embed.FS
 
 const minimumRuntimeVersion = 4
 
-func PrepareRuntime(ctx context.Context, pool *pgxpool.Pool, allowMigrations bool) error {
+// WorkerVersion is the schema the job worker needs: the outbox relay, webhook
+// deliveries and their sweeper. The API routes keep minimumRuntimeVersion and
+// answer 501 for features whose tables are absent.
+const WorkerVersion = 10
+
+// Version returns the applied schema version and dirty flag, or 0 for a
+// database without Payments Core migrations.
+func Version(ctx context.Context, pool *pgxpool.Pool) (int64, bool, error) {
 	var version int64
 	var dirty bool
 	err := pool.QueryRow(ctx, "SELECT version, dirty FROM public.payments_schema_migrations").Scan(&version, &dirty)
 	if err != nil {
 		var dbErr *pgconn.PgError
 		if !errors.Is(err, corepgx.ErrNoRows) && (!errors.As(err, &dbErr) || dbErr.Code != "42P01") {
-			return fmt.Errorf("read Payments Core schema version: %w", err)
+			return 0, false, fmt.Errorf("read Payments Core schema version: %w", err)
 		}
+	}
+	return version, dirty, nil
+}
+
+func PrepareRuntime(ctx context.Context, pool *pgxpool.Pool, allowMigrations bool) error {
+	version, dirty, err := Version(ctx, pool)
+	if err != nil {
+		return err
 	}
 	if dirty {
 		return errors.New("Payments Core schema has an incomplete migration")

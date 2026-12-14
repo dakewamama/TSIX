@@ -8,22 +8,44 @@ export const CLUSTERS = {
 export const DECIMALS = 6;
 export const FUND_TOKENS = 100n;
 
-/** Resolves a cluster name or URL and refuses anything that could be mainnet. */
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]", "localhost"]);
+
+/** True only when the hostname is exactly a loopback name; `localhost.evil.example` is not. */
+export function isLoopbackUrl(url) {
+  const parsed = URL.parse(url);
+  return Boolean(parsed) && /^https?:$/.test(parsed.protocol) && LOOPBACK_HOSTS.has(parsed.hostname);
+}
+
+/**
+ * Resolves a cluster name or URL and refuses anything that could be mainnet. A custom URL is
+ * localnet only when its hostname is exactly loopback, devnet only when its hostname names devnet
+ * (callers then ask for the typed confirmation), and refused otherwise.
+ */
 export function resolveCluster(value = "devnet") {
   const url = CLUSTERS[value] ?? value;
-  if (!/^https?:\/\//.test(url)) throw new Error(`unknown cluster "${value}" (use devnet, localnet or an http URL)`);
+  const parsed = /^https?:\/\//.test(url) ? URL.parse(url) : null;
+  if (!parsed) throw new Error(`unknown cluster "${value}" (use devnet, localnet or an http URL)`);
   if (/mainnet|mainnet-beta/i.test(url)) throw new Error("mainnet is not allowed (AGENTS.md)");
-  const name = CLUSTERS[value] ? value : /127\.0\.0\.1|localhost/.test(url) ? "localnet" : "devnet";
-  if (name === "devnet" && !/devnet/i.test(url)) {
-    throw new Error(`refusing ${url}: custom URLs must be localhost or contain "devnet"`);
+  if (CLUSTERS[value]) return { name: value, url };
+  if (isLoopbackUrl(url)) return { name: "localnet", url };
+  if (!/devnet/i.test(parsed.hostname)) {
+    throw new Error(`refusing ${url}: custom URLs must have a loopback host (127.0.0.1, [::1], localhost) or a devnet host`);
   }
-  return { name, url };
+  return { name: "devnet", url };
 }
 
 /** Base units still to mint so the source holds at least FUND_TOKENS whole tokens. */
 export function fundingShortfall(balance, decimals = DECIMALS, target = FUND_TOKENS) {
   const want = target * 10n ** BigInt(decimals);
   return balance >= want ? 0n : want - balance;
+}
+
+/** Exact whole-token decimal string for base units, as `spl-token mint` expects. */
+export function formatTokenAmount(units, decimals = DECIMALS) {
+  if (typeof units !== "bigint" || units < 0n) throw new TypeError("units must be a non-negative bigint");
+  const scale = 10n ** BigInt(decimals);
+  const fraction = (units % scale).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return fraction ? `${units / scale}.${fraction}` : `${units / scale}`;
 }
 
 /** Rewrites the `mint = "..."` line and keeps the explanatory header. */

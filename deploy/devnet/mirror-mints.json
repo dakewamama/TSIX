@@ -1,0 +1,33 @@
+{
+  "cluster": "devnet",
+  "updatedAt": "2026-12-09T14:02:54.409Z",
+  "owner": "8jKT7SNagJ84SbMA9e2VFzruG6kw6EXTh58HZomhzWRf",
+  "sourceRpc": "https://api.mainnet-beta.solana.com",
+  "mints": {
+    "USDT": {
+      "address": "9hCaN7b1U6DzVosLFVd94PxDyyDGRRs3ZEHcZq4jamZK",
+      "source": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "programId": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+      "decimals": 6,
+      "extensions": [],
+      "sourceChecked": true
+    },
+    "USDG": {
+      "address": "CJ8iji2oDGxKyGEtC6i4J3zDXVKQGidPJQQ1KwDowXX9",
+      "source": "2u1tszSeqZ3qBWF3uNGPFc8TzMk2tdiwknnRMWGWjGWH",
+      "programId": "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+      "decimals": 6,
+      "extensions": [
+        "mintCloseAuthority",
+        "permanentDelegate",
+        "transferFeeConfig",
+        "confidentialTransferMint",
+        "confidentialTransferFeeConfig",
+        "transferHook",
+        "metadataPointer",
+        "tokenMetadata"
+      ],
+      "sourceChecked": true
+    }
+  }
+}

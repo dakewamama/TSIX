@@ -1,0 +1,338 @@
+{
+  "source": "@swig-wallet/kit 3.0.0 and @swig-wallet/coder 3.0.0 (Apache-2.0), generated off devnet",
+  "swig_program": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+  "swig_account": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+  "wallet_address": "61XWFyNjK2vYPMh9TkJd5zU6r9nnSiAEXMK4nWPfR77f",
+  "cases": [
+    {
+      "name": "create_v1",
+      "input": {
+        "kind": "create_v1",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "id": "0909090909090909090909090909090909090909090909090909090909090909",
+        "authority": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J"
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2W8pm3JijgRgHVvMUoDnRsaus3Mu4SyBJQRLpmQq2XPJ",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "BYHQ6FwhrCARe7zgXnn8VBC6xEEzX94tuQpBcuhjeNSq",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "is_signer": false,
+            "is_writable": false
+          }
+        ],
+        "data": "AAABACAA/v8JCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCfc2pG8n94NfSJ2636XzBSjOYi2V9ddH7uQkh9UKIDjRBwAAAAgAAAA="
+      }
+    },
+    {
+      "name": "add_authority_token_limit",
+      "input": {
+        "kind": "add_authority_v1",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "acting_authority": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+        "acting_role_id": 0,
+        "new_authority": "H1TsbXsnHjxJ6AJbetXMCm9mpLJsQz5zotz1BUYK1q5",
+        "actions": [
+          {
+            "kind": "token_limit",
+            "mint": "So11111111111111111111111111111111111111112",
+            "amount": "100000000"
+          },
+          {
+            "kind": "program",
+            "program_id": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          }
+        ]
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+            "is_signer": true,
+            "is_writable": false
+          }
+        ],
+        "data": "AQAgAFgAAQACAAAAAAAAAAQZ0RsCnkmTHaMTBrczR544zY1q2ZujRVve97Hv5OQEBQAoADAAAAAGm4hX/quBhPtof2NGGMA12sQ53BrrO1WYoPAAAAAAAQDh9QUAAAAAAwAgAFgAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQM="
+      }
+    },
+    {
+      "name": "add_authority_recurring",
+      "input": {
+        "kind": "add_authority_v1",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "acting_authority": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+        "acting_role_id": 0,
+        "new_authority": "H1TsbXsnHjxJ6AJbetXMCm9mpLJsQz5zotz1BUYK1q5",
+        "actions": [
+          {
+            "kind": "token_recurring_limit",
+            "mint": "So11111111111111111111111111111111111111112",
+            "window": "8",
+            "recurring_amount": "50000000"
+          },
+          {
+            "kind": "program",
+            "program_id": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          }
+        ]
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+            "is_signer": true,
+            "is_writable": false
+          }
+        ],
+        "data": "AQAgAHAAAQACAAAAAAAAAAQZ0RsCnkmTHaMTBrczR544zY1q2ZujRVve97Hv5OQEBgBAAEgAAAAGm4hX/quBhPtof2NGGMA12sQ53BrrO1WYoPAAAAAAAQgAAAAAAAAAgPD6AgAAAACA8PoCAAAAAAAAAAAAAAAAAwAgAHAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQM="
+      }
+    },
+    {
+      "name": "add_authority_destination",
+      "input": {
+        "kind": "add_authority_v1",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "acting_authority": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+        "acting_role_id": 0,
+        "new_authority": "H1TsbXsnHjxJ6AJbetXMCm9mpLJsQz5zotz1BUYK1q5",
+        "actions": [
+          {
+            "kind": "token_destination_limit",
+            "mint": "So11111111111111111111111111111111111111112",
+            "destination": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "amount": "100000000"
+          },
+          {
+            "kind": "program",
+            "program_id": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+          }
+        ]
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+            "is_signer": true,
+            "is_writable": false
+          }
+        ],
+        "data": "AQAgAHgAAQACAAAAAAAAAAQZ0RsCnkmTHaMTBrczR544zY1q2ZujRVve97Hv5OQEEgBIAFAAAAAGm4hX/quBhPtof2NGGMA12sQ53BrrO1WYoPAAAAAAAQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpAOH1BQAAAAADACAAeAAAAAbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpAw=="
+      }
+    },
+    {
+      "name": "remove_authority",
+      "input": {
+        "kind": "remove_authority_v1",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "acting_authority": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+        "acting_role_id": 0,
+        "role_to_remove": 2
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "11111111111111111111111111111111",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "4rdy2ZRyJoas1B574qvdsCzCJcAAgK3xnMiZowH5fufR",
+            "is_signer": true,
+            "is_writable": false
+          }
+        ],
+        "data": "AgABAAAAAAAAAAAAAgAAAAM="
+      }
+    },
+    {
+      "name": "create_session",
+      "input": {
+        "kind": "create_session_v1",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "payer": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+        "acting_authority": "Eqxa9bNSyctgf3bmMBBJbEVjMmbVc6GFJ3WLo1NYMoX3",
+        "role_id": 4,
+        "session_key": "3MVBkayxvhGEVTfqFEqtPGKVFRkAHFqM8xV6Saj1Tmbv",
+        "duration": "8"
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "He22apA5HwSjcguhdptPzLqinrg1FpN4KZ8NEKd9K99J",
+            "is_signer": true,
+            "is_writable": true
+          },
+          {
+            "pubkey": "Eqxa9bNSyctgf3bmMBBJbEVjMmbVc6GFJ3WLo1NYMoX3",
+            "is_signer": true,
+            "is_writable": false
+          }
+        ],
+        "data": "BQAAAAQAAAAIAAAAAAAAACL22/1RZbT5HaDRZM2sgkcDeT+fEbJD3kvBBj6g4KQpAg=="
+      }
+    },
+    {
+      "name": "sign_v2",
+      "input": {
+        "kind": "sign_v2",
+        "swig": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+        "wallet": "61XWFyNjK2vYPMh9TkJd5zU6r9nnSiAEXMK4nWPfR77f",
+        "authority": "J2psvdPzEHC99SBUmn48Gwx9YB3hPjDpaVkD2VCF6UZw",
+        "role_id": 2,
+        "inner": [
+          {
+            "program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "accounts": [
+              {
+                "pubkey": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+                "is_signer": false,
+                "is_writable": true
+              },
+              {
+                "pubkey": "So11111111111111111111111111111111111111112",
+                "is_signer": false,
+                "is_writable": false
+              },
+              {
+                "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                "is_signer": false,
+                "is_writable": true
+              },
+              {
+                "pubkey": "61XWFyNjK2vYPMh9TkJd5zU6r9nnSiAEXMK4nWPfR77f",
+                "is_signer": false,
+                "is_writable": false
+              }
+            ],
+            "data": "DIAdLAQAAAAABg=="
+          }
+        ]
+      },
+      "expected": {
+        "program_id": "swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB",
+        "accounts": [
+          {
+            "pubkey": "2R9dXnRnnmhv56EFQoQ2W8tT7TD3NbatexdKsVePeqfM",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "61XWFyNjK2vYPMh9TkJd5zU6r9nnSiAEXMK4nWPfR77f",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "J2psvdPzEHC99SBUmn48Gwx9YB3hPjDpaVkD2VCF6UZw",
+            "is_signer": true,
+            "is_writable": false
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+            "is_signer": false,
+            "is_writable": true
+          },
+          {
+            "pubkey": "So11111111111111111111111111111111111111112",
+            "is_signer": false,
+            "is_writable": false
+          },
+          {
+            "pubkey": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+            "is_signer": false,
+            "is_writable": true
+          }
+        ],
+        "data": "CwATAAIAAAABAwQEBQYBCgAMgB0sBAAAAAAGAg=="
+      }
+    }
+  ]
+}

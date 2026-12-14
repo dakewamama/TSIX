@@ -13,11 +13,17 @@ import (
 	"syscall"
 	"time"
 
+	paymentsdb "github.com/dakewamama/TSIX/services/payments-core/internal/gen/sqlc"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/idempotency"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/merchants"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/ratelimit"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/settlement"
+	"github.com/dakewamama/TSIX/services/payments-core/internal/telemetry"
 	"github.com/dakewamama/TSIX/services/payments-core/internal/webhooks"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 )
 
 func main() {
@@ -56,9 +62,34 @@ func run(ctx context.Context, args []string) error {
 	if !merchants.ValidMode(mode) {
 		return errors.New("PAYMENTS_CORE_KEY_MODE must be test or live")
 	}
+	if settlementPath, configured := os.LookupEnv("PAYMENTS_CORE_SETTLEMENT_CONFIG"); configured && settlementPath != "" {
+		cfg, err := settlement.LoadConfig(settlementPath)
+		if err != nil {
+			return fmt.Errorf("load settlement config: %w", err)
+		}
+		slog.Info("settlement direct rail configured", "cluster", cfg.Cluster, "program_id", cfg.ProgramID, "fee_bps", cfg.FeeBps)
+	}
 	var keys merchants.Keys
 	var retries runPaymentOnce
+	var intentStore paymentIntents
+	var jobs *river.Client[pgx.Tx]
 	if db != nil {
+		var box *webhooks.SecretBox
+		if encoded, configured := os.LookupEnv("PAYMENTS_CORE_WEBHOOK_ENCRYPTION_KEY"); configured {
+			var err error
+			if box, err = webhooks.NewSecretBox(encoded); err != nil {
+				return err
+			}
+		}
+		var err error
+		jobs, err = newJobClient(db, box)
+		if err != nil {
+			return fmt.Errorf("configure jobs: %w", err)
+		}
+		intentStore = paymentIntents{get: paymentsdb.New(db).GetStoredPaymentIntent, jobs: jobs, db: db}
+		if box != nil {
+			intentStore.webhooks = webhooks.NewEndpoints(box, net.DefaultResolver)
+		}
 		keys = merchants.NewKeys(db)
 		store := idempotency.NewStore(db)
 		retries = store.Run
@@ -74,8 +105,25 @@ func run(ctx context.Context, args []string) error {
 		}()
 	}
 
+	rateConfig, err := rateLimitConfigFromEnv()
+	if err != nil {
+		return err
+	}
+	tracerProvider, shutdownTracing, err := telemetry.Setup(ctx)
+	if err != nil {
+		return fmt.Errorf("tracing startup failed: %w", err)
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracing(flush); err != nil {
+			slog.Warn("could not flush traces", "err", err)
+		}
+	}()
+
 	mux := chi.NewRouter()
-	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries)
+	mux.Use(telemetry.Middleware(tracerProvider))
+	registerPublicRoutes(mux, ping, mode, keys.Authorize, retries, intentStore, limitRequests(ratelimit.New(rateConfig, nil)))
 	if secret, configured := os.LookupEnv("PAYMENTS_CORE_CHAIN_EVENT_SECRET"); configured {
 		migrationMode := os.Getenv("PAYMENTS_CORE_MIGRATION_MODE")
 		if migrationMode != "" && migrationMode != "auto" && migrationMode != "external" {
@@ -88,6 +136,13 @@ func run(ctx context.Context, args []string) error {
 			return fmt.Errorf("chain event inbox startup failed: %w", err)
 		}
 		mux.Post("/internal/chain-events", inbox.ServeHTTP)
+	}
+	if jobs != nil {
+		stopJobs, err := startJobs(ctx, db, jobs)
+		if err != nil {
+			return err
+		}
+		defer stopJobs()
 	}
 
 	listener, err := net.Listen("tcp", addr)

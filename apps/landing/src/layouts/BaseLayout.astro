@@ -1,0 +1,104 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+}
+
+const { title, description } = Astro.props;
+const repoUrl = 'https://github.com/dakewamama/TSIX';
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#0f172a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TSIX" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+  </head>
+  <body class="flex min-h-screen flex-col bg-surface text-ink">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-surface focus:shadow-lg"
+    >
+      Skip to main content
+    </a>
+
+    <header class="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-sm">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">
+        <a href="/" class="inline-flex items-center gap-2.5 font-mono text-base font-semibold tracking-tight text-ink">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="22"
+            height="22"
+            fill="none"
+            class="shrink-0"
+          >
+            <rect width="24" height="24" rx="5" fill="#0f172a" />
+            <path d="M6 7.5h12v2.4h-4.8v8.6h-2.4V9.9H6V7.5Z" fill="#f8fafc" />
+          </svg>
+          <span>TSIX</span>
+        </a>
+
+        <nav aria-label="Primary" class="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm font-medium text-ink-muted">
+          <a href="#payments" class="transition-colors hover:text-ink">Payments</a>
+          <a href="#agent-controls" class="transition-colors hover:text-ink">Agent Controls</a>
+          <a href="#architecture" class="transition-colors hover:text-ink">Architecture</a>
+          <a href="#demo" class="transition-colors hover:text-ink">Demo</a>
+          <a href="#docs" class="transition-colors hover:text-ink">Docs</a>
+          <a
+            href={repoUrl}
+            rel="noopener noreferrer"
+            class="hidden rounded-md border border-border-strong px-3 py-1.5 font-mono text-xs font-medium text-ink transition-colors hover:bg-surface-subtle sm:inline-flex"
+          >
+            GitHub
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1">
+      <slot />
+    </main>
+
+    <footer class="border-t border-border bg-surface-subtle">
+      <div class="mx-auto max-w-6xl px-6 py-12">
+        <div class="flex flex-col justify-between gap-8 md:flex-row md:items-start">
+          <div class="max-w-md">
+            <p class="font-mono text-sm font-semibold tracking-tight text-ink">TSIX</p>
+            <p class="mt-2 text-sm leading-relaxed text-ink-muted">
+              B2B stablecoin payment infrastructure and on-chain AI agent spending controls on Solana.
+              Currently in active development on localnet and devnet; mainnet deployment is planned.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-x-8 gap-y-3 text-sm text-ink-muted">
+            <a href={`${repoUrl}/blob/main/docs/api-reference.md`} rel="noopener noreferrer" class="hover:text-ink">
+              API Reference
+            </a>
+            <a href={`${repoUrl}/blob/main/docs/architecture/system-design.md`} rel="noopener noreferrer" class="hover:text-ink">
+              System Design
+            </a>
+            <a href={`${repoUrl}/blob/main/docs/adr/README.md`} rel="noopener noreferrer" class="hover:text-ink">
+              ADRs
+            </a>
+            <a href={repoUrl} rel="noopener noreferrer" class="hover:text-ink">
+              GitHub Repository
+            </a>
+          </div>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -41,11 +41,21 @@ services:
       PAYMENTS_CORE_DATABASE_URL: "postgres://tsix:tsix-local-only@postgres:5432/payments"
       PAYMENTS_CORE_KEY_MODE:
       PAYMENTS_CORE_CHAIN_EVENT_SECRET:
+      PAYMENTS_CORE_RATE_LIMIT_PER_SECOND:
+      PAYMENTS_CORE_RATE_LIMIT_BURST:
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${PAYMENTS_CORE_OTLP_ENDPOINT:-}"
     ports:
       - "8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    profiles: ["tracing"]
+    ports:
+      - "16686:16686"
+      - "4318:4318"
 
   agent-control:
     build:

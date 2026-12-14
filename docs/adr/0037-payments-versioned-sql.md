@@ -12,7 +12,7 @@ ADR 0011 selects golang-migrate and sqlc. Payments Core previously applied the f
 
 ## Decision
 
-Embed the original paired migration in the Payments Core binary and run it with golang-migrate v4.19.1 and the pgx v5 driver. The original migration already tolerates an existing inbox. The runner records versions in `public.payments_schema_migrations`. Operators can run `payments-core migrate up`, and enabling the webhook inbox continues to apply pending migrations before serving.
+Embed the original paired migration in the Payments Core binary and run it with golang-migrate v4.19.1 and the pgx v5 driver. The original migration already tolerates an existing inbox. The runner records versions in `public.payments_schema_migrations`. Operators can run `payments-core migrate up`. In `auto` migration mode, enabling the webhook inbox applies pending migrations before serving only when the schema is below the binary's minimum runtime version. A clean schema at or above that version starts without running the migrator, so later migrations need `payments-core migrate up` ([schema release runbook](../runbooks/payments-core-schema.md)).
 
 Pin sqlc v1.30.0 for the repository's Go 1.25.4 toolchain. Generate typed pgx queries from the same migration files and the inbox SQL under `db/queries`. Run an independent SQL drift check in the Go CI job.
 

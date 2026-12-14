@@ -1,9 +1,32 @@
+mod approvals;
 mod audit;
+mod budget;
 mod chain_events;
+mod execution;
 mod identity;
+mod inspection;
+mod inspections;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "indexer deliveries feed the policy mirror with AC-04"
+    )
+)]
+mod policy_mirror;
 mod request_auth;
+mod simulation;
+#[allow(unused_imports)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "endpoints adopt the Swig adapter with AC-08 and AC-09"
+    )
+)]
+mod swig;
 
-use std::{env, io, path::Path};
+use std::{env, io, path::Path, sync::Arc};
 
 use axum::{
     http::{header, HeaderValue, StatusCode},
@@ -19,6 +42,11 @@ use utoipa::{
     Modify, OpenApi, ToSchema,
 };
 
+use budget::{AgentBudget, BudgetLimit};
+use inspections::{DeclaredPayment, InspectTransaction, InspectionDenial, TransactionInspection};
+
+/// About one minute of slots.
+const DEFAULT_POLICY_MAX_LAG_SLOTS: u64 = 150;
 use identity::{AgentIdentity, RegisterAgent};
 
 #[derive(Serialize, ToSchema)]
@@ -46,10 +74,12 @@ struct Health {
     security(),
     tags(
         (name = "health", description = "Service health"),
-        (name = "identity", description = "Organization and agent identity")
+        (name = "identity", description = "Organization and agent identity"),
+        (name = "budget", description = "Agent spending budgets"),
+        (name = "inspection", description = "Pre-signature transaction inspection")
     ),
-    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity),
-    components(schemas(Health, RegisterAgent, AgentIdentity)),
+    paths(health, openapi, identity::register_organization, identity::register_agent, identity::get_agent_identity, budget::get_agent_budget, inspections::inspect_transaction),
+    components(schemas(Health, RegisterAgent, AgentIdentity, AgentBudget, BudgetLimit, InspectTransaction, DeclaredPayment, TransactionInspection, InspectionDenial)),
     modifiers(&RegistrySecurity),
 )]
 struct Api;
@@ -94,11 +124,30 @@ async fn openapi() -> Result<([(header::HeaderName, &'static str); 1], String), 
     Ok(([(header::CONTENT_TYPE, "application/yaml")], spec))
 }
 
-fn app(db: PgPool, registry_token: Option<HeaderValue>) -> Router {
+fn app<P: budget::BudgetSource + inspections::PolicyLookup + simulation::Simulator>(
+    db: PgPool,
+    registry_token: Option<HeaderValue>,
+    policy_source: P,
+) -> Router {
+    let policy_source = Arc::new(policy_source);
     Router::new()
         .route("/healthz", get(health))
         .route("/openapi.yaml", get(openapi))
         .merge(identity::routes(registry_token))
+        .merge(budget::routes(db.clone(), policy_source.clone()))
+        .merge(inspections::routes(db.clone(), policy_source.clone()))
+        .merge(execution::routes(
+            db.clone(),
+            execution::PgExecutionStore::new(db.clone()),
+            policy_source,
+            execution::UnconfiguredSigner,
+            execution::UnconfiguredSubmitter,
+        ))
+        .merge(approvals::routes(
+            db.clone(),
+            approvals::PgApprovalStore::new(db.clone()),
+            None,
+        ))
         .with_state(db)
 }
 
@@ -123,6 +172,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
 
+    let budget_source = match env::var("AGENT_CONTROL_SOLANA_RPC_URL") {
+        Ok(url) => {
+            let url = policy_mirror::rpc_url(&url)?;
+            let bindings = budget::parse_bindings(
+                &env::var("AGENT_CONTROL_SWIG_BINDINGS").unwrap_or_default(),
+            )?;
+            let max_lag = match env::var("AGENT_CONTROL_POLICY_MAX_LAG_SLOTS") {
+                Ok(value) => value
+                    .parse::<u64>()
+                    .map_err(|_| io::Error::other("invalid AGENT_CONTROL_POLICY_MAX_LAG_SLOTS"))?,
+                Err(env::VarError::NotPresent) => DEFAULT_POLICY_MAX_LAG_SLOTS,
+                Err(_) => {
+                    return Err(
+                        io::Error::other("invalid AGENT_CONTROL_POLICY_MAX_LAG_SLOTS").into(),
+                    )
+                }
+            };
+            let allow_localnet = match env::var("AGENT_CONTROL_SOLANA_LOCALNET") {
+                Ok(value) if value == "true" => true,
+                Ok(value) if value == "false" => false,
+                Err(env::VarError::NotPresent) => false,
+                _ => return Err(io::Error::other("invalid AGENT_CONTROL_SOLANA_LOCALNET").into()),
+            };
+            let roles = bindings.iter().map(|b| (b.account, b.role)).collect();
+            let (source, cluster) =
+                policy_mirror::RpcPolicySource::connect(url, roles, allow_localnet).await?;
+            eprintln!("policy mirror reads Solana {cluster:?}");
+            Some(budget::MirrorBudget::new(source, &bindings, max_lag)?)
+        }
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => return Err(io::Error::other("invalid AGENT_CONTROL_SOLANA_RPC_URL").into()),
+    };
+
     let addr = env::var("AGENT_CONTROL_ADDR").unwrap_or_else(|_| "0.0.0.0:8081".into());
     let registry_token = match env::var("AGENT_CONTROL_REGISTRY_TOKEN") {
         Ok(token) if !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()) => {
@@ -143,7 +225,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(_) => return Err(io::Error::other("invalid Agent Control chain event secret").into()),
     };
     let inbox = chain_events::routes(db.clone(), chain_event_secret.as_deref())?;
-    axum::serve(listener, app(db, registry_token).merge(inbox)).await?;
+    axum::serve(
+        listener,
+        app(db, registry_token, budget_source).merge(inbox),
+    )
+    .await?;
     Ok(())
 }
 
@@ -162,7 +248,18 @@ mod tests {
     ) -> (SocketAddr, tokio::task::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async { axum::serve(listener, app(db, token)).await.unwrap() });
+        let server = tokio::spawn(async {
+            axum::serve(
+                listener,
+                app(
+                    db,
+                    token,
+                    None::<budget::MirrorBudget<policy_mirror::RpcPolicySource>>,
+                ),
+            )
+            .await
+            .unwrap()
+        });
         (addr, server)
     }
 
@@ -218,6 +315,34 @@ mod tests {
         assert!(headers.contains("\r\ncontent-type: application/yaml\r\n"));
         let contract = include_str!("../../../contracts/openapi/agent-control.v1.yaml");
         assert_eq!(body, contract.replace("\r\n", "\n"));
+    }
+
+    #[tokio::test]
+    async fn malformed_agent_registrations_return_bad_request() {
+        let db = PgPoolOptions::new()
+            .connect_lazy("postgres://127.0.0.1/agents")
+            .unwrap();
+        let (addr, server) = serve(db, Some(HeaderValue::from_static("local-registry-test"))).await;
+        let auth = "Authorization: Bearer local-registry-test\r\n";
+        let json =
+            "Authorization: Bearer local-registry-test\r\nContent-Type: application/json\r\n";
+        for (headers, body) in [
+            (json, r#"{"wallet":"a","request_key":"b","extra":1}"#),
+            (json, r#"{"wallet":"a"}"#),
+            (json, "{"),
+            (auth, r#"{"wallet":"a","request_key":"b"}"#),
+        ] {
+            let response = exchange(
+                addr,
+                "PUT",
+                "/v1/organizations/org/agents/agent",
+                headers,
+                body,
+            )
+            .await;
+            assert!(response.starts_with("HTTP/1.1 400 "), "{body}: {response}");
+        }
+        server.abort();
     }
 
     #[tokio::test]

@@ -1,0 +1,61 @@
+cluster devnet (https://api.devnet.solana.com)
+program 8eAuGqSPBicEmxYieV8PNNnXLtqeygbdYSVMhX67TLCN
+mint    7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3
+owner   C7eCuGbpeuzfTqGpTsoXPgwC6UStXpsoAqB9oK6RQcr9 (4.491609196 SOL)
+agent   EY3fXtMfpuA5d6X3ikdPhD4NwHqnkkJ79qrePLPsfp32 (fresh, registered by this run)
+source FAbN4sM1VM6zgKEcXH1ZaY6FF1Jaynb1hS1M5LJ5fmoD = 98000000
+dest   FDVW9LT4KYmDm3UJZ5VSwvdRwHkyp9PUxv9FVF1Ny3Qb = 2000000
+foreign HzdhemHeTW7ZyikJvhK3Yu1EinexLMvtY7CgJYN9EPVa (owned by an unregistered wallet, for wrong-owner refusals)
+
+PASS REQ-02         IX-01 registers the agent for the owner on devnet
+       54GsVLAcWvnn1gUp7JdT9iiUvHV9kVAU7UUQxwhknxyMpEn7tPpWGprEJ7fJKhgWVPh9haZ9kMb9egaxHGJTobh1
+PASS -              CLI skips an existing registration
+       no transaction sent
+PASS REQ-04         refused with AgentAlreadyRegistered
+       Refused by the program: AgentAlreadyRegistered (6001). The agent is already registered for this owner
+PASS REQ-03         refused with OwnerCannotBeAgent
+       Refused by the program: OwnerCannotBeAgent (6000). The owner cannot register itself as its agent
+    Payment for review (decoded from the message both parties sign)
+      kind          execute_payment
+      feePayer      C7eCuGbpeuzfTqGpTsoXPgwC6UStXpsoAqB9oK6RQcr9
+      owner         C7eCuGbpeuzfTqGpTsoXPgwC6UStXpsoAqB9oK6RQcr9
+      agent         EY3fXtMfpuA5d6X3ikdPhD4NwHqnkkJ79qrePLPsfp32
+      registration  7JfmhU8DbH9FcLA74jfjPKUEEWXknecdPdg4aT8yB5QV
+      receipt       6fTtkCB26B2Wmdei7DFTUJdqfyHEv5SMQ1KtaQDiJv2x
+      merchant      9UMvu1QW8Hqb45LFCu1PRvEWNND84goAeiXTuakBpCWZ
+      mint          7vCfh4uS6pr8G5GmoMJ7XXFAhk2KdebGtuJ17pEPSpJ3
+      source        FAbN4sM1VM6zgKEcXH1ZaY6FF1Jaynb1hS1M5LJ5fmoD
+      destination   FDVW9LT4KYmDm3UJZ5VSwvdRwHkyp9PUxv9FVF1Ny3Qb
+      paymentId     63686ef3517955b7bb55609320713b4e
+      amount        1000000
+      expiresAt     1797179386
+      expires (UTC) 2026-12-13T16:29:46.000Z
+    Completed and verified. Payment ID 63686ef3517955b7bb55609320713b4e
+    Signature 2Zbz9oLYvqajkgH9S16AhChqK6WQi1kGvwcaHrwjGUZC5MuFmBSAjLYZA2ZbiLqXKmye4yKxYrhegPLQrPPD7pgY
+    Receipt 6fTtkCB26B2Wmdei7DFTUJdqfyHEv5SMQ1KtaQDiJv2x
+PASS REQ-16, REQ-17 IX-02 co-signed payment, previewed and verified against the receipt
+       2Zbz9oLYvqajkgH9S16AhChqK6WQi1kGvwcaHrwjGUZC5MuFmBSAjLYZA2ZbiLqXKmye4yKxYrhegPLQrPPD7pgY
+PASS REQ-16         source debited and destination credited by exactly the amount
+       source 97000000, destination 3000000
+PASS REQ-10         refused with PaymentAlreadyCompleted
+       Refused by the program: PaymentAlreadyCompleted (6005). This payment ID has already been completed for the owner
+PASS REQ-07         refused with AgentNotRegistered
+       Refused by the program: AgentNotRegistered (6002). The agent is not registered for the signing owner
+PASS REQ-08         refused with ZeroAmount
+       Refused by the program: ZeroAmount (6003). The payment amount must be greater than zero
+PASS REQ-09         refused with PaymentExpired
+       Refused by the program: PaymentExpired (6004). The payment is at or past its expiry
+PASS REQ-11         refused with UnsupportedMint
+       Refused by the program: UnsupportedMint (6006). The mint is not the configured test mint
+PASS REQ-12         refused with WrongSourceOwner
+       Refused by the program: WrongSourceOwner (6007). The source token account is not owned by the signing owner
+PASS REQ-13         refused with WrongDestinationOwner
+       Refused by the program: WrongDestinationOwner (6008). The destination token account is not owned by the merchant
+PASS REQ-14         refused with SelfPayment
+       Refused by the program: SelfPayment (6009). The owner cannot pay itself as the merchant
+PASS REQ-15         refused with InsufficientSourceBalance
+       Refused by the program: InsufficientSourceBalance (6010). The source balance is below the signed amount
+PASS REQ-18         no refused attempt moved tokens
+       source 97000000, destination 3000000, foreign 0
+
+16/16 checks passed

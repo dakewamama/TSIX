@@ -147,8 +147,128 @@ paths:
           description: Registry is unavailable
       security:
       - registryBearer: []
+  /v1/organizations/{organization_id}/agents/{agent_id}/budget:
+    get:
+      tags:
+      - budget
+      summary: Read the authenticated agent budget
+      description: Verifies the signed request and consumes its nonce. Returns the agent's spending limits per mint in integer base units, read from the policy mirror of its own organization. On-chain state stays authoritative.
+      operationId: getAgentBudget
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Nonce
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Signature
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Agent budget
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentBudget'
+        '401':
+          description: Invalid, expired or replayed authentication
+        '404':
+          description: No budget is configured for this agent
+        '503':
+          description: Registry or budget source is unavailable
+  /v1/organizations/{organization_id}/agents/{agent_id}/inspections:
+    post:
+      tags:
+      - inspection
+      summary: Inspect a transaction before signing
+      description: 'Verifies the signed request and consumes its nonce. Decodes the transaction and checks it against the declared payment and the agent''s policy, read from the policy mirror of its own organization. Allows only a single TransferChecked that matches the declared payment exactly, within a mint and per-payment limit of the policy, alongside optional compute budget instructions. The transfer is either a direct instruction authorized by the payer, or the only inner instruction of a Swig SignV2 for the agent''s bound Swig account and role, signed by the bound role authority as fee payer, authorized by the Swig wallet address and debiting the wallet''s associated token account for the mint. Any other program, Swig instruction or inner instruction is denied. A transaction that passes these checks is then simulated over Solana RPC at finalized commitment, without signature verification and with the bank''s recent blockhash. A failing simulation denies. The source token account must lose exactly the amount and the destination token account must gain exactly the amount, measured from the pre- and post-simulation balances of the same simulation; any other change to either account denies, so a Token-2022 transfer fee that credits less than the amount denies. Read-only: nothing is signed or sent. On-chain state stays authoritative.'
+      operationId: inspectTransaction
+      parameters:
+      - name: organization_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Timestamp
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Nonce
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-TSIX-Signature
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectTransaction'
+        required: true
+      responses:
+        '200':
+          description: Inspection verdict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionInspection'
+        '400':
+          description: Malformed request or undecodable transaction
+        '401':
+          description: Invalid, expired or replayed authentication
+        '404':
+          description: No policy is configured for this agent
+        '503':
+          description: Registry, policy source or simulation RPC is unavailable
 components:
   schemas:
+    AgentBudget:
+      type: object
+      required:
+      - organization_id
+      - agent_id
+      - as_of_slot
+      - limits
+      properties:
+        agent_id:
+          type: string
+        as_of_slot:
+          type: string
+          description: Slot at which these figures were observed. On-chain state stays authoritative.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        limits:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetLimit'
+        organization_id:
+          type: string
     AgentIdentity:
       type: object
       required:
@@ -165,6 +285,80 @@ components:
           type: boolean
         wallet:
           type: string
+    BudgetLimit:
+      type: object
+      required:
+      - mint
+      - limit
+      - remaining
+      - settled
+      - unresolved
+      - window_slots
+      properties:
+        limit:
+          type: string
+          description: Limit for one window in integer base units of the mint, capped by every parent in the delegation chain.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        mint:
+          type: string
+          description: Token mint the limit applies to.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        remaining:
+          type: string
+          description: Amount left in the current window in integer base units of the mint. Zero when the role or an ancestor is revoked.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        settled:
+          type: string
+          description: Amount already settled in the current window in integer base units of the mint. Stays visible after revocation.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        unresolved:
+          type: string
+          description: Amount reserved by executions that have not settled in integer base units of the mint. Stays visible after revocation.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        window_slots:
+          type:
+          - string
+          - 'null'
+          description: Window length in slots, or null for a limit that never resets.
+          pattern: ^[1-9][0-9]{0,19}$
+    DeclaredPayment:
+      type: object
+      description: The payment the agent declares. Every field must match the transaction exactly.
+      required:
+      - payer
+      - source_token_account
+      - destination_token_account
+      - mint
+      - amount
+      - decimals
+      properties:
+        amount:
+          type: string
+          description: Amount in integer base units of the mint.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        decimals:
+          type: integer
+          format: int32
+          description: Decimals of the mint.
+          maximum: 255
+          minimum: 0
+        destination_token_account:
+          type: string
+          description: Token account the transfer credits.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        mint:
+          type: string
+          description: Token mint of the transfer.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        payer:
+          type: string
+          description: Fee payer. For a direct transfer, also its authority; for a Swig SignV2, the agent's bound Swig role authority.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        source_token_account:
+          type: string
+          description: Token account the transfer debits. For a Swig SignV2, the Swig wallet's associated token account for the mint.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+      additionalProperties: false
     Health:
       type: object
       required:
@@ -174,6 +368,80 @@ components:
           type: string
           enum:
           - ok
+    InspectTransaction:
+      type: object
+      required:
+      - transaction
+      - intent
+      properties:
+        intent:
+          $ref: '#/components/schemas/DeclaredPayment'
+        transaction:
+          type: string
+          description: Unsigned or signed wire transaction, legacy or version 0, in standard base64. Signatures are not checked.
+          maxLength: 1644
+      additionalProperties: false
+    InspectionDenial:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          enum:
+          - unknown_program
+          - program_from_lookup_table
+          - account_from_lookup_table
+          - unsupported_token_instruction
+          - unchecked_transfer
+          - unsupported_compute_budget_instruction
+          - duplicate_compute_budget_instruction
+          - priority_fee_above_cap
+          - fee_payer_mismatch
+          - malformed_instruction
+          - no_transfer
+          - multiple_transfers
+          - source_mismatch
+          - destination_mismatch
+          - authority_mismatch
+          - mint_mismatch
+          - decimals_mismatch
+          - amount_mismatch
+          - mint_not_allowed
+          - amount_above_limit
+          - policy_revoked
+          - policy_closed
+          - unsupported_swig_instruction
+          - swig_account_mismatch
+          - swig_wallet_mismatch
+          - swig_role_mismatch
+          - swig_authority_mismatch
+          - swig_inner_instruction_count
+          - unknown_inner_program
+          - swig_transfer_authority_mismatch
+          - swig_source_mismatch
+          - payer_not_agent_authority
+          - intent_source_not_swig_token_account
+          - swig_required
+          - simulation_failed
+          - simulation_account_missing
+          - simulation_account_undecodable
+          - simulation_account_changed
+          - source_delta_mismatch
+          - destination_delta_mismatch
+        instruction:
+          type: integer
+          format: int32
+          description: Index of the instruction that caused the denial, when one did.
+          minimum: 0
+        program:
+          type: string
+          description: Program the instruction invokes, for `unknown_program`, or the program a Swig SignV2 wraps, for `unknown_inner_program`.
+          pattern: ^[1-9A-HJ-NP-Za-km-z]{32,44}$
+        simulation_error:
+          type: string
+          description: 'For `simulation_failed`: the runtime error name in snake case, or `custom_<code>` for a program''s custom error. Simulation logs are never returned.'
+          pattern: ^[a-z][a-z0-9_]{0,63}$
     RegisterAgent:
       type: object
       required:
@@ -185,6 +453,33 @@ components:
         wallet:
           type: string
       additionalProperties: false
+    TransactionInspection:
+      type: object
+      required:
+      - organization_id
+      - agent_id
+      - verdict
+      - reasons
+      - as_of_slot
+      properties:
+        agent_id:
+          type: string
+        as_of_slot:
+          type: string
+          description: Slot of the policy snapshot the transaction was checked against. On-chain state stays authoritative.
+          pattern: ^(0|[1-9][0-9]{0,19})$
+        organization_id:
+          type: string
+        reasons:
+          type: array
+          items:
+            $ref: '#/components/schemas/InspectionDenial'
+          description: Why the transaction is denied. Empty when it is allowed.
+        verdict:
+          type: string
+          enum:
+          - allow
+          - deny
   securitySchemes:
     registryBearer:
       type: http
@@ -195,3 +490,7 @@ tags:
   description: Service health
 - name: identity
   description: Organization and agent identity
+- name: budget
+  description: Agent spending budgets
+- name: inspection
+  description: Pre-signature transaction inspection

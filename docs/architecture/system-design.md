@@ -1,6 +1,6 @@
 # TSIX System Design
 
-Status: Draft for review
+Status: Decided (M2 selection gate consolidated in [ADR 0053](../adr/0053-consolidated-platform-architecture.md))
 Scope: Capstone MVP, production-shaped, Solana devnet
 
 TSIX is a B2B service company. It gives businesses moving into web3 two products:
@@ -19,7 +19,7 @@ Source of truth for scope: the team specification "Stablecoin and Agent Payment 
 | Phase | What it proves | Governed by |
 |---|---|---|
 | **Phase 1: Capstone** (two weeks) | An organization pays a merchant in a test stablecoin through a registered agent. The owner reviews and co-signs the exact transaction, and the program records a receipt under a unique payment ID. | Spec REQ-01 to REQ-18, instruction cards IX-01 and IX-02 |
-| **Phase 2: Platform** | The full business: stablecoin payments and agent spending controls as two independent products that interoperate | This document, gated by the build-versus-buy evaluation (section 0.3) |
+| **Phase 2: Platform** | The full business: stablecoin payments and agent spending controls as two independent products that interoperate | This document, with all M2 build-versus-buy gates decided (section 0.3, [ADR 0053](../adr/0053-consolidated-platform-architecture.md)) |
 
 The capstone program is the first on-chain building block of the platform, not a throwaway. Its receipt PDA and its owner-and-agent co-signing model carry forward into the platform's execution receipt and approval designs.
 
@@ -46,24 +46,26 @@ The capstone program is the first on-chain building block of the platform, not a
 
 CODEOWNERS and `owner:*` labels mirror this table.
 
-### 0.3 Build-versus-buy gate
+### 0.3 Build-versus-buy gate (decided)
 
-The spec says: compose existing payment protocols, wallet permissions and accounting infrastructure; build only the interfaces and coordination logic; evaluate existing implementations before adding a new Solana program. Every Phase 2 custom component below is therefore a **candidate**. It gets built only if the matching evaluation spike rejects the existing tool.
+The spec says: compose existing payment protocols, wallet permissions and accounting infrastructure; build only the interfaces and coordination logic; evaluate existing implementations before adding a new Solana program. Every M2 selection gate has completed and every gated component below is **decided**, consolidated in [ADR 0053](../adr/0053-consolidated-platform-architecture.md).
 
-| Capability | Existing candidate (evaluate first) | TSIX custom fallback |
-|---|---|---|
-| Agent spending limits, roles, revocation | Swig (programmable wallet roles and limits) | `tsix_agent_vault` program (section 4) |
-| Recurring payments | Solana Subscriptions (fixed and recurring delegation) | Subscriptions in `tsix_payments` (section 4) |
-| Metered sessions | Payment Channels v1 (escrow plus vouchers) | Not designed; post-MVP |
-| Agent payment protocols (x402, MPP, AP2) and MCP payments | Pay Kit, Pay CLI | Own x402 facilitator (section 5) |
-| Fee payment / gasless | Kora | Relayer in payments-core |
-| Provider routing and connectors | Hyperswitch (routing module or connector) | Go routing engine (section 5) |
-| Ledger and reconciliation | Formance (double-entry ledger, connectors, reconciliation) | Postgres double-entry ledger (section 5) |
-| Payment requests | Solana Pay | Used directly |
+| Capability | Decision (decided) | Dropped / deferred alternative | ADR |
+|---|---|---|---|
+| Agent spending limits, roles, revocation | **Swig** (`swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`) via internal adapter in `services/agent-control` (`AC-03`, `AC-04`) | Custom `tsix_agent_vault` program (deferred for MVP) | [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md), [ADR 0049](../adr/0049-agent-control-solana-rpc-client.md) |
+| Recurring payments | **Solana Subscriptions** (`De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44`) via `crates/tsix_subscriptions` (`PP-03`) and `payments-core` keeper (`PC-17`) | Custom `SubVault` and `SubAuthority` in `tsix_payments` (dropped for MVP) | [ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md) |
+| Metered sessions | **Payment Channels v1** (`CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX`), post-MVP (`X-02`) | Custom payment-channel program (not built) | [ADR 0047](../adr/0047-payment-channels-metered-sessions.md) |
+| Agent payment protocols (x402, MPP, AP2) and MCP payments | **Pay Kit** client reuse where wire contracts match; **Pay CLI** as sandbox reference; external facilitator for compatible direct transfers (TSIX facilitator only if `X-01` proves program-tx incompatibility); AP2 deferred; `AP-04`..`AP-06` use TSIX public APIs | Building all protocol clients custom | [ADR 0018](../adr/0018-agent-payment-protocols.md), [ADR 0019](../adr/0019-mcp-server-design.md) |
+| Fee payment / gasless | **Kora** (`v3.0.0`, `@solana/kora@0.3.0`) as external JSON-RPC 2.0 sidecar relayer with Turnkey signer backend | Custom relayer in `payments-core` (dropped) | [ADR 0046](../adr/0046-kora-fee-payer-relayer.md) |
+| Provider routing and connectors | **Go routing engine** inside `services/payments-core/internal/routing` (`PC-13`) | Hyperswitch server or `euclid` crate extraction (rejected) | [ADR 0052](../adr/0052-payment-routing-engine.md) |
+| Ledger and reconciliation | **PostgreSQL double-entry ledger** inside `services/payments-core` (`PC-06`) | Formance ledger (rejected for MVP due to rollback atomicity) | [ADR 0014](../adr/0014-ledger-postgres-vs-formance.md) |
+| One-time payment intent settlement | **`tsix_payments`** Anchor program (`9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1`) for one-shot `PaymentIntent` PDAs (`PP-01`) | Plain SPL transfer with Solana Pay reference only (allows duplicate settlement) | [ADR 0040](../adr/0040-direct-payment-intent-rail.md), [ADR 0051](../adr/0051-sbpf-v3-for-devnet-deploys.md) |
+| Escrow and disputes (`PP-02`) | **Deferred for MVP** (gap recorded in [PP-02 escrow gap analysis](../research/pp-02-escrow-gap.md); one-shot payments use `tsix_payments` and metered sessions use Payment Channels v1) | Custom `Escrow` PDA in `tsix_payments` (dropped for MVP) | [ADR 0053](../adr/0053-consolidated-platform-architecture.md) |
+| Payment requests | **Solana Pay** used directly | None | [ADR 0006](../adr/0006-product-independence.md), [ADR 0040](../adr/0040-direct-payment-intent-rail.md) |
 
-Selection gate, per the spec: record the repository, license, pinned commit, SDK version, network, observed program ID and runnable test evidence before adopting a dependency. Each decision becomes an ADR.
+Selection gate record ([ADR 0025](../adr/0025-build-vs-buy-gate.md)): each spike recorded repository, license, pinned commit, SDK version, network, observed program ID and runnable test evidence in `docs/research/` before closing its ADR.
 
-**Open research question (spec):** can one organizational budget stay consistent across an immediate payment and a metered session? Spec Experiments 1 to 4 (direct payment, delegated payment, shared exposure, reconciliation) are tracked as M2 issues.
+**Research question outcome (spec Experiments 1 to 4):** `RS-08` through `RS-11` completed. [RS-10](../research/rs-10-shared-exposure.md) and [ADR 0050](../adr/0050-lean-formal-proofs.md) verified shared exposure across direct payments and Payment Channels v1 sessions under Swig `TokenLimit` and `AuthorizationLock`, confirming that Swig enforces the combined ceiling while `withdrawPayer` refunds do not replenish `TokenLimit` spend counters.
 
 ### 0.4 Shared service contracts
 
@@ -88,7 +90,7 @@ Boundary from the spec: an off-chain approval or ledger entry is not proof of on
 |---|---|
 | Chain | Solana only, Anchor programs, devnet for the MVP |
 | Custody | Non-custodial. Funds live in program-owned PDAs or customer wallets. Agents sign with scoped session keys held by Turnkey (MPC). TSIX never holds raw private keys. |
-| Stablecoins | USDC and USDT (classic SPL Token) and USDG (Token-2022 with a transfer hook). All token code goes through `token_interface`. |
+| Stablecoins | USDC and USDT (classic SPL Token) and USDG (Token-2022 with mint close, permanent delegate, zero transfer fee, confidential transfer, an inactive transfer hook extension and metadata). All token code goes through `token_interface`. |
 | Ramps | Circle Mint first, behind a `RampProvider` interface |
 | Hosting | Docker Compose locally, Fly.io for deploys |
 | Repo | One polyglot monorepo, team of three with code owners |
@@ -118,12 +120,14 @@ flowchart LR
   end
 
   subgraph Chain["Solana"]
-    AV[tsix_agent_vault]
+    SWIG[Swig wallet program]
     PP[tsix_payments]
+    SUBS[Solana Subscriptions]
     TK[SPL Token / Token-2022]
   end
 
   IDX[chain-indexer<br/>Rust]
+  KORA[Kora relayer sidecar]
   TURN[Turnkey MPC]
   CIRCLE[Circle Mint]
   JUP[Jupiter Swap v2]
@@ -132,14 +136,17 @@ flowchart LR
   A -->|MCP| MCP --> AC
   A -->|SDK| AC
   A -->|create payment request| PC
-  H -->|magic link, wallet sign| AV
+  H -->|magic link, wallet sign| SWIG
 
   PC --- PDB
   AC --- ADB
   AC -->|sign| TURN
   PC -->|crank / refunds sign| TURN
-  AC -->|execute_payment| AV --> TK
+  AC -->|relay| KORA
+  PC -->|relay| KORA
+  AC -->|execute_payment| SWIG --> TK
   PC -->|build tx| PP --> TK
+  PC -->|keeper pull| SUBS --> TK
   PC --> CIRCLE
   PC --> JUP
   Chain -->|Helius webhooks / Yellowstone| IDX
@@ -149,30 +156,39 @@ flowchart LR
 
 | Component | Language / stack | Why this choice |
 |---|---|---|
-| `programs/tsix_agent_vault` | Rust, Anchor 1.2 | Policy is enforced on-chain, so a compromised backend cannot exceed an agent's budget. |
-| `programs/tsix_payments` | Rust, Anchor 1.2 | Intents, escrow and subscriptions as PDAs. The program checks amounts and reference keys, so reconciliation has cryptographic anchors. |
-| `crates/tsix_common` | Rust library (not deployed) | One implementation of hook-aware `transfer_checked` and the mint registry, shared by both programs. Shared code, no deployment coupling. |
-| `services/payments-core` | Go 1.25, chi + oapi-codegen strict server, sqlc + pgx, River | The workload is I/O-heavy: provider calls, webhooks and job scheduling. Go gives a simple concurrency model and one static binary. River jobs commit in the same Postgres transaction as ledger writes (`InsertTx`), which gives exactly-once side effects without a second stateful system. |
-| `services/agent-control` | Rust, Axum, sqlx, utoipa | It decodes, simulates and builds transactions against the vault program. The Codama Rust client shares account types with the program, so drift fails at compile time. Ed25519 and transaction decoding are native. |
-| `services/chain-indexer` | Rust, Tokio | Ingests Helius webhooks (MVP) and Yellowstone gRPC (later). The Rust clients for both are first-class, and Anchor events decode with the same Codama types. Delivers HMAC-signed events to each subscribing service. |
-| `apps/mcp-server` | TypeScript, MCP SDK v2, Hono | The MCP TypeScript SDK is the reference implementation. Stateless Streamable HTTP (spec 2026-07-28) plus stdio. Holds no keys. |
-| `sdks/ts` | TypeScript, generated by `@hey-api/openapi-ts` | Most merchant backends and agent frameworks (Vercel AI SDK) are JS. |
-| `sdks/python` | Python, generated by `openapi-python-client`, managed by uv | Most agent frameworks (OpenAI Agents SDK, LangChain) are Python. |
-| `clients/vault`, `clients/payments` | Codama output (TS for `@solana/kit`, Rust) | One IDL feeds every client. Clients are never edited by hand. |
+| Swig (`swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`) | External Solana program (adapted in `agent-control`) | Decided by [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md). Audited programmable wallet enforcing per-agent roles, token limits, session keys and immediate revocation on-chain without building a custom vault program. |
+| `programs/tsix_payments` (`9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1`) | Rust, Anchor 1.2 (SBPF V3) | Decided by [ADR 0040](../adr/0040-direct-payment-intent-rail.md) and [ADR 0051](../adr/0051-sbpf-v3-for-devnet-deploys.md). One-shot `PaymentIntent` PDAs guarantee each intent settles at most once with exact fee splits and cryptographic reconciliation anchors. |
+| Solana Subscriptions (`De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44`) | External Solana program + `crates/tsix_subscriptions` | Decided by [ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md). Audited `SubscriptionAuthority`, `Plan` and `SubscriptionDelegation` PDAs replace custom `SubVault`/`SubAuthority` for MVP. |
+| Payment Channels v1 (`CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX`) | External Solana program (post-MVP `X-02`) | Decided by [ADR 0047](../adr/0047-payment-channels-metered-sessions.md). Audited escrow-and-voucher settlement for `RS-10` shared exposure and post-MVP metered sessions. |
+| Kora (`v3.0.0`, `@solana/kora@0.3.0`) | External JSON-RPC 2.0 sidecar relayer | Decided by [ADR 0046](../adr/0046-kora-fee-payer-relayer.md). Provides gasless fee sponsorship and simulation-backed fee-payer drainage guards with Turnkey signer support. |
+| `crates/tsix_common` | Rust library (not deployed) | Shared on-chain helpers and mint/token utilities across TSIX Rust crates. |
+| `services/payments-core` | Go 1.25, chi + oapi-codegen strict server, sqlc + pgx, River | The workload is I/O-heavy: provider calls, webhooks, Go routing engine ([ADR 0052](../adr/0052-payment-routing-engine.md)) and job scheduling. Go gives a simple concurrency model and one static binary. River jobs commit in the same Postgres transaction as double-entry ledger writes (`InsertTx`, [ADR 0014](../adr/0014-ledger-postgres-vs-formance.md)), giving exactly-once side effects without a second stateful system. |
+| `services/agent-control` | Rust, Axum, sqlx, utoipa | Decodes, simulates and builds Swig transactions via an internal adapter ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)) and reads Swig accounts over JSON-RPC ([ADR 0049](../adr/0049-agent-control-solana-rpc-client.md)). Ed25519 and transaction decoding are native. |
+| `services/chain-indexer` | Rust, Tokio | Ingests Helius webhooks (MVP) and Yellowstone gRPC (later). Decodes `tsix_payments` and Solana Subscriptions self-CPI events and classifies Swig transactions by discriminator and token balance deltas. Delivers HMAC-signed events to each subscribing service. |
+| `apps/mcp-server` | TypeScript, MCP SDK v2, Hono | The MCP TypeScript SDK is the reference implementation. Stateless Streamable HTTP (spec 2026-07-28) plus stdio ([ADR 0019](../adr/0019-mcp-server-design.md)). Holds no keys. |
+| `sdks/ts` | TypeScript, generated by `@hey-api/openapi-ts` | Most merchant backends and agent frameworks (Vercel AI SDK, [ADR 0041](../adr/0041-vercel-ai-sdk-adapter.md)) are JS. |
+| `sdks/python` | Python, generated by `openapi-python-client`, managed by uv | Most agent frameworks (OpenAI Agents SDK, [ADR 0042](../adr/0042-openai-agents-sdk-adapter.md), LangChain) are Python. |
+| `clients/agent-payments`, `clients/payments` | Codama output (TS for `@solana/kit`, Rust) | One IDL feeds every client ([ADR 0026](../adr/0026-codama-clients-and-kit.md)). Clients are never edited by hand. |
 | `apps/landing` | Astro 6, static, Tailwind v4 | Marketing only. Ships zero client JS and uses the same Node toolchain. |
-| Postgres 16 | One cluster, **separate databases** per service | ACID double-entry ledger. The separate databases keep the two products independent. |
-| Turnkey | MPC signer with a policy engine | Non-custodial. Its policies are a second enforcement layer (allowed program IDs, destinations) on top of the on-chain rules. A local keypair signer is used in dev. |
+| Postgres 16 | One cluster, **separate databases** per service | ACID double-entry ledger ([ADR 0014](../adr/0014-ledger-postgres-vs-formance.md)). The separate databases keep the two products independent. |
+| Turnkey | MPC signer with a policy engine | Non-custodial ([ADR 0010](../adr/0010-non-custodial-turnkey.md)). Its policies are a second enforcement layer (allowed program IDs, destinations) on top of on-chain rules. A local keypair signer is used in dev. |
 | mise | Toolchain pins and task runner | Works on Windows without `make` or bash, and pins Rust, Go, Node, Python, Solana and Anchor in one file. |
 
 ### Considered and rejected
 
 | Option | Why rejected |
 |---|---|
+| Custom `tsix_agent_vault` program for MVP | Duplicates audited Swig custody, limits, sessions and revocation; deferred per [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md). |
+| Custom `SubVault` / `SubAuthority` in `tsix_payments` | Duplicates audited Solana Subscriptions delegation and plans; dropped for MVP per [ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md). |
+| Custom `Escrow` PDA in `tsix_payments` for MVP (`PP-02`) | Duplicates non-dispute custody of Payment Channels v1 and lacks product/custody answers on timeout default and arbiter ownership; deferred per [PP-02](../research/pp-02-escrow-gap.md) and [ADR 0053](../adr/0053-consolidated-platform-architecture.md). |
+| Custom fee-payer relayer in `payments-core` | Duplicates Kora's simulation-backed CPI and drainage guards; dropped per [ADR 0046](../adr/0046-kora-fee-payer-relayer.md). |
+| Hyperswitch routing server or `euclid` crate | Zero Solana SPL/Token-2022, Jupiter or Circle Mint connectors; adds Rust/Redis footprint and breaks integer base-unit / fail-closed invariants; rejected per [ADR 0052](../adr/0052-payment-routing-engine.md). |
+| Formance ledger for MVP | Application transaction rollback leaves already-committed Formance postings in place; rejected for MVP in favor of Postgres double-entry ledger per [ADR 0014](../adr/0014-ledger-postgres-vs-formance.md). |
 | NATS JetStream event bus | An extra stateful machine on Fly with little to carry. Outbox plus River relay plus `LISTEN/NOTIFY` covers the MVP. The relay can move to NATS later without changing producers. |
 | Temporal / Restate | Temporal is heavy to run alone. Restate adds a second durable store that can drift from the ledger. River lives inside the ledger database. |
 | Protobuf (buf) for events | Webhooks and the indexer already speak JSON. JSON Schema in `contracts/events` avoids another toolchain. |
 | One TypeScript backend for everything | Loses compile-time type sharing with the Anchor programs and makes ledger correctness weaker. |
-| Microservices per bounded context | Too much operational load for a solo team. Bounded contexts are Go packages inside one deployable. |
+| Microservices per bounded context | Too much operational load for a small team. Bounded contexts are Go packages inside one deployable. |
 | A custodial model | Would trigger money-transmitter licensing and puts customer funds at risk. |
 | solana-bankrun for tests | Deprecated since March 2025. Use LiteSVM, Mollusk and Surfpool instead. |
 
@@ -185,7 +201,7 @@ flowchart LR
 | Separate data | payments-core and agent-control each own their database. No cross-database queries. |
 | Public coupling only | agent-control talks to payments-core only through the public OpenAPI, with a restricted API key, exactly like a merchant would. |
 | Shared payment language | The link between the two products is a standard payment request: Solana Pay (recipient, amount, mint, reference) or x402 `PaymentRequirements`. |
-| One-way program call | `tsix_agent_vault` may call `tsix_payments` through `execute_program_pay`, gated by a program-ID allowlist in its config. There is no crate dependency in either direction. `tsix_payments` knows nothing about agents. |
+| One-way program call | Swig agent roles may call `tsix_payments` (`pay_intent`) when allowlisted in the Swig role's `Program` permission. There is no crate dependency in either direction. `tsix_payments` knows nothing about agents. |
 | Shared infra is the indexer | `chain-indexer` is a platform component. It delivers signed events to registered consumers and holds no business logic. |
 
 ### Agent pays a TSIX merchant
@@ -196,7 +212,7 @@ sequenceDiagram
   participant PC as payments-core
   participant AC as agent-control
   participant T as Turnkey
-  participant SOL as Solana (tsix_agent_vault)
+  participant SOL as Solana (Swig / tsix_payments)
   participant IDX as chain-indexer
 
   Agent->>PC: POST /v1/payment_intents (merchant creates it, or agent with intents:write)
@@ -204,62 +220,59 @@ sequenceDiagram
   Agent->>AC: POST /v1/intents (Ed25519-signed, Idempotency-Key, external_ref = reference)
   AC->>AC: decode, simulate, check policy mirror
   alt under approval threshold
-    AC->>T: sign execute_payment (session key)
-    T-->>AC: signature (Turnkey policy allows the vault program only)
-    AC->>SOL: send
+    AC->>T: sign Swig execute transaction (session key)
+    T-->>AC: signature (Turnkey policy allows Swig / allowlisted programs only)
+    AC->>SOL: send (via Kora relayer if gasless)
   else needs approval
-    AC->>SOL: request_approval -> PendingApproval PDA
+    AC->>AC: create pending approval bound to exact terms
     AC-->>Agent: approval_required + approval URL
   end
-  SOL-->>IDX: PaymentExecuted event (emit_cpi)
+  SOL-->>IDX: settlement event / Swig transfer delta
   IDX->>PC: signed event delivery
   IDX->>AC: signed event delivery
-  PC->>PC: match by reference, ledger pending -> available at finalized
+  PC->>PC: match by canonical PDA / reference, ledger pending -> available at finalized
   PC-->>Agent: webhook / status = succeeded
 ```
 
 ---
 
-## 4. On-chain design (Phase 2 candidates)
+## 4. On-chain design (decided)
 
-These programs are fallbacks behind the build-versus-buy gate (section 0.3). If Swig covers agent limits or Solana Subscriptions covers recurring billing, the matching part below is dropped and replaced with an adapter.
+All Phase 2 on-chain components have cleared the build-versus-buy gate (section 0.3, [ADR 0053](../adr/0053-consolidated-platform-architecture.md)). TSIX builds only one Phase 2 Anchor program (`tsix_payments` for one-shot payment intent settlement) and composes audited external Solana programs for agent enforcement, recurring billing, and post-MVP metered sessions.
 
-### Programs and accounts
+### Decided programs and accounts
 
-**`tsix_agent_vault`**
-
-| Account | Seeds | Purpose |
-|---|---|---|
-| Config | `["config"]` | Admin (Squads), guardian (pause only), mint registry with pinned hook program and max fee, max delegation depth (3), max session TTL |
-| Vault | `["vault", owner, vault_id]` | Owner, approvers (up to 5), threshold m, pause flag. Its ATAs hold the funds. |
-| Agent | `["agent", vault, agent_id]` | Identity key, parent, depth, status, per-tx / rolling-24h (hourly ring) / 30-day / lifetime limits, approval threshold, mint bitmask |
-| AllowEntry | `["allow", agent, merchant_owner]` | Merchant allowlist with optional per-merchant cap |
-| SessionKey | `["session", agent, session_pubkey]` | Expiry, revoked flag, session cap and spent |
-| PendingApproval | `["approval", agent, nonce]` | Payload hash binding destination, mint, amount, reference and memo; approvals bitmap; expiry |
-
-**`tsix_payments`**
+**`tsix_payments` (custom Anchor program, decided by [ADR 0040](../adr/0040-direct-payment-intent-rail.md), devnet `9vXtMjXBXRQBktYQcE2AqeDNSifwc1eMqtFBUdoJ5xS1`)**
 
 | Account | Seeds | Purpose |
 |---|---|---|
 | PayConfig | `["config"]` | Admin, guardian, mint registry, protocol fee, treasury |
 | Merchant | `["merchant", authority]` | Settlement owner, fee override, status |
-| PaymentIntent | `["intent", merchant, intent_id]` | Amount, mint, reference, status, expiry. Paid exactly once. |
-| Escrow | `["escrow", merchant, escrow_id]` | Payer, amount, release time, arbiter |
-| Plan / Subscription | `["plan", merchant, plan_id]`, `["sub", plan, subscriber]` | Recurring billing terms and state |
-| SubAuthority | `["sub_auth", subscriber, mint]` | The single token delegate for a subscriber's mint, covering all their subscriptions |
-| SubVault | `["sub_vault", subscriber, mint]` | Prefunded subscription balance (default mode, no delegate needed) |
+| PaymentIntent | `["intent", merchant, intent_id]` | Gross amount, fee, mint, reference, status, expiry. Paid at most once; paid and cancelled PDAs remain allocated permanently. |
 
-`intent_id` and `escrow_id` are UUIDv7 values generated by payments-core, so every address can be derived off-chain before a transaction is built.
+`intent_id` is a UUIDv7 value generated by payments-core, so every `PaymentIntent` address can be derived off-chain before a transaction is built. `Escrow` ([PP-02 gap analysis](../research/pp-02-escrow-gap.md)), `Plan`, `Subscription`, `SubAuthority`, and `SubVault` are **not** built in `tsix_payments` for MVP.
+
+**Swig (external program, decided by [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md), devnet `swigypWHEksbC64pWKwah1WTeh9JXwx8H1rJHLdbQMB`)**
+
+Replaces the `tsix_agent_vault` fallback for MVP. `services/agent-control` (`AC-03`, `AC-04`) encodes Swig instructions internally without linking AGPL-3.0 `swig-sdk`, enforcing per-agent roles, per-mint `TokenLimit` / `TokenRecurringLimit` (slot windows), `TokenDestinationLimit` (per merchant ATA), `Program` allowlists, `Ed25519Session` keys, immediate `RemoveAuthorityV1` revocation, and `AuthorizationLock` for shared exposure (`RS-10`). `tsix_agent_vault` is deferred and revisited only if depth-3 ancestor-charging delegation or custom on-chain approval PDAs become mandatory.
+
+**Solana Subscriptions (external program, decided by [ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md), devnet `De1egAFMkMWZSN5rYXRj9CAdheBamobVNubTsi9avR44`)**
+
+Replaces custom `SubVault` and `SubAuthority` for MVP. Adapted through `crates/tsix_subscriptions` (`PP-03`) and `services/payments-core` (`PC-17`), using `SubscriptionAuthority`, `Plan`, `SubscriptionDelegation`, `FixedDelegation`, and `RecurringDelegation` on SPL Token and Token-2022 mints. Keeper fees are folded into `amount_per_period = invoice_amount + keeper_fee` with both merchant and keeper whitelisted in `Plan.destinations`, pulled atomically in one transaction with reconciliation detection in `PC-17`.
+
+**Payment Channels v1 (external program, decided by [ADR 0047](../adr/0047-payment-channels-metered-sessions.md), devnet `CHNLxYvVA28MJP9PrFuDXccuoGXAx7jBacfLEkahyGsX`)**
+
+Selected for `RS-10` shared-exposure verification and post-MVP metered sessions (`X-02`). Channel watermarks (`deposit`, `settled`, `payout_watermark`) map directly to TSIX's `Financial commitment` record.
 
 ### Key rules
 
-- **Budgets:** amounts are in 6-decimal USD micro-units across the allowlisted stablecoins, assuming a 1:1 peg (documented in an ADR). Budgets are charged at the gross amount. Delegated child agents charge every ancestor's budget.
-- **Approvals:** at or above the agent's threshold, `execute_payment` reverts with `ApprovalRequired`. The approval PDA binds the full payload, budgets are re-checked at execution, and the PDA is closed after use, so it cannot be replayed.
-- **Token-2022:** each mint's transfer-hook program is pinned in Config. If the hook changes or the fee exceeds `max_fee_bps`, the program fails closed. Net amounts come from token balance deltas.
-- **Kill switches:** the guardian can only pause and the admin unpauses. Owner `withdraw` always works, even while paused. This is the non-custodial guarantee.
-- **Recurring payments:** an SPL token account can have only one delegate, so there are two modes: a prefunded SubVault (default) or a single SubAuthority delegate per subscriber and mint. `collect_subscription` is permissionless, collects at most one cycle per call, and pays a keeper fee. payments-core runs the default keeper as a River periodic job.
-- **Events:** every state change emits an event with `emit_cpi!`, so the indexer reads complete inner-instruction data instead of truncatable logs.
-- **Upgrades:** the upgrade authority is a Squads v4 multisig, builds are verifiable, and the IDL is published through the Program Metadata Program.
+- **Budgets:** amounts are integer base units paired with their canonical mint ([ADR 0005](../adr/0005-money-representation.md)). Swig enforces per-mint limits on-chain; cross-mint USD normalization and rolling 24h/30d rings are off-chain mirrors clearly marked outside on-chain enforcement ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)).
+- **Approvals:** high-value or policy-flagged agent intents bind to owner co-signatures (capstone model) or Swig `ProgramExec` / multisig roles (`AC-08`, [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)) rather than a custom `PendingApproval` PDA.
+- **Token-2022:** each mint's transfer-hook program is pinned in config; a mint whose hook extension has no program id (USDG on 2026-12-09, [PP-04](../research/pp-04-mints.md)) has no hook. If the hook changes or the fee exceeds `max_fee_bps`, execution fails closed. Net amounts come from token balance deltas.
+- **Kill switches:** Swig `RemoveAuthorityV1` revokes an agent role immediately on-chain while owner authority retains full withdrawal access. In `tsix_payments`, the guardian can pause and the admin unpauses.
+- **Recurring payments:** Solana Subscriptions handles the single-delegate-per-ATA constraint via one `SubscriptionAuthority` per `(subscriber, mint)` ([ADR 0016](../adr/0016-recurring-subscriptions-vs-custom.md)). `payments-core` runs the River periodic keeper (`PC-17`) enforcing full-cycle-or-nothing pulls and dunning transitions (`active -> past_due -> canceled`).
+- **Events:** `tsix_payments` and Solana Subscriptions emit self-CPI events (`emit_cpi!` / `EVENT_IX_TAG`). `chain-indexer` decodes those events and classifies Swig transactions by instruction discriminator and token balance deltas ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)).
+- **Upgrades:** `tsix_payments` upgrade authority is a Squads v4 multisig, builds target SBPF V3 ([ADR 0051](../adr/0051-sbpf-v3-for-devnet-deploys.md)), builds are verifiable, and the IDL is published through the Program Metadata Program.
 - **Testing:** LiteSVM for unit and policy-branch tests (with a Token-2022 mint that mirrors USDG), Mollusk for compute-unit benchmarks, proptest for window math, Surfpool for end-to-end runs.
 
 ---
@@ -268,7 +281,7 @@ These programs are fallbacks behind the build-versus-buy gate (section 0.3). If 
 
 **Bounded contexts** (Go packages, one binary): `merchants`, `intents`, `ledger`, `routing`, `ramps`, `subscriptions`, `settlement`, `recon`, `webhooks`, `compliance`.
 
-### Ledger
+### Ledger ([ADR 0014](../adr/0014-ledger-postgres-vs-formance.md))
 
 - **Integrity:**
   - Double-entry, append-only.
@@ -299,7 +312,9 @@ Transitions use optimistic locking: `UPDATE ... WHERE status = $from AND version
 - **External calls:** all external calls run in River jobs with deterministic downstream idempotency keys.
 - **Transaction submission:** the signature is persisted before broadcast. A transaction is rebuilt only after its blockhash expires with no landed signature.
 
-### Routing
+### Routing ([ADR 0052](../adr/0052-payment-routing-engine.md))
+
+Implemented as a focused Go routing engine inside `services/payments-core/internal/routing` (`PC-13`) with narrow `RouteProvider` and `RampProvider` interfaces. Gasless fee relaying runs through the Kora JSON-RPC 2.0 sidecar ([ADR 0046](../adr/0046-kora-fee-payer-relayer.md)).
 
 | Case | Route | Notes |
 |---|---|---|
@@ -323,9 +338,9 @@ Candidate routes are ranked by fee, expected slippage and provider health. Each 
 - **Rate limiting:** a GCRA limiter per key.
 - **Compliance:** `ScreeningProvider` (Noop plus Chainalysis sanctions API) and `KYBProvider` interfaces. A travel-rule record is written for transfers of $3k or more.
 
-### x402 (post-MVP epic)
+### x402 (post-MVP epic, [ADR 0018](../adr/0018-agent-payment-protocols.md))
 
-payments-core acts as its own x402 facilitator (`/verify`, `/settle`, `/supported`). Third-party facilitators expect a plain `TransferChecked` from the payer and will likely reject a vault CPI. A TS middleware lets merchants charge agents per API call.
+Reuse Pay Kit client interfaces where adapters preserve the wire contract, and keep an external facilitator for compatible direct transfers. `X-01` tests program-mediated transactions; `payments-core` implements its own x402 facilitator (`/verify`, `/settle`, `/supported`) only if the external facilitator rejects that transaction shape. AP2 is deferred. A TS middleware lets merchants charge agents per API call.
 
 ---
 
@@ -333,13 +348,13 @@ payments-core acts as its own x402 facilitator (`/verify`, `/settle`, `/supporte
 
 ### Identity has three layers
 
-1. **On-chain:** an Agent PDA with a session key and limits. The owner can revoke it.
-2. **API:** an Ed25519 request key. Each request is signed over method, path, body hash, timestamp and nonce; replays are rejected within a 5-minute nonce window.
-3. **Signer:** a Turnkey sub-org per vault and a non-root user per agent. Its policy allows only the vault program plus ComputeBudget.
+1. **On-chain:** a Swig role and `Ed25519Session` key with per-mint spending limits ([ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)). The owner can revoke it immediately via `RemoveAuthorityV1`.
+2. **API:** an Ed25519 request key ([ADR 0020](../adr/0020-agent-request-auth.md)). Each request is signed over method, path, body hash, timestamp and nonce; replays are rejected within a 5-minute nonce window.
+3. **Signer:** a Turnkey sub-org per organization and a non-root user per agent ([ADR 0010](../adr/0010-non-custodial-turnkey.md)). Its policy allows only Swig, allowlisted payment programs and ComputeBudget.
 
 ### Policy source of truth
 
-On-chain PDAs are authoritative. Postgres `policy_mirror` is filled by the indexer and tagged with a slot. It is used for fast pre-checks and responses. If the mirror is stale, agent-control re-reads the account over RPC. The program enforces the rules again regardless.
+On-chain Swig accounts are authoritative ([ADR 0007](../adr/0007-onchain-authoritative.md)). Postgres `policy_mirror` is filled by the indexer and tagged with a slot. It is used for fast pre-checks and responses. If the mirror is stale, agent-control re-reads the Swig account over Solana JSON-RPC (`reqwest`, [ADR 0049](../adr/0049-agent-control-solana-rpc-client.md)). The Swig program enforces the rules again regardless.
 
 ### Inspection pipeline (runs before every signature)
 
@@ -351,7 +366,7 @@ On-chain PDAs are authoritative. Postgres `policy_mirror` is filled by the index
 
 ### Approvals and audit
 
-- **Approvals:** a PendingApproval PDA is created, and the owner gets an HMAC-signed webhook plus a single-use magic link. The link opens a minimal page served by agent-control that builds the approve transaction for the owner's wallet to sign. SDK and MCP clients poll `GET /approvals/{id}`.
+- **Approvals:** a pending approval record binds the exact payment terms (`AC-08`, [ADR 0015](../adr/0015-agent-enforcement-swig-vs-vault.md)), and the owner gets an HMAC-signed webhook plus a single-use magic link. The link opens a minimal page served by agent-control that builds the owner co-signed or Swig approval transaction for the owner's wallet to sign. SDK and MCP clients poll `GET /approvals/{id}`.
 - **Audit:** an append-only, hash-chained `audit_events` table records every request, verdict, signature and approval. A verify task detects tampering.
 
 ### MCP server tools
@@ -394,13 +409,17 @@ TSIX/
   contracts/{openapi/, events/}
   programs/
     tsix_agent_payments/              # Phase 1 capstone program (REQ-01 to REQ-18)
-    tsix_agent_vault/, tsix_payments/ # Phase 2 candidates, added only if M2 spikes select them
-  crates/tsix_common/                 # shared on-chain helpers (placeholder until the first Phase 2 program)
+    tsix_payments/                    # Decided Phase 2 one-shot payment intent program (ADR 0040)
+                                      # (tsix_agent_vault deferred per ADR 0015)
+  crates/
+    tsix_common/                      # shared on-chain helpers
+    tsix_subscriptions/               # Solana Subscriptions adapter (ADR 0016, PP-03)
   services/{payments-core/ (Go), agent-control/ (Rust), chain-indexer/ (Rust)}
   apps/{mcp-server/ (TS), landing/ (Astro)}
   sdks/{ts/, python/}
-  clients/agent-payments/{js/, rust/}  # Codama output for the capstone program, generated
-                                      # (clients/vault/, clients/payments/ follow Phase 2 programs)
+  clients/
+    agent-payments/{js/, rust/}       # Codama output for the capstone program, generated
+    payments/{js/, rust/}             # Codama output for tsix_payments, generated
   tools/scripts/                      # Node .mjs, cross-platform
   deploy/{compose.yaml, fly/}
   tests/e2e/                          # cross-system Surfpool + services
@@ -443,8 +462,8 @@ TSIX/
 
 | Risk | Mitigation |
 |---|---|
-| USDG extension list comes from one secondary source | Self-created mirror mints until an issue verifies the real mint and pins its hook |
-| No official devnet USDT / USDG | Mirror mints on devnet; only USDC is canonical (`4zMMC9...DncDU`) |
+| USDG extension list came from one secondary source | Verified against the mainnet mint in [PP-04](../research/pp-04-mints.md); mirror mints reproduce the extensions and the hook extension has no program id |
+| No official devnet USDT / USDG | Mirror mints on devnet created by `tools/scripts/mirror-mints.mjs` ([PP-04](../research/pp-04-mints.md)); only USDC is canonical (`4zMMC9...DncDU`) |
 | MCP TS SDK v2 may still be beta | Check npm dist-tags and pin in an ADR |
 | Codama Go renderer maturity | Spike issue; fall back to hand-written builders on `solana-go` |
 | Budgets assume a 1:1 stablecoin peg | Documented in an ADR; a depeg circuit breaker is a post-MVP issue |

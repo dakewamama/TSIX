@@ -1,0 +1,37 @@
+import SpendingAuthority.Proofs
+import SpendingAuthority.Witness
+import SpendingAuthority.RS10SharedExposure
+
+open SpendingAuthority
+
+#print axioms initialState_wellFormed
+#print axioms initializePolicy_preserves_wellFormed
+#print axioms deposit_preserves_wellFormed
+#print axioms grantAgent_preserves_wellFormed
+#print axioms directPay_preserves_wellFormed
+#print axioms reserveSession_preserves_wellFormed
+#print axioms settleSession_preserves_wellFormed
+#print axioms revokeAgent_preserves_wellFormed
+#print axioms closeSession_preserves_wellFormed
+#print axioms withdrawUnreserved_preserves_wellFormed
+#print axioms strayDeposit_preserves_wellFormed
+#print axioms step_preserves_wellFormed
+#print axioms trace_preserves_wellFormed
+#print axioms directPay_replay_impossible
+#print axioms reserveSession_replay_impossible
+#print axioms revoked_grant_blocks_directPay
+#print axioms revoked_grant_directPay_returns_grantInactive
+#print axioms revoked_grant_blocks_reserveSession
+#print axioms revoked_grant_reserveSession_returns_grantInactive
+#print axioms revoked_grant_allows_settle_and_close
+#print axioms terminal_session_immutable
+#print axioms strayDeposit_preserves_caps
+#print axioms withdrawUnreserved_preserves_solvency
+#print axioms non_legacy_spl_rejected
+#print axioms wrong_mint_rejected
+#print axioms lifecycle_trace_non_vacuous
+#print axioms rs10_scenario1_direct_then_reserve_refused
+#print axioms rs10_scenario2_reserve_then_direct_refused
+#print axioms rs10_scenario3_partial_settle_releases_budget
+#print axioms swig_monotonic_limit_burns_unspent_refund
+#print axioms spending_authority_strictly_dominates_swig_on_rs10
