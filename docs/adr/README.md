@@ -58,3 +58,4 @@ Statuses: Proposed, Accepted, Superseded by NNNN, Rejected. Records marked Propo
 | [0050](0050-lean-formal-proofs.md) | Lean 4 for machine-checked spending authority proofs | Proposed | Dake | RS-10 |
 | [0051](0051-sbpf-v3-for-devnet-deploys.md) | Build programs for SBPF V3 so devnet accepts deploys | Accepted | Alex | PP-01 |
 | [0052](0052-payment-routing-engine.md) | Payment routing engine: Go routing engine in payments-core versus Hyperswitch | Accepted | Dake | RS-06 |
+| [0053](0053-consolidated-platform-architecture.md) | Consolidated platform architecture decision | Accepted | Jeremy | RS-12 |
