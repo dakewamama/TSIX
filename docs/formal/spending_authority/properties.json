@@ -433,15 +433,23 @@
       "verification_layers": ["lean_proven", "rust_engine_unit"],
       "lean_theorems": ["swig_monotonic_limit_burns_unspent_refund"],
       "rust_target": "rs10_swig_monotonic_limit_counterexample_matches_lean",
-      "notes": "In the minimal Swig 3.0.0 TokenLimit + Payment Channels v1 model, refunding 20 unspent units via withdrawPayer restores the ATA to 70 without crediting back TokenLimit, so a 60-unit direct transfer fails."
+      "notes": "In the source-level Swig 3.0.0 non-recurring TokenLimit + Payment Channels v1 model (anagrambuild/swig-wallet@c6412783), refunding 20 unspent units via withdrawPayer restores the ATA to 70 without crediting back TokenLimit, so a 60-unit direct transfer fails with permissionDeniedInsufficientBalance (custom error 3011). Runtime observation on Surfpool is recorded separately in docs/research/rs-10-shared-exposure.md."
     },
     {
       "id": "RS-10-05",
       "instruction": "RS-10",
       "verification_layers": ["lean_proven", "rust_engine_unit"],
-      "lean_theorems": ["spending_authority_strictly_dominates_swig_on_rs10"],
+      "lean_theorems": ["rs10_workload_comparison"],
       "rust_target": "rs10_differential_against_lean_oracle",
-      "notes": "Pairs all three RS-10 Spending Authority proofs with the Swig monotonic counterexample on the identical 100-unit workload and checks step-by-step Rust parity against spending_authority_eval."
+      "notes": "Compares the three RS-10 Spending Authority workload runs with the source-level Swig TokenLimit counterexample on this 100-unit workload and checks step-by-step Rust parity against spending_authority_eval."
+    },
+    {
+      "id": "RS-10-06",
+      "instruction": "RS-10",
+      "verification_layers": ["lean_proven", "rust_engine_unit"],
+      "lean_theorems": ["swig_recurring_limit_within_window_and_refill"],
+      "rust_target": "rs10_swig_recurring_limit_window_and_refill_matches_lean",
+      "notes": "In the source-level Swig 3.0.0 TokenRecurringLimit model (token_recurring_limit.rs:48-61 at c6412783), the withdrawPayer refund-loss refusal holds within one slot window (slot - lastReset <= window, failing with insufficientFunds at slot 100), and once slot - lastReset > window (slot 101) currentAmount refills to limit and the 60-unit direct transfer succeeds."
     }
   ],
   "agent_control_invariants": [

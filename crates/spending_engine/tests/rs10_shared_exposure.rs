@@ -410,7 +410,7 @@ fn rs10_multi_agent_shared_budget_contention_and_release() {
 fn rs10_swig_monotonic_limit_counterexample_matches_lean() {
     #[derive(Debug, PartialEq, Eq)]
     enum SwigErr {
-        TokenLimitExceeded,
+        PermissionDeniedInsufficientBalance,
         InsufficientAtaBalance,
     }
 
@@ -446,15 +446,100 @@ fn rs10_swig_monotonic_limit_counterexample_matches_lean() {
     assert_eq!(swig.ata_balance, 70);
     assert_eq!(swig.token_limit_remaining, 50);
 
-    // Direct 60-unit transfer fails TokenLimitExceeded despite 70 remaining in the ATA.
+    // Direct 60-unit transfer fails with Swig custom error 3011 (PermissionDeniedInsufficientBalance
+    // in docs/research/rs-01-swig.md) despite 70 remaining in the ATA.
     let transfer_60 = if 60 > swig.token_limit_remaining {
-        Err(SwigErr::TokenLimitExceeded)
+        Err(SwigErr::PermissionDeniedInsufficientBalance)
     } else if 60 > swig.ata_balance {
         Err(SwigErr::InsufficientAtaBalance)
     } else {
         Ok(())
     };
-    assert_eq!(transfer_60, Err(SwigErr::TokenLimitExceeded));
+    assert_eq!(
+        transfer_60,
+        Err(SwigErr::PermissionDeniedInsufficientBalance)
+    );
+}
+
+#[test]
+fn rs10_swig_recurring_limit_window_and_refill_matches_lean() {
+    #[derive(Debug, PartialEq, Eq)]
+    enum SwigErr {
+        InsufficientFunds,
+        InsufficientAtaBalance,
+    }
+
+    struct SwigRecurringChannel {
+        ata_balance: u64,
+        limit: u64,
+        current_amount: u64,
+        window: u64,
+        last_reset: u64,
+        channel_deposit: u64,
+        channel_settled: u64,
+    }
+
+    impl SwigRecurringChannel {
+        fn effective(&self, slot: u64) -> (u64, u64) {
+            if self.window > 0 && slot.saturating_sub(self.last_reset) > self.window {
+                (self.limit, (slot / self.window) * self.window)
+            } else {
+                (self.current_amount, self.last_reset)
+            }
+        }
+
+        fn direct_transfer(&mut self, amount: u64, slot: u64) -> Result<(), SwigErr> {
+            let (effective, next_reset) = self.effective(slot);
+            if amount > effective {
+                return Err(SwigErr::InsufficientFunds);
+            }
+            if amount > self.ata_balance {
+                return Err(SwigErr::InsufficientAtaBalance);
+            }
+            self.ata_balance -= amount;
+            self.current_amount = effective - amount;
+            self.last_reset = next_reset;
+            Ok(())
+        }
+    }
+
+    let mut swig = SwigRecurringChannel {
+        ata_balance: 100,
+        limit: 100,
+        current_amount: 100,
+        window: 100,
+        last_reset: 0,
+        channel_deposit: 0,
+        channel_settled: 0,
+    };
+
+    // Open 50-unit channel at slot 10 within window [0, 100].
+    let (eff, next_reset) = swig.effective(10);
+    assert_eq!((eff, next_reset), (100, 0));
+    swig.ata_balance -= 50;
+    swig.current_amount = eff - 50;
+    swig.last_reset = next_reset;
+    swig.channel_deposit = 50;
+
+    // Seal at 30 and withdrawPayer refunds 20 to ATA without crediting current_amount.
+    swig.channel_settled = 30;
+    swig.ata_balance += swig.channel_deposit - swig.channel_settled;
+    assert_eq!(swig.ata_balance, 70);
+    assert_eq!(swig.current_amount, 50);
+
+    // At slot 100 (100 - 0 <= 100, exact window boundary), refill is not due yet.
+    assert_eq!(
+        swig.direct_transfer(60, 100),
+        Err(SwigErr::InsufficientFunds)
+    );
+    assert_eq!(swig.ata_balance, 70);
+    assert_eq!(swig.current_amount, 50);
+
+    // At slot 101 (101 - 0 > 100), current_amount refills to limit=100 and the 60-unit spend fits.
+    assert_eq!(swig.direct_transfer(60, 101), Ok(()));
+    assert_eq!(swig.ata_balance, 10);
+    assert_eq!(swig.current_amount, 40);
+    assert_eq!(swig.last_reset, 100);
 }
 
 fn format_tp(tp: TokenProgram) -> String {
