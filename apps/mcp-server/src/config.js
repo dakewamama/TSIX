@@ -6,6 +6,10 @@ export function isLoopbackHost(hostname) {
   return loopback.has(hostname);
 }
 
+export function payEnabledFromEnv(env) {
+  return env.TSIX_MCP_ENABLE_PAY === "1";
+}
+
 export function endpointUrl(value) {
   const url = URL.parse(value ?? "");
   if (!url || url.username || url.password || url.search || url.hash) return undefined;

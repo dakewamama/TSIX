@@ -2,6 +2,9 @@ import { McpServer, requireScopes } from "@modelcontextprotocol/server";
 import { AgentBudgetError, agentCredential, readAgentBudget } from "@tsix/sdk/agent-budget";
 import { getPaymentIntent } from "@tsix/sdk/payments";
 import { z } from "zod";
+import { PAY_SCOPE, registerPayTool } from "./pay.js";
+
+export { PAY_SCOPE };
 
 export const SERVER_NAME = "tsix-mcp";
 
@@ -34,9 +37,13 @@ const budgetOutput = z.object({
   })),
 });
 
-export function createServer({ baseUrl, token, agent }) {
+export function createServer({ baseUrl, token, agent, enablePay = false, payTimeoutMs } = {}) {
   const server = new McpServer({ name: SERVER_NAME, version: "0.0.0" });
-  if (agent) registerBudgetTool(server, agentCredential(agent));
+  if (agent) {
+    const credential = agentCredential(agent);
+    registerBudgetTool(server, credential);
+    if (enablePay === true) registerPayTool(server, credential, { timeoutMs: payTimeoutMs });
+  }
   if (!baseUrl || !token) return server;
   server.registerTool("get_payment_status", {
     description: "Read the current status of a payment intent.",

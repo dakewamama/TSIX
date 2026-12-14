@@ -5,7 +5,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { cors } from "hono/cors";
 import { createRemoteJWKSet, errors, jwtVerify } from "jose";
-import { createServer } from "./index.js";
+import { PAY_SCOPE, createServer } from "./index.js";
 
 export const SCOPES_SUPPORTED = ["payments:read", "budget:read"];
 const ALGORITHMS = ["RS256", "PS256", "ES256", "EdDSA"];
@@ -41,11 +41,15 @@ export function createTokenVerifier({ issuer, resourceUrl, jwks }) {
   };
 }
 
-export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, agent, merchantKeyReads = false, host = "127.0.0.1" }) {
+export function createHttpApp({
+  resourceUrl, issuer, jwksUrl, baseUrl, token, agent,
+  merchantKeyReads = false, enablePay = false, payTimeoutMs, host = "127.0.0.1",
+}) {
+  const scopesSupported = enablePay ? [...SCOPES_SUPPORTED, PAY_SCOPE] : SCOPES_SUPPORTED;
   const metadata = buildOAuthProtectedResourceMetadata({
     oauthMetadata: { issuer },
     resourceServerUrl: resourceUrl,
-    scopesSupported: SCOPES_SUPPORTED,
+    scopesSupported,
     resourceName: "TSIX MCP",
   });
   const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(resourceUrl);
@@ -58,6 +62,8 @@ export function createHttpApp({ resourceUrl, issuer, jwksUrl, baseUrl, token, ag
   const handler = createMcpHandler(({ authInfo }) => createServer({
     ...(merchantKeyReads ? { baseUrl, token } : {}),
     agent: agentSubject && authInfo?.extra?.subject === agentSubject ? agent : undefined,
+    enablePay,
+    payTimeoutMs,
   }));
   const app = createMcpHonoApp({ host, allowedHosts: [resourceUrl.hostname], maxRequestBodySize: MAX_REQUEST_BODY_SIZE });
 
