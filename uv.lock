@@ -691,7 +691,7 @@ wheels = [
 
 [[package]]
 name = "openai-agents"
-version = "0.26.0"
+version = "0.27.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -708,9 +708,9 @@ dependencies = [
     { name = "urllib3" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/66/93/41d8ece20097ab178602d2e6339c29332a86e614df66878c6e6a5a7c42d0/openai_agents-0.26.0.tar.gz", hash = "sha256:7f2337683002266002a487dcd9098120672a471c9c9d2d2184216b0ca89070ae", size = 7105795, upload-time = "2026-11-24T03:24:13.262Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fb/d6/2500adfcf008bcc8ec0a08ad6fcb1287abbc7ae8be7bb27e0542bf207352/openai_agents-0.27.0.tar.gz", hash = "sha256:0156cdb28f363b097b13fc975323326d39fa15c1030c7b5d0fbd0140df189ec3", size = 7272165, upload-time = "2026-12-09T18:31:09.169Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d6/4a/22b7cd22aff1046dd067db549f44db1f4e78ed9b6d6b7b352cede39b11bc/openai_agents-0.26.0-py3-none-any.whl", hash = "sha256:c3f9545035e46a5a17c88eec789e2301efe26eca230fccab0fc4a6961c0f02e1", size = 1237597, upload-time = "2026-11-24T03:24:11.153Z" },
+    { url = "https://files.pythonhosted.org/packages/6f/41/0665854e7599247e0e02468b482c30e6a76f8291a9f8677a84dbe66109f2/openai_agents-0.27.0-py3-none-any.whl", hash = "sha256:8cc6728294a5d76ef2d1aa84f447c131928c5a1fd321e21866e287a3d0118c47", size = 1263589, upload-time = "2026-12-09T18:31:07.272Z" },
 ]
 
 [[package]]
@@ -1205,13 +1205,13 @@ dev = [
 requires-dist = [
     { name = "attrs", specifier = "==26.1.0" },
     { name = "httpx", specifier = "==0.29.0" },
-    { name = "openai-agents", marker = "extra == 'openai-agents'", specifier = "==0.26.0" },
+    { name = "openai-agents", marker = "extra == 'openai-agents'", specifier = "==0.27.0" },
 ]
 provides-extras = ["openai-agents"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "openai-agents", specifier = "==0.26.0" },
+    { name = "openai-agents", specifier = "==0.27.0" },
     { name = "pytest", specifier = ">=8" },
 ]
 
