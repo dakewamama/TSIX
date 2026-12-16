@@ -21,5 +21,5 @@ sqlx-core = { version = "0.8.6", default-features = false, features = ["_rt-toki
 sqlx-postgres = { version = "0.8.6", default-features = false, features = ["migrate"] }
 subtle = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
-turnkey_client = "=0.15.0"
+turnkey_client = "=0.21.0"
 utoipa = { version = "6.0", features = ["yaml"] }
