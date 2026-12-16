@@ -15,7 +15,7 @@
     "@modelcontextprotocol/hono": "2.0.2",
     "@modelcontextprotocol/server": "2.4.0",
     "@tsix/sdk": "workspace:*",
-    "hono": "4.13.23",
+    "hono": "5.0.2",
     "jose": "6.3.0",
     "zod": "4.6.7"
   },
