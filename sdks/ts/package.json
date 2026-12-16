@@ -24,7 +24,7 @@
     "test": "pnpm run build && node --test"
   },
   "peerDependencies": {
-    "ai": "7.1.1",
+    "ai": "7.1.5",
     "zod": "4.6.7"
   },
   "peerDependenciesMeta": {
@@ -37,7 +37,7 @@
   },
   "devDependencies": {
     "@hey-api/openapi-ts": "0.99.0",
-    "ai": "7.1.1",
+    "ai": "7.1.5",
     "typescript": "5.9.3",
     "zod": "4.6.7"
   }
