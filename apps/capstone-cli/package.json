@@ -10,7 +10,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@solana/kit": "8.6.0",
+    "@solana/kit": "8.7.0",
     "@tsix/agent-payments-client": "workspace:*"
   }
 }
